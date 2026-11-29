@@ -3996,13 +3996,13 @@ impl Overlay {
 /// Counts a file the index knows of (`name`, `size` bytes) into `usage`, as
 /// [`crate::dirsize::count_file`] counts a listed one.
 fn count_indexed(usage: &mut crate::dirsize::Usage, name: &str, size: u64, cluster: u64) {
-    let ext = name
-        .rsplit_once('.')
-        .map_or_default(|(_, e)| e.to_ascii_lowercase());
+    let ext = name.rsplit_once('.').map_or_default(|(_, e)| e);
+    let mut buf = [0; crate::filetype::EXT_MAX];
+    let ext = crate::filetype::ext_lowercase(ext, &mut buf);
     usage.bytes += size;
     usage.on_disk += crate::dirsize::round_to_clusters(size, cluster);
     usage.files += 1;
-    usage.categories[crate::dirsize::Category::of_extension(&ext).index()] += size;
+    usage.categories[crate::dirsize::Category::of_extension(ext).index()] += size;
 }
 
 /// One subfolder's size from [`Index::child_dir_sizes`].
