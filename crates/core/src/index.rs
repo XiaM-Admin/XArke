@@ -3891,29 +3891,35 @@ impl Overlay {
         let pattern = (!name_part.is_empty()).then(|| name_pattern(name_part, query.names));
         let dir_pattern = dir_part.map(|d| dir_pattern(d, query.names));
         let exact = ExactMatch::of(dir_part, name_part, query.names);
+        let needle = (!name_part.is_empty()).then(|| Needle::new(name_part));
         let mut matcher = Matcher::new(nucleo::Config::DEFAULT.match_paths());
         let mut buf = Vec::new();
         let mut indices = Vec::new();
         let mut fresh = Vec::new();
+        // This runs under the overlay lock on every keystroke, over up to 100,000 records: the
+        // cheap checks reject first, and match positions are found only for names that pass.
         for (path, (info, _)) in &self.added {
             if (!show_hidden && info.hidden) || seen.contains(path) {
                 continue;
             }
-            let name = path
-                .file_name()
-                .map_or_default(|n| n.to_string_lossy().into_owned());
+            // Borrowed unless the name isn't valid Unicode.
+            let name = path.file_name().map_or_default(|n| n.to_string_lossy());
+            // Char mask, as in the index's scan: a name missing a letter the query needs can't
+            // match.
+            if needle.is_some_and(|needle| !needle.may_match(char_mask(&name))) {
+                continue;
+            }
             let modified = i64::try_from(info.modified).unwrap_or(i64::MAX);
             if !query.accepts(&name, info.is_dir, info.size, modified) {
                 continue;
             }
-            indices.clear();
+            // `score` gives the same score as `indices`; the positions are only needed for the
+            // names that pass every check below.
             let score = match &pattern {
-                Some(p) => {
-                    match p.indices(Utf32Str::new(&name, &mut buf), &mut matcher, &mut indices) {
-                        Some(score) => score,
-                        None => continue,
-                    }
-                }
+                Some(p) => match p.score(Utf32Str::new(&name, &mut buf), &mut matcher) {
+                    Some(score) => score,
+                    None => continue,
+                },
                 None => u32::try_from(info.modified).unwrap_or(u32::MAX),
             };
             if let Some(dp) = &dir_pattern {
@@ -3944,6 +3950,10 @@ impl Overlay {
             // it held).
             if self.is_removed(path) {
                 continue;
+            }
+            indices.clear();
+            if let Some(p) = &pattern {
+                p.indices(Utf32Str::new(&name, &mut buf), &mut matcher, &mut indices);
             }
             fresh.push((
                 name.len(),
