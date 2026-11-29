@@ -1741,7 +1741,15 @@ impl Shared {
         let Some(index) = self.index.read().clone() else {
             return;
         };
-        let indexed = index.children_of(dirs, &self.stopped);
+        // The same folder can come in many times (once per change inside it).
+        let mut seen: HashSet<&Path> = HashSet::with_capacity(dirs.len());
+        let dirs: Vec<PathBuf> = dirs
+            .iter()
+            .map(PathBuf::as_path)
+            .filter(|d| seen.insert(*d))
+            .map(Path::to_path_buf)
+            .collect();
+        let indexed = index.children_of(&dirs, &self.stopped);
         let mut known: HashMap<&Path, Vec<String>> = HashMap::new();
         for (dir, children) in &indexed {
             known
@@ -1749,14 +1757,10 @@ impl Shared {
                 .or_default()
                 .extend(children.iter().map(|(name, _)| name.clone()));
         }
-        for dir in dirs {
-            let added = self.overlay.lock().added_in(dir);
-            known.entry(dir.as_path()).or_default().extend(
-                added
-                    .iter()
-                    .filter_map(|p| p.file_name())
-                    .map(|n| n.to_string_lossy().into_owned()),
-            );
+        // One lock and one pass over the overlay for all folders, not one per folder.
+        let added = self.overlay.lock().added_names_in(&dirs);
+        for (dir, names) in added {
+            known.entry(dir).or_default().extend(names);
         }
         for (dir, names) in known {
             if names.is_empty() || self.stopped.load(Ordering::Relaxed) {

@@ -3635,14 +3635,23 @@ impl Overlay {
         out.into_iter().map(Path::to_path_buf).collect()
     }
 
-    /// Paths recorded as added directly inside `dir`.
+    /// Names recorded as added directly inside each of `dirs`. One pass over the records
+    /// whatever the number of folders: after a large install both run in the tens of thousands.
     #[must_use]
-    pub fn added_in(&self, dir: &Path) -> Vec<PathBuf> {
-        self.added
-            .keys()
-            .filter(|p| p.parent() == Some(dir))
-            .cloned()
-            .collect()
+    pub fn added_names_in<'a>(&self, dirs: &'a [PathBuf]) -> HashMap<&'a Path, Vec<String>> {
+        let wanted: HashSet<&'a Path> = dirs.iter().map(PathBuf::as_path).collect();
+        let mut out: HashMap<&'a Path, Vec<String>> = HashMap::new();
+        for path in self.added.keys() {
+            let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+                continue;
+            };
+            if let Some(&dir) = wanted.get(parent) {
+                out.entry(dir)
+                    .or_default()
+                    .push(name.to_string_lossy().into_owned());
+            }
+        }
+        out
     }
 
     /// Drops records before `seq` (the new index includes them).
