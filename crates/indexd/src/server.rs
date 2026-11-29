@@ -194,7 +194,9 @@ impl Server {
                 "pipe already exists (another server is running?)",
             )
         })?;
-        self.watch_idle();
+        // Without it a demand-started SYSTEM service would run until reboot. Failing instead is
+        // safe: the first pipe instance closes, and the next client starts the service again.
+        self.watch_idle()?;
         log::info!("listening on {}", self.config.pipe_name);
         loop {
             // SAFETY: current is a valid pipe handle in synchronous mode.
@@ -239,12 +241,15 @@ impl Server {
         }
     }
 
-    fn watch_idle(self: &Arc<Self>) {
+    /// Starts the thread that stops the server after `config.idle` without clients.
+    ///
+    /// Fails when the thread can't be started.
+    fn watch_idle(self: &Arc<Self>) -> io::Result<()> {
         let Some(idle) = self.config.idle else {
-            return;
+            return Ok(());
         };
         let weak = Arc::downgrade(self);
-        let _ = std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("indexd-idle".into())
             .spawn(move || {
                 loop {
@@ -264,6 +269,13 @@ impl Server {
                     }
                 }
             });
+        // Detached: the thread ends on its own once the server stops or is gone.
+        spawned.map(drop).map_err(|err| {
+            io::Error::new(
+                err.kind(),
+                format!("cannot start the idle timeout thread: {err}"),
+            )
+        })
     }
 
     fn serve(&self, pipe: &OwnedHandle) -> io::Result<()> {
