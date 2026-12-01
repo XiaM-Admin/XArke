@@ -665,6 +665,10 @@ impl TableTime {
     reason = "one bool per on/off setting in settings.json"
 )]
 pub(crate) struct Settings {
+    /// Schema version of the file (see [`SETTINGS_VERSION`]); 0 when the file has none, while
+    /// new settings are of this version.
+    #[serde(default)]
+    pub(crate) version: u32,
     /// Pinned folders that do not fit on the tiles: the list under the tiles, in user order.
     pub(crate) pinned: Vec<PathBuf>,
     /// Pinned folders on the tiles (at most [`FAVORITES_MAX`]). `None` means the defaults
@@ -972,6 +976,7 @@ impl Default for Settings {
     #[allow(clippy::too_many_lines, reason = "one line per setting")]
     fn default() -> Self {
         Self {
+            version: SETTINGS_VERSION,
             pinned: Vec::new(),
             favorites: None,
             quick_access_seen: None,
@@ -1662,20 +1667,8 @@ fn parse_settings_with(
     find: impl Fn(crate::legacy_tools::Tool) -> Option<PathBuf>,
 ) -> Option<Settings> {
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    match serde_json::from_slice::<Settings>(bytes) {
-        Ok(mut settings) => {
-            // Older versions also remembered WSL paths as network shares.
-            settings
-                .net_places
-                .retain(|p| arke_core::net::server_of(p).is_some());
-            settings.migrate_session();
-            settings.migrate_single_window(bytes);
-            settings.migrate_this_pc_collapsed(bytes);
-            settings.migrate_pin_owners(bytes);
-            settings.migrate_external_tools(bytes, find);
-            settings.migrate_empty_double_click(bytes);
-            Some(settings)
-        }
+    match decode(bytes, find) {
+        Ok(settings) => Some(settings),
         Err(err) => {
             // A broken file must not stop startup: keep it for the user and use defaults.
             log::warn!(
@@ -1685,6 +1678,32 @@ fn parse_settings_with(
             None
         }
     }
+}
+
+/// Schema version of the settings file, written in it as `version`. A file without one is version
+/// 0: written by 0.11.0 or earlier, or by any version that doesn't know the key and so drops it.
+/// Raising it means adding the step to [`decode`] (see `migrate_to_1`).
+const SETTINGS_VERSION: u32 = 1;
+
+/// Reads a settings file's contents (without a BOM): the fields, leniently, then the migrations
+/// from the file's version up to this one. Shared by the settings file and imported backups.
+/// `find` looks for the programs of the pre-0.9 TeraCopy and QuickLook switches (`legacy_tools.rs`).
+fn decode(
+    bytes: &[u8],
+    find: impl Fn(crate::legacy_tools::Tool) -> Option<PathBuf>,
+) -> serde_json::Result<Settings> {
+    let mut settings: Settings = serde_json::from_slice(bytes)?;
+    let from = usize::try_from(settings.version).unwrap_or(usize::MAX);
+    if from < SETTINGS_VERSION as usize {
+        settings.migrate_to_1(bytes, &find);
+    }
+    // A file from a later version (a higher number) loads as this version understands it and
+    // keeps its number when saved here, so that version doesn't run its migrations again on
+    // settings it already migrated (its own are kept in `other`). The fields this version knows
+    // are written as it understands them: a later version's migration must not change what an
+    // existing key means, only move it to a new key.
+    settings.version = settings.version.max(SETTINGS_VERSION);
+    Ok(settings)
 }
 
 fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
@@ -1702,6 +1721,24 @@ const OLD_TAB_SWITCH: &str = "open_external_in_tab";
 const OLD_THIS_PC_COLLAPSED: &str = "this_pc_collapsed";
 
 impl Settings {
+    /// Version 0 to 1: the conversions every file got when files had no version (0.11.0 and
+    /// earlier), unchanged, so such a file loads as before.
+    fn migrate_to_1(
+        &mut self,
+        bytes: &[u8],
+        find: &impl Fn(crate::legacy_tools::Tool) -> Option<PathBuf>,
+    ) {
+        // Older versions also remembered WSL paths as network shares.
+        self.net_places
+            .retain(|p| arke_core::net::server_of(p).is_some());
+        self.migrate_session();
+        self.migrate_single_window(bytes);
+        self.migrate_this_pc_collapsed(bytes);
+        self.migrate_pin_owners(bytes);
+        self.migrate_external_tools(bytes, find);
+        self.migrate_empty_double_click(bytes);
+    }
+
     /// Settings from before 0.7 kept one window's tabs (`session`) and the last placement: they
     /// become the one window of the last session.
     fn migrate_session(&mut self) {
@@ -2015,9 +2052,7 @@ pub(crate) fn parse_export(bytes: &[u8]) -> Result<Settings, BackupError> {
     }
     // An imported file may be an older `settings.json`, which this also accepts: migrate it like
     // the settings file, since nothing else here reads raw JSON.
-    let mut settings: Settings = serde_json::from_value(value).map_err(BackupError::Broken)?;
-    settings.migrate_empty_double_click(bytes);
-    Ok(settings)
+    decode(bytes, crate::legacy_tools::find).map_err(BackupError::Broken)
 }
 
 #[cfg(test)]
