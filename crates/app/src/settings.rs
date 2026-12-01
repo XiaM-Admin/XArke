@@ -1317,11 +1317,8 @@ impl SettingsStore {
             let spawned = std::thread::Builder::new()
                 .name("settings-load".into())
                 .spawn(move || {
-                    let loaded = load(&path);
-                    // A broken file is not a first run: it is kept, and defaults are used.
-                    let first_run = loaded.is_none() && !path.exists();
                     // No file (first run) still has to report "loaded" with defaults, otherwise nothing is saved until the next launch.
-                    let _ = tx.send((loaded.unwrap_or_default(), first_run));
+                    let _ = tx.send(read_at_start(&path));
                 });
             if spawned.is_ok() {
                 // Wait briefly. The UI thread does not touch the file, it only waits for the background result.
@@ -1545,6 +1542,52 @@ fn switch(bytes: &[u8], key: &str) -> bool {
 fn load(path: &Path) -> Option<Settings> {
     let bytes = std::fs::read(path).ok()?;
     parse_settings(&bytes, path)
+}
+
+/// Reads the settings file at startup, off the UI thread: the settings, and whether there was no
+/// file (a first run). A file that is there but can't be read is not a first run: defaults are
+/// used, as before, but the file is copied aside first ([`keep_unreadable`]), since the next change
+/// saves the defaults over it. This runs once per start, so a start makes at most one copy.
+fn read_at_start(path: &Path) -> (Settings, bool) {
+    if let Some(settings) = load(path) {
+        return (settings, false);
+    }
+    if !path.exists() {
+        return (Settings::default(), true);
+    }
+    keep_unreadable(path);
+    (Settings::default(), false)
+}
+
+/// Copies a settings file this version can't read (broken JSON, not an object, a field of a type
+/// it doesn't expect) to `settings.json.unreadable-<unix seconds>` beside it: it holds the user's
+/// settings, perhaps a later version's, and the defaults used instead are saved over it at the
+/// next change. Returns where the copy went.
+fn keep_unreadable(path: &Path) -> Option<PathBuf> {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let mut name = path.file_name()?.to_os_string();
+    name.push(format!(".unreadable-{secs}"));
+    let copy = path.with_file_name(name);
+    match std::fs::copy(path, &copy) {
+        Ok(_) => {
+            log::warn!(
+                "settings file {} can't be read, using defaults; it was copied to {}",
+                path.display(),
+                copy.display()
+            );
+            Some(copy)
+        }
+        Err(err) => {
+            log::error!(
+                "settings file {} can't be read, using defaults; copying it to {} failed: {err}",
+                path.display(),
+                copy.display()
+            );
+            None
+        }
+    }
 }
 
 /// Parses the settings file. Strips a leading BOM first: Notepad and PowerShell add one for UTF-8 and
