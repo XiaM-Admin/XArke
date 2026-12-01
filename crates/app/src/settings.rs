@@ -77,6 +77,52 @@ fn known_sections<'de, D: serde::Deserializer<'de>>(
     Ok(out)
 }
 
+/// 0.10 fails to parse a settings file whose `material` it doesn't know and then uses every
+/// default. So the file never holds `acrylic` there: it is written as `"material": "mica"` plus
+/// `"backdrop": "acrylic"`, which 0.10 ignores.
+const BACKDROP_KEY: &str = "backdrop";
+const BACKDROP_ACRYLIC: &str = "acrylic";
+
+/// Keys that are not fields but are read or written by code of their own, so they are never kept
+/// in [`Settings::other`] and written back: `backdrop` is written by [`downgrade_material`] only
+/// for Acrylic, and a kept one would bring Acrylic back after it was turned off (or be written
+/// twice); the old switches the migrations read are dropped on the next save, as before; the
+/// export marker belongs in backups only.
+const HANDLED_KEYS: [&str; 7] = [
+    BACKDROP_KEY,
+    OLD_TAB_SWITCH,
+    OLD_THIS_PC_COLLAPSED,
+    // Read by `legacy_tools::migrate` (Windows only).
+    "use_teracopy",
+    "space_quicklook",
+    // Read by `migrate_empty_double_click` (a pre-0.11 switch).
+    "double_click_up",
+    EXPORT_MARK,
+];
+
+/// The keys kept unread ([`Settings::other`]), without the [`HANDLED_KEYS`]: migrations read those
+/// from the raw file, or this version writes them itself, so keeping them would write them twice
+/// or bring an old switch back. Dropped while parsing, so every way of reading settings (the file,
+/// a backup, a plain `serde_json` read) leaves them out.
+fn unhandled_keys<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<serde_json::Map<String, serde_json::Value>, D::Error> {
+    let mut keys = serde_json::Map::deserialize(deserializer)?;
+    keys.retain(|key, _| !HANDLED_KEYS.contains(&key.as_str()));
+    Ok(keys)
+}
+
+/// Rewrites a serialized settings object so 0.10 can read it (see [`BACKDROP_KEY`]).
+fn downgrade_material(value: &mut serde_json::Value) {
+    let Some(object) = value.as_object_mut() else {
+        return;
+    };
+    if object.get("material").and_then(serde_json::Value::as_str) == Some("acrylic") {
+        object.insert("material".into(), "mica".into());
+        object.insert(BACKDROP_KEY.into(), BACKDROP_ACRYLIC.into());
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum TabLayout {
@@ -915,6 +961,11 @@ pub(crate) struct Settings {
     pub(crate) window: Option<WindowPlace>,
     /// Last position and size of the Properties window.
     pub(crate) properties_window: Option<PropertiesPlace>,
+    /// Keys this version doesn't know, such as a later version's settings: kept and written back
+    /// as they were, so those settings survive going back to this version and forward again.
+    /// Never holds [`HANDLED_KEYS`] (see [`unhandled_keys`]).
+    #[serde(flatten, deserialize_with = "unhandled_keys")]
+    pub(crate) other: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Default for Settings {
@@ -1046,6 +1097,7 @@ impl Default for Settings {
             session_windows: Vec::new(),
             window: None,
             properties_window: None,
+            other: serde_json::Map::new(),
         }
     }
 }
@@ -1644,6 +1696,11 @@ fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
     arke_core::fs::replace_file(path, &tmp, json)
 }
 
+/// "Open folders from other apps in a tab" before 0.7 (see [`Settings::migrate_single_window`]).
+const OLD_TAB_SWITCH: &str = "open_external_in_tab";
+/// This PC collapsed, before 0.8 (see [`Settings::migrate_this_pc_collapsed`]).
+const OLD_THIS_PC_COLLAPSED: &str = "this_pc_collapsed";
+
 impl Settings {
     /// Settings from before 0.7 kept one window's tabs (`session`) and the last placement: they
     /// become the one window of the last session.
@@ -1661,7 +1718,7 @@ impl Settings {
     /// rather than as an alias, which would fail the whole file (and so fall back to the defaults)
     /// when both keys are in it.
     fn migrate_single_window(&mut self, bytes: &[u8]) {
-        const OLD: &str = "open_external_in_tab";
+        const OLD: &str = OLD_TAB_SWITCH;
         if !bytes.windows(OLD.len()).any(|w| w == OLD.as_bytes()) {
             return;
         }
@@ -1679,7 +1736,7 @@ impl Settings {
     /// switch keeps This PC collapsed. Read here like [`Self::migrate_single_window`]; the key is
     /// dropped on the next save.
     fn migrate_this_pc_collapsed(&mut self, bytes: &[u8]) {
-        const OLD: &str = "this_pc_collapsed";
+        const OLD: &str = OLD_THIS_PC_COLLAPSED;
         if !bytes.windows(OLD.len()).any(|w| w == OLD.as_bytes()) {
             return;
         }
