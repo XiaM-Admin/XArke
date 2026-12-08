@@ -1094,6 +1094,66 @@ impl Written {
     }
 }
 
+/// Where entries go in a destination that may hold things already: never into or over a link that
+/// is there. The destination itself may be one.
+struct Places<'a> {
+    dest: &'a Path,
+    /// What the destination held at the start, ASCII lowercase: an entry under any other name
+    /// needs no look at the disk.
+    there: std::collections::HashSet<String>,
+    /// The last folder found to be no link, so its other entries only look at themselves.
+    plain: std::cell::RefCell<Option<PathBuf>>,
+}
+
+impl<'a> Places<'a> {
+    fn new(dest: &'a Path) -> Self {
+        let there = fs::read_dir(dest).map_or_default(|items| {
+            items
+                .flatten()
+                .map(|item| item.file_name().to_string_lossy().to_ascii_lowercase())
+                .collect()
+        });
+        Self {
+            dest,
+            there,
+            plain: std::cell::RefCell::default(),
+        }
+    }
+
+    /// [`safe_relative_path`] of an entry, unless something on the way there is a link.
+    fn relative(&self, raw: &[u8], decode_legacy: &dyn Fn(&[u8]) -> String) -> Option<PathBuf> {
+        safe_relative_path(raw, decode_legacy).filter(|rel| self.clear(rel))
+    }
+
+    fn clear(&self, rel: &Path) -> bool {
+        let Some(first) = rel.iter().next().map(|n| n.to_string_lossy()) else {
+            return true;
+        };
+        // Windows finds an item by its short name (`LONGNA~1`) too, and has case rules of its own
+        // for other letters: those are looked up.
+        let listed = first.is_ascii() && !first.contains('~');
+        if listed && !self.there.contains(&first.to_ascii_lowercase()) {
+            return true;
+        }
+        let link = |path: &Path| fs::symlink_metadata(path).map(|m| m.is_symlink());
+        let parent = rel.parent().unwrap_or(rel);
+        if self.plain.borrow().as_deref() != Some(parent) {
+            let mut at = self.dest.to_path_buf();
+            for name in parent {
+                at.push(name);
+                match link(&at) {
+                    Ok(true) => return false,
+                    Ok(false) => {}
+                    // Not there yet, so nothing below it is either.
+                    Err(_) => return true,
+                }
+            }
+            *self.plain.borrow_mut() = Some(parent.to_path_buf());
+        }
+        !link(&self.dest.join(rel)).unwrap_or(false)
+    }
+}
+
 /// Writes a file, skipping it if the destination exists. `expected`: the entry's size, when the
 /// archive states it reliably; fewer bytes means it broke off.
 fn write_new_file(
@@ -1223,6 +1283,7 @@ fn extract_zip(
     let mut zip = zip::ZipArchive::new(BufReader::new(file))
         .map_err(|source| ArchiveError::NotZip { source })?;
     let mut progress = ExtractProgress::default();
+    let places = Places::new(dest);
     let entries: Vec<ZipEntryInfo> = (0..zip.len())
         .map(|i| {
             let Ok(entry) = zip.by_index_data(i) else {
@@ -1237,7 +1298,7 @@ fn extract_zip(
             ZipEntryInfo {
                 encrypted: entry.encrypted() && !entry.is_dir(),
                 method,
-                rel: safe_relative_path(entry.name_raw(), opts.decode_legacy),
+                rel: places.relative(entry.name_raw(), opts.decode_legacy),
                 dir: entry.is_dir(),
             }
         })
@@ -1404,13 +1465,14 @@ fn extract_tar_with_counter(
     let entries = archive
         .entries()
         .map_err(|source| ArchiveError::NotTar { source })?;
+    let places = Places::new(dest);
     for entry in entries {
         if cancelled(opts) {
             summary.cancelled = true;
             return Ok(summary);
         }
         let mut entry = entry.map_err(|source| ArchiveError::CorruptTar { source })?;
-        let Some(rel) = safe_relative_path(&entry.path_bytes(), opts.decode_legacy) else {
+        let Some(rel) = places.relative(&entry.path_bytes(), opts.decode_legacy) else {
             summary.skipped_unsafe += 1;
             continue;
         };
