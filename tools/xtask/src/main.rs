@@ -694,6 +694,10 @@ fn cmd_build(args: &[String]) -> Result<(String, Vec<PathBuf>)> {
     let repo = releases_repo();
     println!("building Arke {version} ({channel})...");
     let arches = arches(args)?;
+    // Before compiling: the exe embeds the catalog for its architecture.
+    for arch in &arches {
+        cmd_packs(&["--arch".to_string(), arch.name.to_string()])?;
+    }
     let target_dir = root().join("target").join("dist");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let mut command = Command::new(&cargo);
@@ -746,6 +750,7 @@ fn cmd_build(args: &[String]) -> Result<(String, Vec<PathBuf>)> {
             }
             None => println!("(Inno Setup not found: no installer)"),
         }
+        stage_packs(arch.name, &dist)?;
     }
     let notes_path = dist.join(format!("arke-{version}.md"));
     std::fs::write(&notes_path, release_notes(channel, &version))
@@ -916,11 +921,13 @@ fn main() -> ExitCode {
         Some("i18n") => i18n::run(&root(), rest),
         Some("licenses") => cmd_licenses(),
         Some("vlc-payload") => cmd_vlc_payload(rest),
+        Some("packs") => cmd_packs(rest),
+        Some("packs-publish") => cmd_packs_publish(rest),
         Some("build") => cmd_build(rest).map(|_| ()),
         Some("publish") => cmd_publish(rest),
         Some("sign-check") => cmd_sign_check(),
         _ => Err(anyhow!(
-            "usage: cargo xtask <change|status|version|release-version|i18n|licenses|vlc-payload|build|publish|sign-check> ..."
+            "usage: cargo xtask <change|status|version|release-version|i18n|licenses|vlc-payload|packs|packs-publish|build|publish|sign-check> ..."
         )),
     };
     match result {
@@ -1290,9 +1297,216 @@ const VLC_SKIPPED_PLUGINS: &[&str] = &[
     "libzvbi_plugin.dll",
 ];
 
+/// Builds the capability catalog (`crates/app/assets/packs/<arch>/catalog.json`) a release embeds
+/// in place of the payloads themselves.
+fn cmd_packs(args: &[String]) -> Result<()> {
+    let base_url = value_of(args, "--base-url")
+        .or_else(|| std::env::var("ARKE_PACKS_BASE_URL").ok())
+        .unwrap_or_else(|| "https://xarke.180402.xyz".to_string());
+    let base_url = base_url.trim_end_matches('/').to_string();
+    for arch in arches(args)? {
+        write_catalog(arch.name, &base_url)?;
+    }
+    Ok(())
+}
+
+fn write_catalog(arch: &str, base_url: &str) -> Result<()> {
+    use std::io::Read as _;
+
+    let assets = root().join("crates/app/assets");
+    let mut rows = Vec::new();
+    for id in ["vlc", "pdfium"] {
+        let zip_path = assets.join(id).join(arch).join("payload.zip");
+        ensure!(
+            zip_path.is_file(),
+            "{} is missing: build the payload with `cargo xtask vlc-payload` first",
+            zip_path.display()
+        );
+        let file = std::fs::File::open(&zip_path)?;
+        let mut archive = zip::ZipArchive::new(file)?;
+        let mut manifest_text = String::new();
+        archive
+            .by_name("manifest.json")?
+            .read_to_string(&mut manifest_text)?;
+        let manifest: serde_json::Value = serde_json::from_str(&manifest_text)?;
+        let version = manifest["version"]
+            .as_str()
+            .with_context(|| format!("{id} manifest has no version"))?
+            .to_string();
+        let slot = version
+            .split_whitespace()
+            .next()
+            .unwrap_or(&version)
+            .to_string();
+        let mut unpacked_len = 0_u64;
+        let mut file_count = 0_usize;
+        let mut unpacked = 0_u64;
+        if let Some(files) = manifest["files"].as_array() {
+            for file in files {
+                unpacked_len += file["size"].as_u64().unwrap_or(0);
+                file_count += 1;
+            }
+        } else {
+            for index in 0..archive.len() {
+                let entry = archive.by_index(index)?;
+                if entry.name()? == "manifest.json" {
+                    continue;
+                }
+                unpacked += u64::from(entry.size());
+                file_count += 1;
+            }
+            unpacked_len = unpacked;
+        }
+        let bytes = std::fs::read(&zip_path)?;
+        let archive_sha256 = format!("{:x}", Sha256::digest(&bytes));
+        let mut row = serde_json::json!({
+            "id": id,
+            "version": version,
+            "slot": slot,
+            "arch": arch,
+            "url": format!("{base_url}/packs/{id}/{slot}/{arch}/payload.zip"),
+            "archive_sha256": archive_sha256,
+            "archive_len": bytes.len(),
+            "unpacked_len": unpacked_len,
+            "file_count": file_count,
+            "source": manifest["source"].as_str().unwrap_or_default(),
+        });
+        if id == "vlc" {
+            row["files"] = manifest["files"].clone();
+        } else {
+            row["dll_sha256"] = manifest["dll_sha256"].clone();
+        }
+        rows.push(row);
+    }
+    let catalog = serde_json::json!({ "schema": 1, "packs": rows });
+    let out = assets.join("packs").join(arch).join("catalog.json");
+    if let Some(parent) = out.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&out, serde_json::to_string_pretty(&catalog)?)?;
+    println!(
+        "{}: {} packs",
+        out.display(),
+        catalog["packs"].as_array().map_or(0, Vec::len)
+    );
+    Ok(())
+}
+
+/// Copies the payloads into `dist/` under the exact keys they have in the R2 bucket.
+fn stage_packs(arch: &str, dist: &Path) -> Result<()> {
+    let catalog_path = root()
+        .join("crates/app/assets/packs")
+        .join(arch)
+        .join("catalog.json");
+    ensure!(
+        catalog_path.is_file(),
+        "{} is missing: run `cargo xtask packs --arch {arch}` first",
+        catalog_path.display()
+    );
+    let catalog: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&catalog_path)?)?;
+    let packs = catalog["packs"]
+        .as_array()
+        .context("catalog has no packs")?;
+    for pack in packs {
+        let id = pack["id"].as_str().context("catalog pack has no id")?;
+        let slot = pack["slot"].as_str().context("catalog pack has no slot")?;
+        let source = root()
+            .join("crates/app/assets")
+            .join(id)
+            .join(arch)
+            .join("payload.zip");
+        let target = dist
+            .join("packs")
+            .join(id)
+            .join(slot)
+            .join(arch)
+            .join("payload.zip");
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(&source, &target)
+            .with_context(|| format!("copying {} to {}", source.display(), target.display()))?;
+        write_sha256(&target)?;
+    }
+    let target = dist.join("packs").join(format!("catalog-{arch}.json"));
+    std::fs::copy(&catalog_path, &target)
+        .with_context(|| format!("copying {} to {}", catalog_path.display(), target.display()))?;
+    println!("staged: {} capability packs for {arch}", packs.len());
+    Ok(())
+}
+
+/// Uploads everything under `dist/packs` with the local Cloudflare CLI, keyed by its relative path.
+fn cmd_packs_publish(args: &[String]) -> Result<()> {
+    let dry_run = args.iter().any(|arg| arg == "--dry-run");
+    let bucket = value_of(args, "--bucket").unwrap_or_else(|| "xarke".to_string());
+    let base = root().join("dist").join("packs");
+    ensure!(
+        base.is_dir(),
+        "{} is missing: run `cargo xtask build` first",
+        base.display()
+    );
+    let mut files = Vec::new();
+    collect_files(&base, &mut files)?;
+    files.sort();
+    ensure!(!files.is_empty(), "no pack files in {}", base.display());
+    for file in files {
+        let relative = file
+            .strip_prefix(&base)?
+            .to_string_lossy()
+            .replace('\\', "/");
+        // The app asks for `https://<host>/packs/<id>/<slot>/<arch>/payload.zip`.
+        let key = format!("packs/{relative}");
+        let mime = match file.extension().and_then(|e| e.to_str()) {
+            Some("zip") => "application/zip",
+            Some("json") => "application/json",
+            _ => "text/plain",
+        };
+        if dry_run {
+            println!(
+                "cf r2 objects put {key} --bucket-name {bucket} --file {} --content-type {mime}",
+                file.display()
+            );
+            continue;
+        }
+        let status = Command::new("cmd")
+            .args([
+                "/C",
+                "cf",
+                "r2",
+                "objects",
+                "put",
+                &key,
+                "--bucket-name",
+                &bucket,
+                "--file",
+            ])
+            .arg(&file)
+            .args(["--content-type", mime])
+            .status()
+            .context("running cf (Cloudflare CLI): is it installed and logged in?")?;
+        ensure!(status.success(), "cf failed for {key}");
+        println!("uploaded: {key}");
+    }
+    Ok(())
+}
+
+fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_dir() {
+            collect_files(&path, out)?;
+        } else {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
 /// `cargo xtask vlc-payload --runtime <extracted vlc> [--arch x64|arm64] [--version <libvlc>]
-/// [--out <dir>]`: writes the embedded payload (`payload.zip`, with `manifest.json` first) that
-/// ships inside Arke's executable for one architecture.
+/// [--out <dir>]`: writes the payload (`payload.zip`, with `manifest.json` first) that
+/// `cargo xtask packs` turns into a downloadable capability pack.
 ///
 /// The input is a runtime whose upstream archive was verified by hand (the SHA-256 of
 /// `vlc-<version>-win<arch>.7z` from `download.videolan.org`); nothing is downloaded here.

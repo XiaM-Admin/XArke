@@ -34,6 +34,17 @@ pub(crate) struct Prepared {
     pub(crate) dir: PathBuf,
 }
 
+/// Whether the pinned engine is already unpacked and verified. Reads only: no download.
+pub(crate) fn installed() -> bool {
+    let Some(root) = crate::paths::local_dir()
+        .map(|dir| dir.join("pdfium").join(format!("{PDFIUM_VERSION}-{ARCH}")))
+    else {
+        return false;
+    };
+    let dll = root.join("pdfium.dll");
+    dll.is_file() && sha256_file(&dll).is_ok_and(|hash| hash == pinned_sha())
+}
+
 pub(crate) fn prepare() -> Result<&'static Prepared, String> {
     static READY: OnceLock<Prepared> = OnceLock::new();
     static ATTEMPT: Mutex<()> = Mutex::new(());
@@ -65,7 +76,6 @@ fn prepare_once() -> Result<Prepared, String> {
         return Ok(Prepared { dir });
     }
 
-    let bytes = payload().ok_or_else(|| "not-bundled".to_string())?;
     let root = crate::paths::local_dir()
         .ok_or_else(|| "unavailable: no local application data folder".to_string())?
         .join("pdfium")
@@ -75,12 +85,38 @@ fn prepare_once() -> Result<Prepared, String> {
         return Ok(Prepared { dir: root });
     }
 
+    // A full build keeps the payload in the exe; a release build fetches the pack on first use.
+    let embedded = payload();
+    let downloaded = embedded.is_none();
+    let bytes: std::borrow::Cow<'_, [u8]> = match embedded {
+        Some(bytes) => std::borrow::Cow::Borrowed(bytes),
+        None => {
+            let entry = crate::packs::PackId::Pdfium
+                .entry()
+                .ok_or_else(|| "not-bundled".to_string())?;
+            if !entry.dll_sha256.is_empty() && entry.dll_sha256 != pinned_sha() {
+                log::warn!(
+                    "the PDF engine catalog pins {}, this build expects {}",
+                    entry.dll_sha256,
+                    pinned_sha()
+                );
+            }
+            std::borrow::Cow::Owned(
+                crate::packs::load(crate::packs::PackId::Pdfium)
+                    .map_err(|error| format!("unavailable: {error}"))?,
+            )
+        }
+    };
+
     let lock_root = root.parent().unwrap_or(root.as_path());
     let _lock = lock(lock_root)?;
     if dll.is_file() && sha256_file(&dll).is_ok_and(|hash| hash == pinned_sha()) {
         return Ok(Prepared { dir: root });
     }
-    extract(bytes, &root)?;
+    extract(bytes.as_ref(), &root)?;
+    if downloaded {
+        crate::packs::forget_archive(crate::packs::PackId::Pdfium);
+    }
     let hash = sha256_file(&dll)?;
     if hash != pinned_sha() {
         let _ = fs::remove_dir_all(&root);

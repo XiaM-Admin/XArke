@@ -13,6 +13,7 @@
 | [Startup & Relaunch Ordering](./startup-relaunch.md) | Relaunch ordering in `app_main`, internal flag placement/detection, warm-launch and listener rules, PPID reparent gate | Filled |
 | [Folder Open Routing](./folder-open-routing.md) | Outside folder opens: dedupe-focus funnel, flash rule, bypasses, takeover marks | Filled |
 | [Media Hosts & Player Contracts](./media-hosts.md) | Out-of-process media hosts (thumb/video), Shell traits, frame ring, timeouts | Filled |
+| [Capability Packs](./capability-packs.md) | VLC/PDFium runtime packs: catalog, R2 distribution, archive trust, cache, download UI | Filled |
 | [Image Clipboard Formats](./image-clipboard.md) | GPUI PNG/GIF formats vs Office's required CF_DIB, DIB shape, copying Quick Look pictures | Filled |
 | [Settings JSON & Migrations](./settings-json.md) | Evolving settings.json: `serde(other)` enums, legacy-key migrations in both parse paths | Filled |
 | [Shelf Password Lock](./shelf-lock.md) | Shelf lock contracts: UI-gate scope, startup-sealed session, edited vs lock_edited, deferred saves, threaded-verify late-result guard, sealed gates | Filled |

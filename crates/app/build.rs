@@ -124,8 +124,10 @@ fn main() {
         std::env::var("CARGO_PKG_VERSION").unwrap_or_default()
     });
     let channel = env_or("ARKE_CHANNEL", || "dev".into());
-    vlc_payload(&channel);
-    pdfium_payload(&channel);
+    let arch = target_arch();
+    packs_catalog(arch, &channel);
+    vlc_payload(&channel, arch);
+    pdfium_payload(&channel, arch);
     let commit = env_or("ARKE_COMMIT", git_commit);
     let repo = env_or("ARKE_RELEASES_REPO", String::new);
     println!("cargo:rustc-env=ARKE_VERSION={version}");
@@ -179,12 +181,47 @@ fn main() {
         .unwrap_or_else(|err| panic!("cannot compile Windows resource arke.rc: {err}"));
 }
 
-fn vlc_payload(channel: &str) {
-    let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
+fn target_arch() -> &'static str {
+    match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
         Ok("aarch64") => "arm64",
         Ok("x86_64") => "x64",
-        other => panic!("unsupported video runtime architecture: {other:?}"),
-    };
+        other => panic!("unsupported engine architecture: {other:?}"),
+    }
+}
+
+/// Embeds the capability catalog (`crates/app/assets/packs/<arch>/catalog.json`): the packs a
+/// release expects, with their URLs and archive hashes. The payloads themselves are no longer
+/// pulled into the executable unless `ARKE_EMBED_PAYLOADS` asks for the old full build.
+fn packs_catalog(arch: &str, channel: &str) {
+    println!("cargo::rustc-check-cfg=cfg(arke_pack_catalog)");
+    let manifest =
+        std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
+    let catalog = manifest
+        .join("assets")
+        .join("packs")
+        .join(arch)
+        .join("catalog.json");
+    println!("cargo:rerun-if-changed={}", catalog.display());
+    let ready = catalog
+        .metadata()
+        .is_ok_and(|meta| meta.is_file() && meta.len() > 0);
+    let distribution = channel != "dev" || std::env::var("PROFILE").as_deref() == Ok("release");
+    assert!(
+        ready || !distribution,
+        "distribution requires a capability catalog at {}; run `cargo xtask packs`",
+        catalog.display()
+    );
+    if ready {
+        println!("cargo:rustc-env=ARKE_PACKS_CATALOG={}", catalog.display());
+        println!("cargo:rustc-cfg=arke_pack_catalog");
+    }
+}
+
+fn embeds_payloads(channel: &str) -> bool {
+    channel == "dev" || std::env::var_os("ARKE_EMBED_PAYLOADS").is_some()
+}
+
+fn vlc_payload(channel: &str, arch: &str) {
     println!("cargo::rustc-check-cfg=cfg(arke_vlc_payload)");
     println!("cargo:rustc-env=ARKE_VLC_ARCH={arch}");
     let manifest =
@@ -198,23 +235,14 @@ fn vlc_payload(channel: &str) {
     let bundled = payload
         .metadata()
         .is_ok_and(|meta| meta.is_file() && meta.len() > 0);
-    let distribution = channel != "dev" || std::env::var("PROFILE").as_deref() == Ok("release");
-    assert!(
-        bundled || !distribution,
-        "distribution requires a nonempty private video runtime at {}",
-        payload.display()
-    );
-    if bundled {
+    // A release without the old full build downloads this pack on first use; only an explicit
+    // `ARKE_EMBED_PAYLOADS` (or a development build) keeps it in the exe.
+    if bundled && embeds_payloads(channel) {
         println!("cargo:rustc-cfg=arke_vlc_payload");
     }
 }
 
-fn pdfium_payload(channel: &str) {
-    let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
-        Ok("aarch64") => "arm64",
-        Ok("x86_64") => "x64",
-        other => panic!("unsupported PDF engine architecture: {other:?}"),
-    };
+fn pdfium_payload(channel: &str, arch: &str) {
     println!("cargo::rustc-check-cfg=cfg(arke_pdfium_payload)");
     println!("cargo:rustc-env=ARKE_PDFIUM_ARCH={arch}");
     let manifest =
@@ -228,13 +256,7 @@ fn pdfium_payload(channel: &str) {
     let bundled = payload
         .metadata()
         .is_ok_and(|meta| meta.is_file() && meta.len() > 0);
-    let distribution = channel != "dev" || std::env::var("PROFILE").as_deref() == Ok("release");
-    assert!(
-        bundled || !distribution,
-        "distribution requires a nonempty private PDF engine at {}",
-        payload.display()
-    );
-    if bundled {
+    if bundled && embeds_payloads(channel) {
         println!("cargo:rustc-cfg=arke_pdfium_payload");
     }
 }

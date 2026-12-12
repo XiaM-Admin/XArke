@@ -13129,6 +13129,24 @@ fn media_placeholder(since: std::time::Instant, entry: &Entry) -> AnyElement {
     if since.elapsed() < LOADING_GRACE {
         return div().size_full().into_any_element();
     }
+    // A first use of the video or PDF engine downloads its pack: say so, with the bytes so far,
+    // instead of pulsing a placeholder that looks stuck.
+    let pack = match file_kind(entry) {
+        FileKind::Video => Some((
+            crate::packs::PackId::Vlc,
+            t!("preview.video_engine_downloading").into_owned(),
+        )),
+        FileKind::Pdf => Some((
+            crate::packs::PackId::Pdfium,
+            t!("preview.pdf_engine_downloading").into_owned(),
+        )),
+        _ => None,
+    };
+    if let Some((id, label)) = pack
+        && let Some((done, total)) = crate::packs::snapshot(id)
+    {
+        return pack_download_placeholder(label, done, total, id);
+    }
     let kind = match file_kind(entry) {
         FileKind::Video => FileKind::Video,
         FileKind::Image => FileKind::Image,
@@ -13153,6 +13171,67 @@ fn media_placeholder(since: std::time::Instant, entry: &Entry) -> AnyElement {
                 .child(kind_icon(kind, crate::theme::scaled_px(40.))),
         );
     pulsing(frame, "media-placeholder-pulse")
+}
+
+/// First use of an engine: the pack is downloading, so Quick Look shows what it is waiting for,
+/// the bytes so far and a way to stop the transfer (the partial file resumes next time).
+fn pack_download_placeholder(
+    label: String,
+    done: u64,
+    total: u64,
+    id: crate::packs::PackId,
+) -> AnyElement {
+    let fraction = if total == 0 {
+        0.
+    } else {
+        (done as f32 / total as f32).clamp(0., 1.)
+    };
+    let text = format!(
+        "{label} {} / {}",
+        arke_core::format::format_size(done),
+        arke_core::format::format_size(total)
+    );
+    let bar = div()
+        .id("pack-download-bar")
+        .debug_selector(|| "pack-download-bar".into())
+        .w(gpui::relative(0.55))
+        .h(crate::theme::scaled_px(6.))
+        .rounded(theme::r_4())
+        .bg(theme::wash_strong())
+        .child(
+            div()
+                .h_full()
+                .w(gpui::relative(fraction))
+                .rounded(theme::r_4())
+                .bg(theme::accent_default()),
+        );
+    let cancel = div()
+        .id("pack-download-cancel")
+        .debug_selector(|| "pack-download-cancel".into())
+        .cursor_pointer()
+        .text_size(crate::theme::scaled_px(12.))
+        .text_color(theme::text_muted())
+        .child(t!("preview.pack_cancel").into_owned())
+        .on_click(move |_, _, _| crate::packs::cancel(id));
+    div()
+        .id("pack-download")
+        .debug_selector(|| "pack-download".into())
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(theme::s_12())
+        .child(
+            div()
+                .text_size(crate::theme::scaled_px(13.))
+                .text_color(theme::text_muted())
+                .child(text),
+        )
+        // The pulse keeps frames coming, so the bytes and the bar move while it downloads.
+        .child(pulsing(bar, "pack-download-bar-pulse"))
+        .child(cancel)
+        .into_any_element()
 }
 
 /// `el` pulsing gently while something loads (still with animations off).

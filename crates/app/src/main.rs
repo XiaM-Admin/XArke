@@ -85,6 +85,7 @@ mod network_cache;
 mod onboarding;
 mod op_center;
 mod op_queue;
+mod packs;
 mod palette;
 mod paths;
 mod pdf_host;

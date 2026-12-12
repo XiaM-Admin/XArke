@@ -176,6 +176,8 @@ pub(super) enum Browse {
     BackgroundImage,
     OpenWithProgram,
     ImportSettings,
+    /// An offline capability pack (zip) for the engine that needs it.
+    PackArchive(crate::packs::PackId),
 }
 
 impl Browse {
@@ -201,6 +203,12 @@ impl Browse {
                 t!("backup.pick_title"),
                 t!("backup.filter"),
                 "*.json",
+                downloads,
+            ),
+            Self::PackArchive(_) => (
+                t!("settings.pack_import_title"),
+                t!("settings.pack_filter"),
+                "*.zip",
                 downloads,
             ),
         };
@@ -615,8 +623,71 @@ impl Workspace {
                 }
             }),
             Browse::ImportSettings => Self::import_settings(path, cx),
+            Browse::PackArchive(id) => Self::install_pack(id, path, cx),
         }
         cx.notify();
+    }
+
+    /// Settings › Engine packs: downloads the pack in the background, unpacking it right away so
+    /// the status flips to "installed" without waiting for a first preview.
+    fn download_pack(&mut self, id: crate::packs::PackId, cx: &mut Context<Self>) {
+        // The page has no other reason to redraw while the bytes arrive.
+        cx.spawn(async move |this, cx| {
+            while crate::packs::snapshot(id).is_some() {
+                let _ = this.update(cx, |_, cx| cx.notify());
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(250))
+                    .await;
+            }
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    crate::packs::load(id).map_err(|error| error.to_string())?;
+                    match id {
+                        crate::packs::PackId::Vlc => {
+                            crate::vlc_runtime::prepare().map_err(|e| e.to_string())?;
+                        }
+                        crate::packs::PackId::Pdfium => {
+                            crate::pdf_runtime::prepare()?;
+                        }
+                    }
+                    Ok::<(), String>(())
+                })
+                .await;
+            if let Err(error) = &result {
+                log::warn!("capability pack {}: {error}", id.key());
+            }
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+    }
+
+    /// An offline pack the user picked: same catalog check as a download, then unpacked.
+    fn install_pack(id: crate::packs::PackId, path: std::path::PathBuf, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    crate::packs::import_file(id, &path).map_err(|error| error.to_string())?;
+                    match id {
+                        crate::packs::PackId::Vlc => {
+                            crate::vlc_runtime::prepare().map_err(|e| e.to_string())?;
+                        }
+                        crate::packs::PackId::Pdfium => {
+                            crate::pdf_runtime::prepare()?;
+                        }
+                    }
+                    Ok::<(), String>(())
+                })
+                .await;
+            if let Err(error) = &result {
+                log::warn!("importing the {} pack: {error}", id.key());
+            }
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
     }
 
     /// Hex input: a full six-digit value applies as soon as it is typed or pasted. Enter and Esc return to the page.
@@ -2137,7 +2208,11 @@ impl Workspace {
         search::page(STARTUP);
         let startup = regroup(startup, &[(None, &[3, 4, 5, 6, 7, 0, 1, 2])]);
         search::page(ABOUT);
-        let about = vec![about_header(), group(None, about)];
+        let about = vec![
+            about_header(),
+            group(None, about),
+            group(Some(t!("settings.packs")), pack_rows(cx)),
+        ];
         search::page(CONTEXT_MENU);
         let menu = super::menuprefs::menu_section(s, &page.app_input, window, cx);
         search::page(SHORTCUTS);
@@ -2421,6 +2496,71 @@ fn command_field((input, focused): (&Entity<TextInput>, bool)) -> AnyElement {
 }
 
 /// About header: the app mark, the name and the version. The only place the version is shown.
+/// Settings › About › Engine packs: one row per engine this build knows, with its version, whether
+/// the runtime is unpacked, and the two ways to get it (download, or import an offline pack).
+fn pack_rows(cx: &mut Context<Workspace>) -> Vec<AnyElement> {
+    use crate::packs::PackId;
+
+    let known = crate::packs::known();
+    let mut rows = Vec::new();
+    for (id, title) in [
+        (PackId::Vlc, t!("settings.pack_video")),
+        (PackId::Pdfium, t!("settings.pack_pdf")),
+    ] {
+        let Some(entry) = id.entry() else {
+            continue;
+        };
+        if !known.iter().any(|pack| pack.id == id.key()) {
+            continue;
+        }
+        let installed = crate::packs::installed(id);
+        let desc = if installed {
+            format!("{} · {}", t!("settings.pack_installed"), entry.version)
+        } else if let Some((done, total)) = crate::packs::snapshot(id) {
+            format!(
+                "{} {} / {}",
+                t!("settings.pack_downloading"),
+                arke_core::format::format_size(done),
+                arke_core::format::format_size(total)
+            )
+        } else {
+            t!("settings.pack_not_installed").into_owned()
+        };
+        let download_id = match id {
+            PackId::Vlc => "pack-download-vlc",
+            PackId::Pdfium => "pack-download-pdf",
+        };
+        let import_id = match id {
+            PackId::Vlc => "pack-import-vlc",
+            PackId::Pdfium => "pack-import-pdf",
+        };
+        let mut controls = div().flex().items_center().gap(theme::s_8());
+        if !installed {
+            controls = controls.child(text_button(
+                download_id,
+                t!("settings.pack_download"),
+                cx.listener(move |this: &mut Workspace, _: &ClickEvent, _, cx| {
+                    this.download_pack(id, cx);
+                }),
+            ));
+        }
+        controls = controls.child(text_button(
+            import_id,
+            t!("settings.pack_import"),
+            cx.listener(move |this: &mut Workspace, _: &ClickEvent, window, cx| {
+                this.browse(Browse::PackArchive(id), window, cx);
+            }),
+        ));
+        rows.push(card(
+            Icon::Zip,
+            title,
+            Some(Cow::Owned(desc)),
+            controls.into_any_element(),
+        ));
+    }
+    rows
+}
+
 fn about_header() -> AnyElement {
     div()
         .pt(theme::s_8())

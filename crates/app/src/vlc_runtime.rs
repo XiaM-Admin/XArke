@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use windows::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
@@ -76,28 +75,7 @@ const fn option_payload() -> Option<&'static [u8]> {
     None
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct PayloadFile {
-    pub(crate) path: String,
-    pub(crate) size: u64,
-    pub(crate) sha256: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct Manifest {
-    pub(crate) version: String,
-    pub(crate) arch: String,
-    pub(crate) source: String,
-    pub(crate) licenses: Vec<LicenseEntry>,
-    pub(crate) files: Vec<PayloadFile>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct LicenseEntry {
-    pub(crate) component: String,
-    pub(crate) license: String,
-    pub(crate) notice: String,
-}
+pub(crate) use crate::packs::{PackFile as PayloadFile, PackManifest as Manifest};
 
 #[derive(Clone, Debug)]
 pub(crate) struct Prepared {
@@ -133,6 +111,23 @@ impl std::fmt::Display for RuntimeError {
             Self::Unavailable(reason) => write!(f, "the video engine can't be unpacked ({reason})"),
         }
     }
+}
+
+/// Whether the official runtime for this build is already unpacked and verified. Reads only: no
+/// download, no publish.
+pub(crate) fn installed() -> bool {
+    let Some(entry) = crate::packs::PackId::Vlc.entry() else {
+        return false;
+    };
+    let Some(root) = cache_root() else {
+        return false;
+    };
+    let manifest = entry.manifest();
+    let dir = root
+        .join(VLC_VERSION)
+        .join(ARCH)
+        .join(manifest_hash(&manifest));
+    verified(&dir, &manifest).is_ok()
 }
 
 pub(crate) fn prepare() -> Result<&'static Prepared, RuntimeError> {
@@ -189,9 +184,46 @@ fn prepare_once() -> Result<Prepared, String> {
         }
     }
 
-    let bytes = payload().ok_or_else(|| "not-bundled".to_string())?;
     let root = cache_root()
         .ok_or_else(|| "unavailable: no local application data folder for this user".to_string())?;
+    // A full build (development, or `ARKE_EMBED_PAYLOADS`) keeps the bytes in the exe; a release
+    // build carries only the catalog and fetches the pack on first use.
+    let bytes = match payload() {
+        Some(bytes) => bytes,
+        None => {
+            let entry = crate::packs::PackId::Vlc
+                .entry()
+                .ok_or_else(|| "not-bundled".to_string())?;
+            let manifest = entry.manifest();
+            let dir = root
+                .join(VLC_VERSION)
+                .join(ARCH)
+                .join(manifest_hash(&manifest));
+            if verified(&dir, &manifest).is_ok() {
+                let dll_sha256 = sha256(&dir.join("libvlc.dll"))?;
+                return Ok(Prepared {
+                    dir,
+                    version: manifest.version,
+                    manifest: dll_sha256,
+                    official: true,
+                });
+            }
+            let bytes = crate::packs::load(crate::packs::PackId::Vlc)
+                .map_err(|error| format!("unavailable: {error}"))?;
+            let published = publish(&bytes, &root)?;
+            if published.0 != dir {
+                return Err("the video engine download does not match the catalog".to_string());
+            }
+            crate::packs::forget_archive(crate::packs::PackId::Vlc);
+            let dll_sha256 = sha256(&published.0.join("libvlc.dll"))?;
+            return Ok(Prepared {
+                dir: published.0,
+                version: published.1,
+                manifest: dll_sha256,
+                official: true,
+            });
+        }
+    };
     let (dir, version, _, _) = publish(bytes, &root)?;
     let dll_sha256 = sha256(&dir.join("libvlc.dll"))?;
     Ok(Prepared {
@@ -843,7 +875,6 @@ mod tests {
             version: PINNED_VERSION.into(),
             arch: ARCH.into(),
             source: "test".into(),
-            licenses: Vec::new(),
             files: files
                 .iter()
                 .map(|(path, bytes)| PayloadFile {

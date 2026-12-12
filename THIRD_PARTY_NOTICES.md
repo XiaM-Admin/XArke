@@ -49,20 +49,25 @@ only read to understand the acadrust API and which entity behaviours a drawing p
   <https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium/8193>
 - Build args: `pdf_enable_v8=false`, `pdf_enable_xfa=false`,
   `pdf_is_standalone=true` (no JavaScript or XFA runtime)
-- Pinned payload: `crates/app/assets/pdfium/{x64,arm64}/payload.zip`; x64
-  `pdfium.dll` SHA-256 `c77f05e64e9f096bf2f1259cb0223510463c895232e4aa4eca210a4f5c972341`,
-  ARM64 `0f779e546b5675aa00044a43b8cbf96158f4f4e5d996a3ca0e73be64c9245567`.
+- Pinned payload: `crates/app/assets/pdfium/{x64,arm64}/payload.zip`, published as a
+  capability pack and downloaded on first use (x64 `pdfium.dll` SHA-256
+  `c77f05e64e9f096bf2f1259cb0223510463c895232e4aa4eca210a4f5c972341`,
+  ARM64 `0f779e546b5675aa00044a43b8cbf96158f4f4e5d996a3ca0e73be64c9245567`).
 
 Only the PDF host process loads `pdfium.dll`, from a per-user private directory after
 SHA-256 verification. The BSD license text and PDFium's own `licenses/` folder travel
-inside each payload zip; the release process must also surface them in the About notices.
+inside each payload zip; a release build fetches that zip from the pack host and verifies
+its archive SHA-256 against the catalog compiled into `arke.exe` before unpacking, so the
+notices are installed with the engine (the About page shows where).
 
 ## libVLC 3.0.24 and its plugins (video playback candidate)
 
-The video integration embeds an architecture-specific private VideoLAN VLC 3.0.24 runtime.
-It requires no installed VLC or first-use download. This native payload is under remediation;
-its component-license and corresponding-source audit is not complete and distribution is not
-approved by this notice.
+The video integration ships an architecture-specific private VideoLAN VLC 3.0.24 runtime as a
+capability pack. A release build downloads it on first use (after the archive's SHA-256 is
+checked against the catalog compiled into `arke.exe`); a development build may embed it.
+No installed VLC is needed. This native payload is under remediation; its component-license
+and corresponding-source audit is not complete and distribution is not approved by this
+notice.
 
 - Project: <https://www.videolan.org/vlc/libvlc.html>
 - Pinned release and upstream source: <https://download.videolan.org/pub/videolan/vlc/3.0.24/>

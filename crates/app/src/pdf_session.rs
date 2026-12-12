@@ -109,6 +109,11 @@ pub(crate) struct Session {
 
 impl Session {
     pub(crate) fn open(path: &Path, password: Option<&str>) -> Result<Self, OpenError> {
+        // First use downloads and publishes the pinned engine here, in the process that shows the
+        // progress; the host then only verifies the cache it is handed. The caller is a background
+        // thread (Quick Look, the preview pane, a thumbnail worker).
+        crate::pdf_runtime::prepare()
+            .map_err(|error| OpenError::Host(format!("cannot start the PDF engine: {error}")))?;
         let mut child = host_command()
             .map_err(|e| OpenError::Host(format!("cannot start the PDF engine: {e}")))?
             .stdin(Stdio::piped())

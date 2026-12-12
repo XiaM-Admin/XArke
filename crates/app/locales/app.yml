@@ -4076,6 +4076,86 @@ settings.folder_sizes_desc:
   es: Solo unidades locales
   pt-BR: Somente unidades locais
   ja: ローカル ドライブのみ
+settings.packs:
+  en: Engine packs
+  zh-TW: 引擎套件
+  zh-CN: 引擎组件
+  de: Engine-Pakete
+  es: Paquetes de motores
+  pt-BR: Pacotes de mecanismos
+  ja: エンジン パック
+settings.pack_video:
+  en: Video engine
+  zh-TW: 影片引擎
+  zh-CN: 视频引擎
+  de: Video-Engine
+  es: Motor de vídeo
+  pt-BR: Mecanismo de vídeo
+  ja: 動画エンジン
+settings.pack_pdf:
+  en: PDF engine
+  zh-TW: PDF 引擎
+  zh-CN: PDF 引擎
+  de: PDF-Engine
+  es: Motor de PDF
+  pt-BR: Mecanismo de PDF
+  ja: PDF エンジン
+settings.pack_installed:
+  en: Installed
+  zh-TW: 已安裝
+  zh-CN: 已安装
+  de: Installiert
+  es: Instalado
+  pt-BR: Instalado
+  ja: インストール済み
+settings.pack_not_installed:
+  en: Not downloaded
+  zh-TW: 尚未下載
+  zh-CN: 尚未下载
+  de: Nicht heruntergeladen
+  es: No descargado
+  pt-BR: Não baixado
+  ja: 未ダウンロード
+settings.pack_downloading:
+  en: Downloading
+  zh-TW: 下載中
+  zh-CN: 下载中
+  de: Wird heruntergeladen
+  es: Descargando
+  pt-BR: Baixando
+  ja: ダウンロード中
+settings.pack_download:
+  en: Download
+  zh-TW: 下載
+  zh-CN: 下载
+  de: Herunterladen
+  es: Descargar
+  pt-BR: Baixar
+  ja: ダウンロード
+settings.pack_import:
+  en: Import…
+  zh-TW: 匯入…
+  zh-CN: 导入…
+  de: Importieren…
+  es: Importar…
+  pt-BR: Importar…
+  ja: インポート…
+settings.pack_import_title:
+  en: Select an engine pack
+  zh-TW: 選擇引擎套件
+  zh-CN: 选择引擎组件
+  de: Engine-Paket auswählen
+  es: Seleccionar un paquete de motor
+  pt-BR: Selecionar um pacote de mecanismo
+  ja: エンジン パックを選択
+settings.pack_filter:
+  en: Engine pack (*.zip)
+  zh-TW: 引擎套件 (*.zip)
+  zh-CN: 引擎组件 (*.zip)
+  de: Engine-Paket (*.zip)
+  es: Paquete de motor (*.zip)
+  pt-BR: Pacote de mecanismo (*.zip)
+  ja: エンジン パック (*.zip)
 settings.about:
   en: About
   zh-TW: 關於
@@ -10224,6 +10304,30 @@ preview.video_unsupported:
   es: Este formato de vídeo no se puede reproducir internamente
   pt-BR: Este formato de vídeo não pode ser reproduzido internamente
   ja: この動画形式は内部で再生できません
+preview.video_engine_downloading:
+  en: Downloading the video engine…
+  zh-TW: 正在下載影片引擎…
+  zh-CN: 正在下载视频引擎…
+  de: Video-Engine wird heruntergeladen…
+  es: Descargando el motor de vídeo…
+  pt-BR: Baixando o mecanismo de vídeo…
+  ja: 動画エンジンをダウンロードしています…
+preview.pdf_engine_downloading:
+  en: Downloading the PDF engine…
+  zh-TW: 正在下載 PDF 引擎…
+  zh-CN: 正在下载 PDF 引擎…
+  de: PDF-Engine wird heruntergeladen…
+  es: Descargando el motor de PDF…
+  pt-BR: Baixando o mecanismo de PDF…
+  ja: PDF エンジンをダウンロードしています…
+preview.pack_cancel:
+  en: Cancel download
+  zh-TW: 取消下載
+  zh-CN: 取消下载
+  de: Download abbrechen
+  es: Cancelar descarga
+  pt-BR: Cancelar download
+  ja: ダウンロードをキャンセル
 preview.video_subtitle_chip:
   en: Subtitles
   zh-TW: 字幕

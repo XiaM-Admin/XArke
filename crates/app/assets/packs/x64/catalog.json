@@ -1,0 +1,1257 @@
+{
+  "packs": [
+    {
+      "arch": "x64",
+      "archive_len": 38572836,
+      "archive_sha256": "ad8f399f47b584c1f0d3c55b9e171c1219e1bca6fe1e5f1985623fffa26672c1",
+      "file_count": 245,
+      "files": [
+        {
+          "path": "AUTHORS.txt",
+          "sha256": "6aa8cf83d2f3e0e4698b03d13edf63c18b9c0928c0b4504683d983884d53e08f",
+          "size": 20225
+        },
+        {
+          "path": "COPYING.txt",
+          "sha256": "189b1af95d661151e054cea10c91b3d754e4de4d3fecfb074c1fb29476f7167b",
+          "size": 18431
+        },
+        {
+          "path": "NEWS.txt",
+          "sha256": "9d4146b830c9305ef58062231d0fdacefc8b2034fa6cf5fd3481d86fcaa53616",
+          "size": 230456
+        },
+        {
+          "path": "THANKS.txt",
+          "sha256": "07f1b42b0079de03a82052b5159ffb262100c996a93c183fa95b0fe9b67bd255",
+          "size": 5774
+        },
+        {
+          "path": "libvlc.dll",
+          "sha256": "c0b1bedbc8e11267b39111733920a6af73d08791e333e4f8902eaffe4daf6db9",
+          "size": 192448
+        },
+        {
+          "path": "libvlccore.dll",
+          "sha256": "c089f281affe1e85c61edd5996c2b496191f82fa5cdc7ef709b0c09bf754cdbe",
+          "size": 3019712
+        },
+        {
+          "path": "plugins/access/libaccess_concat_plugin.dll",
+          "sha256": "cf865553c4818f08d061a8078729412ad1bfbbc1d9e3849a812319b1f9bd0b07",
+          "size": 44992
+        },
+        {
+          "path": "plugins/access/libaccess_imem_plugin.dll",
+          "sha256": "9b7ee72fce0798870e6fff4bdb15ef1c290c28ac031a9ffaedd26e6a5bb27ad3",
+          "size": 74176
+        },
+        {
+          "path": "plugins/access/libaccess_mms_plugin.dll",
+          "sha256": "485a229ca4700ade774884b3b53a3441720e895f23eb692947f7f7971159ba84",
+          "size": 107968
+        },
+        {
+          "path": "plugins/access/libaccess_srt_plugin.dll",
+          "sha256": "20a60921d809cebfeac1886e41f2cd58300c7cab3d2e1afd7f6bed69e5367415",
+          "size": 4349888
+        },
+        {
+          "path": "plugins/access/libaccess_wasapi_plugin.dll",
+          "sha256": "9aae534511a1c8418f9f0a07f776912fb0ec69bb4d2de9ce8fd1172814d0627d",
+          "size": 61888
+        },
+        {
+          "path": "plugins/access/libattachment_plugin.dll",
+          "sha256": "a84c95cfc0231e52dc7ea6b5bd0813017f5abc71d67ea38cdc7b6ef1007a5b7a",
+          "size": 41920
+        },
+        {
+          "path": "plugins/access/libcdda_plugin.dll",
+          "sha256": "dfa5523a0dd091429f826960f646303148fe293176647ddc8458b2303579dafc",
+          "size": 985024
+        },
+        {
+          "path": "plugins/access/libdcp_plugin.dll",
+          "sha256": "d52eaeb2f21cf714421c50f1f7f6afe04292fa09cd3b0d61cdaf795a62fdb841",
+          "size": 2717632
+        },
+        {
+          "path": "plugins/access/libdshow_plugin.dll",
+          "sha256": "a12ca9d27e988d7321fb380b32ffcbc0645d97471c000375e5e2dfe2d66d2992",
+          "size": 923584
+        },
+        {
+          "path": "plugins/access/libdtv_plugin.dll",
+          "sha256": "a6cf0b49bcf94454a994cfa24b121f54dd33833196f49ec0061f5fba8d351575",
+          "size": 906688
+        },
+        {
+          "path": "plugins/access/libfilesystem_plugin.dll",
+          "sha256": "cd454978665b51c62cd553a02f09797cf0ec4f303d5afa1a040672f358ebc517",
+          "size": 71104
+        },
+        {
+          "path": "plugins/access/libftp_plugin.dll",
+          "sha256": "23936c3e4db91be3826a3a28fd212f8150eccfbc5a1b4206392829d55cb53789",
+          "size": 129472
+        },
+        {
+          "path": "plugins/access/libhttp_plugin.dll",
+          "sha256": "f8f5b7937e6040f3556f8ff50c1adc0124f450a2ca853bbc60914e824a0bce00",
+          "size": 77760
+        },
+        {
+          "path": "plugins/access/libhttps_plugin.dll",
+          "sha256": "75813801fa069121218c2f0eec4536c183930a2d0307accd1e28fa23c71da518",
+          "size": 161728
+        },
+        {
+          "path": "plugins/access/libidummy_plugin.dll",
+          "sha256": "87a5ffe3056cac0a12e51d66c682cadcbf6560f49c7e73fbd926aa6f31c0c4cb",
+          "size": 42944
+        },
+        {
+          "path": "plugins/access/libimem_plugin.dll",
+          "sha256": "aab9aaf551e5fd91766abd17fad948b20756db1d8bb99fcaa37bc2234b0b6fe0",
+          "size": 41920
+        },
+        {
+          "path": "plugins/access/liblibbluray_plugin.dll",
+          "sha256": "5b4f74483e1cf4329ae2a5ad9a3ddb771306fc42c984a3e50e7f3e3dda4a448a",
+          "size": 1477056
+        },
+        {
+          "path": "plugins/access/librtp_plugin.dll",
+          "sha256": "c86087751e670d169f1795f7cbacde4b2a47204eaa2e3a387f03db80001d91ed",
+          "size": 857024
+        },
+        {
+          "path": "plugins/access/libsatip_plugin.dll",
+          "sha256": "b79c32bce77e02af9028a3c08e1b216cc979f591288c048f80183a74f5292481",
+          "size": 77760
+        },
+        {
+          "path": "plugins/access/libscreen_plugin.dll",
+          "sha256": "785a91561dc76b718f97320f0f53055c79b4507fe8206670e10ee87e6c59bfe3",
+          "size": 50112
+        },
+        {
+          "path": "plugins/access/libsdp_plugin.dll",
+          "sha256": "8e5a0435cbb2f25dd98a3379f3470c83d8c785438c82d51bb892ffe49f1039f9",
+          "size": 41408
+        },
+        {
+          "path": "plugins/access/libsftp_plugin.dll",
+          "sha256": "aa7c480b845c3b5be72b88110a5bc5897bce67de16a5cc5532e07012098e7e47",
+          "size": 1006528
+        },
+        {
+          "path": "plugins/access/libshm_plugin.dll",
+          "sha256": "e395b542ac33c88f611bab72ed7e7cfa3a11094a8585a8d745815744f3e17318",
+          "size": 44992
+        },
+        {
+          "path": "plugins/access/libtcp_plugin.dll",
+          "sha256": "078778a6b4a740106145262342e3119169f2f95ea35a672319b976281c19e350",
+          "size": 42432
+        },
+        {
+          "path": "plugins/access/libtimecode_plugin.dll",
+          "sha256": "49d66971a07d279738e291be684f9013c7a1a802f36a270cc6504a2326537586",
+          "size": 67008
+        },
+        {
+          "path": "plugins/access/libudp_plugin.dll",
+          "sha256": "3d9df2f2a30120e418ebc3ced9f8306d6fa4ecf004e5f0223ca8caf4b7373d4f",
+          "size": 44992
+        },
+        {
+          "path": "plugins/access/libvcd_plugin.dll",
+          "sha256": "59cfcefb9e8fb7f6bed75fb93062d2598aa880a53006482ebd3b47c3c2f78f0a",
+          "size": 113088
+        },
+        {
+          "path": "plugins/access/libvdr_plugin.dll",
+          "sha256": "31c200b2329e69085f2871be1c1ad5e816d681a3dadc47bdb12f0b38580a44af",
+          "size": 110016
+        },
+        {
+          "path": "plugins/audio_filter/libaudio_format_plugin.dll",
+          "sha256": "99a7d96950c8010d644997a2cb8f97081e43ac7471445ebbdf177f7d876437ce",
+          "size": 67008
+        },
+        {
+          "path": "plugins/audio_filter/libaudiobargraph_a_plugin.dll",
+          "sha256": "642a5b71195284b2ce7dcf3d023922c20de1a6609acb8a7bbb28caa0d2f0027b",
+          "size": 72128
+        },
+        {
+          "path": "plugins/audio_filter/libchorus_flanger_plugin.dll",
+          "sha256": "a49abcd9767832181a66fe2c7f3686b555c4c9fcd5c9b1e3ce8a43a9e6c393ba",
+          "size": 51648
+        },
+        {
+          "path": "plugins/audio_filter/libcompressor_plugin.dll",
+          "sha256": "2d9f946cf575b05af90e744f30fd6609ad160cea5dd92d171eadb4be1340fe21",
+          "size": 56768
+        },
+        {
+          "path": "plugins/audio_filter/libdolby_surround_decoder_plugin.dll",
+          "sha256": "270359d762b13c7f805eac286a850e1c634374324d9991c689f4d795163385f4",
+          "size": 42432
+        },
+        {
+          "path": "plugins/audio_filter/libequalizer_plugin.dll",
+          "sha256": "a4ff9b0056c38d576d2ae395baae74e0522399b36778a7a8307e4001d1193505",
+          "size": 83392
+        },
+        {
+          "path": "plugins/audio_filter/libgain_plugin.dll",
+          "sha256": "d48608ddb0d2658ef8f7c3dfa62964ed1090b899402a5e1810dd1a67b90f3770",
+          "size": 42432
+        },
+        {
+          "path": "plugins/audio_filter/libheadphone_channel_mixer_plugin.dll",
+          "sha256": "56f70e1bb58a5040dc4ba33bcdafd8a4cf01335ef27cc0f6db1efeafb7f5e474",
+          "size": 48576
+        },
+        {
+          "path": "plugins/audio_filter/libkaraoke_plugin.dll",
+          "sha256": "4558a5bcdd838fa2bd07c5e698b590ac2136a7108c663aafff1099f923455177",
+          "size": 41920
+        },
+        {
+          "path": "plugins/audio_filter/libmad_plugin.dll",
+          "sha256": "a3f7f0d39cd5a01fe1d5fe815228e84148fe8b3f288413c948abcd37b8ae532a",
+          "size": 182208
+        },
+        {
+          "path": "plugins/audio_filter/libmono_plugin.dll",
+          "sha256": "8aa0d5f8a6d2ef4ace1409cd6af77ab43b465f85c1c74b38dcae31181925963e",
+          "size": 49600
+        },
+        {
+          "path": "plugins/audio_filter/libnormvol_plugin.dll",
+          "sha256": "9a043a00b66bc49e80cc48bc626f9155175081129a372609c94906a73e3ff816",
+          "size": 44992
+        },
+        {
+          "path": "plugins/audio_filter/libparam_eq_plugin.dll",
+          "sha256": "e3ea41e7293fac4b69557f082321535df7df65a4d955ae088cb6eb1668796411",
+          "size": 52160
+        },
+        {
+          "path": "plugins/audio_filter/libremap_plugin.dll",
+          "sha256": "5480e195ddb78c3866f19c7cb6dfcf96566b76692bab688f9df2d7bf939d3047",
+          "size": 49600
+        },
+        {
+          "path": "plugins/audio_filter/libsamplerate_plugin.dll",
+          "sha256": "75b5ff48bd18003a8a52b3e95f9c88f1eec508c825cd9c58bf28bc2729aafde6",
+          "size": 1523648
+        },
+        {
+          "path": "plugins/audio_filter/libscaletempo_pitch_plugin.dll",
+          "sha256": "e5c5a0057cdb9de890785d0d8e66cd0622071cbc198ea0b4b3235e0c2f81b6f3",
+          "size": 56256
+        },
+        {
+          "path": "plugins/audio_filter/libscaletempo_plugin.dll",
+          "sha256": "d42a45b0ed10d19c79c5e4234a5e2e42d82b3296b4ee62ec5bac2616f3dec27e",
+          "size": 51136
+        },
+        {
+          "path": "plugins/audio_filter/libsimple_channel_mixer_plugin.dll",
+          "sha256": "958db85989e7c5582713c0d1e409aeaf3c41098107dbe77f33afae0310b98ec3",
+          "size": 50624
+        },
+        {
+          "path": "plugins/audio_filter/libspatialaudio_plugin.dll",
+          "sha256": "6eb99a20a554e583b4d2675aebb5b1dd66584532f1d221cf003b34b17f156d32",
+          "size": 1100224
+        },
+        {
+          "path": "plugins/audio_filter/libspatializer_plugin.dll",
+          "sha256": "1e658af7b72699b7bd7e16f52a8d217a17a330c70bc910035cf5e62943edbcaa",
+          "size": 140736
+        },
+        {
+          "path": "plugins/audio_filter/libspeex_resampler_plugin.dll",
+          "sha256": "f575d257a97d3d12c0c364dfb0b30592fa83cb48572649b13e8347f8ff672cc7",
+          "size": 53184
+        },
+        {
+          "path": "plugins/audio_filter/libstereo_widen_plugin.dll",
+          "sha256": "8686027f30c3b0917d9066e9268901cd0bc12a8afe8657ce3b98f7e94afc6d6a",
+          "size": 46016
+        },
+        {
+          "path": "plugins/audio_filter/libtospdif_plugin.dll",
+          "sha256": "48b90d7daee6e908bdbfa43b793a81ddfb3a75b84e9ade8fa802f2f1658e409d",
+          "size": 57792
+        },
+        {
+          "path": "plugins/audio_filter/libtrivial_channel_mixer_plugin.dll",
+          "sha256": "4d711cde2be59e0df220c0222b0a656e95c9655cee7861b7f727df8401d5af84",
+          "size": 44992
+        },
+        {
+          "path": "plugins/audio_filter/libugly_resampler_plugin.dll",
+          "sha256": "d4ef539c13027e41803d1113c75dffba997fcf54e8b9d681bebb5bd662fd9238",
+          "size": 41920
+        },
+        {
+          "path": "plugins/audio_mixer/libfloat_mixer_plugin.dll",
+          "sha256": "08ad9661ca494fcf411d7fa0d9ad0bbbe0d753bbd109ce9996d679e0d3ec28ea",
+          "size": 42944
+        },
+        {
+          "path": "plugins/audio_mixer/libinteger_mixer_plugin.dll",
+          "sha256": "c8e70f51042fac7e5754d7a9d9afe44dd4c291ec82321d9d5ba65ab4c59eea48",
+          "size": 46016
+        },
+        {
+          "path": "plugins/audio_output/libadummy_plugin.dll",
+          "sha256": "d225192cdcd4876f465114f965911a2645d1e325eda7e4cf98a50c0085a450e0",
+          "size": 41408
+        },
+        {
+          "path": "plugins/audio_output/libafile_plugin.dll",
+          "sha256": "5c20589f077c8e7b023477852df741cc7c5c478abc78fa58986b2742fb51a008",
+          "size": 45504
+        },
+        {
+          "path": "plugins/audio_output/libamem_plugin.dll",
+          "sha256": "fe78b17bf47230cdfca5e957645f1c1622a372ebe66916d2056d2a05f2a8cc37",
+          "size": 44480
+        },
+        {
+          "path": "plugins/audio_output/libdirectsound_plugin.dll",
+          "sha256": "40a99b3efbd5422159c39df55ad856e7442a754d69add8ddedc3db6b660e706a",
+          "size": 64960
+        },
+        {
+          "path": "plugins/audio_output/libmmdevice_plugin.dll",
+          "sha256": "1cc801b4eb4ad6eea3227ae668b76469a5e68d6681e39af7540753444522e9e6",
+          "size": 71616
+        },
+        {
+          "path": "plugins/audio_output/libwasapi_plugin.dll",
+          "sha256": "c971dda80399d72bf501f33d62919cd50576588849f9d9c05cbc1e5da74e0d53",
+          "size": 62912
+        },
+        {
+          "path": "plugins/audio_output/libwaveout_plugin.dll",
+          "sha256": "859e204a42ac99388420600d1a903c84db8b7abf752d428e712d0c0d2852e9b7",
+          "size": 61888
+        },
+        {
+          "path": "plugins/codec/libadpcm_plugin.dll",
+          "sha256": "0616e3fa1767108df4b491faa246a7cf56249261361d8c1f52b0fdc450801c12",
+          "size": 52160
+        },
+        {
+          "path": "plugins/codec/libaes3_plugin.dll",
+          "sha256": "cf94e8e15e21aea886a32a736972d9e0fcb5ec7db4fe9ecced9d872bae19dad1",
+          "size": 44992
+        },
+        {
+          "path": "plugins/codec/libaraw_plugin.dll",
+          "sha256": "f8b2d49941a808917b82e0596eecb3b6fdb44bb5709ff5439a1192c0f271ccff",
+          "size": 65472
+        },
+        {
+          "path": "plugins/codec/libaribsub_plugin.dll",
+          "sha256": "e39aeb7d4927e8b56f6b252f22c17a64c02928ea3e4199d9997071ccf391ea06",
+          "size": 356800
+        },
+        {
+          "path": "plugins/codec/libavcodec_plugin.dll",
+          "sha256": "f8af2239f1a1fa99e2b808af852e87a72447c51134a96bfe4ef538629702744e",
+          "size": 18907072
+        },
+        {
+          "path": "plugins/codec/libcc_plugin.dll",
+          "sha256": "5d3028c67674b0a4ba0b77553926d7a1e99121ef4e21205e5765734669fd91e0",
+          "size": 78272
+        },
+        {
+          "path": "plugins/codec/libcrystalhd_plugin.dll",
+          "sha256": "6571172549fe6926ad28e79e0e5d3de7c314f807e29dc641ab5cb3553ac1e868",
+          "size": 100800
+        },
+        {
+          "path": "plugins/codec/libcvdsub_plugin.dll",
+          "sha256": "67d78e073260d0060cd286c2601edd5dde88ed7fb8177ff45189f08e7816231b",
+          "size": 48576
+        },
+        {
+          "path": "plugins/codec/libd3d11va_plugin.dll",
+          "sha256": "629e42ebdf0375d4d277f1a734194a1620cfd50d53b314d6060d4a08f267384d",
+          "size": 282048
+        },
+        {
+          "path": "plugins/codec/libdav1d_plugin.dll",
+          "sha256": "266af08936e941a0b6751228b51883370733902519fe79e4d730043a57feb8ed",
+          "size": 1915840
+        },
+        {
+          "path": "plugins/codec/libddummy_plugin.dll",
+          "sha256": "7db27807179b5abe6663983e7788b7041aa2e6c01bddf0581f721cc2dbc87ffc",
+          "size": 67520
+        },
+        {
+          "path": "plugins/codec/libdmo_plugin.dll",
+          "sha256": "79d6debb594d5bd9fe53acf2c2fd45d1accd190037bccb2ffaffaa935b03890c",
+          "size": 68544
+        },
+        {
+          "path": "plugins/codec/libdvbsub_plugin.dll",
+          "sha256": "34ec81e26e412bc72fcefc148dbf29bc9305e7127fdfdada004c63a8409a6e0c",
+          "size": 121280
+        },
+        {
+          "path": "plugins/codec/libdxva2_plugin.dll",
+          "sha256": "c12fb91dd1bd95d74b5d831cbe41ec95ae74741304623d60b9557a9a2eb7e5b9",
+          "size": 313792
+        },
+        {
+          "path": "plugins/codec/libedummy_plugin.dll",
+          "sha256": "e92dadabb7337ccfe4ad43cfc19cb8b605d1b5557a90958a293c345529b25e77",
+          "size": 41408
+        },
+        {
+          "path": "plugins/codec/libfaad_plugin.dll",
+          "sha256": "baa186392421f0d7a472491d937ee9e76074a8e60867b40be845ed6434ed52c0",
+          "size": 377280
+        },
+        {
+          "path": "plugins/codec/libflac_plugin.dll",
+          "sha256": "030a21172d077ac567a2ab983e717d2790a134c7a80201699e8bb160a960a1c8",
+          "size": 285632
+        },
+        {
+          "path": "plugins/codec/libg711_plugin.dll",
+          "sha256": "830a0a0fde254c914aa3a3fed1695b0bad2fa19145a994018dd9e9328ec659ba",
+          "size": 55744
+        },
+        {
+          "path": "plugins/codec/libjpeg_plugin.dll",
+          "sha256": "e55e69f54263ea2639456128f36aeb677bc25c66aaa4df4108279976ea7193df",
+          "size": 301504
+        },
+        {
+          "path": "plugins/codec/liblibass_plugin.dll",
+          "sha256": "a9084ee17deee5d690d6ffdcac9f3c5ffcaf5ce54f8d87cfd988b9903469ae06",
+          "size": 3551168
+        },
+        {
+          "path": "plugins/codec/liblpcm_plugin.dll",
+          "sha256": "f8c536f26007a801013fcf3360fac624d3cd1781de5047a75d870ec1284cbd46",
+          "size": 52672
+        },
+        {
+          "path": "plugins/codec/libmft_plugin.dll",
+          "sha256": "3a987e66faac4420dd4376c00bfa8ee35ef43ebe5adaaf42ffbd3352ca5640ec",
+          "size": 119744
+        },
+        {
+          "path": "plugins/codec/libmpg123_plugin.dll",
+          "sha256": "339370c848df5883a58b14294146dbd70646893d76d4db819a4983efd4a12a01",
+          "size": 373184
+        },
+        {
+          "path": "plugins/codec/liboggspots_plugin.dll",
+          "sha256": "6ac5c7f07465e1209906d25e7e1ba0ade198011e9644c7f47be38e3e68df258c",
+          "size": 46016
+        },
+        {
+          "path": "plugins/codec/libopus_plugin.dll",
+          "sha256": "88e936a71b814c390792e28b346d090b49cdf2a1dec1c5d632acd58566fc7815",
+          "size": 456128
+        },
+        {
+          "path": "plugins/codec/libpng_plugin.dll",
+          "sha256": "f03d7fcb57fe0470d3fdf944b025a221726cb2597276d12db0b1e8aeb4494bff",
+          "size": 293312
+        },
+        {
+          "path": "plugins/codec/libqsv_plugin.dll",
+          "sha256": "2875e59fac3fe886f92ac8ad5a71e2f15278371dd5ee9b013f74199c8c0018a9",
+          "size": 1028032
+        },
+        {
+          "path": "plugins/codec/librawvideo_plugin.dll",
+          "sha256": "904d2b887a2098d4d7e0c13a895258e18b2a3f060c0a720c6f5c52db68f127aa",
+          "size": 44480
+        },
+        {
+          "path": "plugins/codec/librtpvideo_plugin.dll",
+          "sha256": "c1c0c1d25dd3742bbcecd1f26e2e571be1de21f19d1e0ea87400f79551aa6146",
+          "size": 41408
+        },
+        {
+          "path": "plugins/codec/libscte18_plugin.dll",
+          "sha256": "78dbc8778f1b2f8ce6b30e337218c4231fd1b9605b823883ab2ee35affe987ca",
+          "size": 48576
+        },
+        {
+          "path": "plugins/codec/libscte27_plugin.dll",
+          "sha256": "735512c10e42ef9e4fdd610c523f187ec60f44c128a143add087c13d05e46bc9",
+          "size": 61376
+        },
+        {
+          "path": "plugins/codec/libspdif_plugin.dll",
+          "sha256": "4b43b1da2eb29f5c7c33155376365351bc55bebaf36055fb80836964e7d758ed",
+          "size": 41408
+        },
+        {
+          "path": "plugins/codec/libspeex_plugin.dll",
+          "sha256": "d7db3d56bd0c68045021ac76acc52b14c71a1714c1552430f1a4939ba4d4449c",
+          "size": 169408
+        },
+        {
+          "path": "plugins/codec/libspudec_plugin.dll",
+          "sha256": "558c3bbe783c8e76a43a6b2a07ec9041cd6ab01dd80bc6f8dda505a06772d7b0",
+          "size": 54208
+        },
+        {
+          "path": "plugins/codec/libstl_plugin.dll",
+          "sha256": "acf23bc55680d569dcc5c4337c762590ceda57b9e7438c70888e487d222025a0",
+          "size": 49088
+        },
+        {
+          "path": "plugins/codec/libsubsdec_plugin.dll",
+          "sha256": "3f80cac0d9932903e2648d37808ea4e3a44e3ca0432320b2dee01205deb18d77",
+          "size": 80832
+        },
+        {
+          "path": "plugins/codec/libsubstx3g_plugin.dll",
+          "sha256": "743839636cc9c97960e7d21a37a91242ffc4e44c26b16ab5e8ab4066f6e3a123",
+          "size": 47552
+        },
+        {
+          "path": "plugins/codec/libsubsusf_plugin.dll",
+          "sha256": "ea00d41debf1c5ca39eff913e11d9159ec8486f0282fb2f93dfc13b0d37038fe",
+          "size": 55232
+        },
+        {
+          "path": "plugins/codec/libsvcdsub_plugin.dll",
+          "sha256": "2ce9ab8a700d7978a28d933b201817ec3f56797811e01ba266c48fa425bcb05a",
+          "size": 46528
+        },
+        {
+          "path": "plugins/codec/libt140_plugin.dll",
+          "sha256": "38a3508006850049d21ca11ebb0e81c014f94e40aa9497f50e1848247362e9cb",
+          "size": 41408
+        },
+        {
+          "path": "plugins/codec/libtextst_plugin.dll",
+          "sha256": "3672da0c0017381b6cbdefbc04d411fe6da3c1acdfb04ca355a7f4e0059914b8",
+          "size": 46528
+        },
+        {
+          "path": "plugins/codec/libttml_plugin.dll",
+          "sha256": "698f18e12c91326e7e40c4204ce540d5cea7af5f4615191602142acd8e6409e1",
+          "size": 125376
+        },
+        {
+          "path": "plugins/codec/libuleaddvaudio_plugin.dll",
+          "sha256": "ac9e6039dbf9b0b871ad42a3f3744d6edbffeb5405797f994ca9ae5fe16d6703",
+          "size": 42432
+        },
+        {
+          "path": "plugins/codec/libvorbis_plugin.dll",
+          "sha256": "9cdb7009877fb48e7f9526cda7313c33fce550ee6edc1d47d0a99c9a92d1d86a",
+          "size": 786880
+        },
+        {
+          "path": "plugins/codec/libvpx_plugin.dll",
+          "sha256": "7bead55fe0eeffca2ca315ea6628f2c42d01cc895c6c0db2018c8a1a31c369a2",
+          "size": 67520
+        },
+        {
+          "path": "plugins/codec/libwebvtt_plugin.dll",
+          "sha256": "6a8d48c38e467f6dac0591d47484a225a371e043a9bfd17e069e1208fb08c384",
+          "size": 190912
+        },
+        {
+          "path": "plugins/d3d11/libdirect3d11_filters_plugin.dll",
+          "sha256": "572976c39d1fe2d549bdc258ee8903acccae44aa6af8a2cf686fd2328133259c",
+          "size": 214464
+        },
+        {
+          "path": "plugins/d3d9/libdirect3d9_filters_plugin.dll",
+          "sha256": "ea7b2abb3f545c0c087dce3ed3e2c425dff7a8f331b7ee7194381b9541a161ee",
+          "size": 154048
+        },
+        {
+          "path": "plugins/demux/libadaptive_plugin.dll",
+          "sha256": "6a65c719bff4c4043d6e46a2d456d1af5a3bd0a35d53e22a7ad4f5d70cf884ec",
+          "size": 2546112
+        },
+        {
+          "path": "plugins/demux/libaiff_plugin.dll",
+          "sha256": "1bb9a824cf9da1571e6869346847b240795b8546323c2ed6edde6086b6c5c51c",
+          "size": 44480
+        },
+        {
+          "path": "plugins/demux/libasf_plugin.dll",
+          "sha256": "64f6b461d85a70bc73852521c099e4ffb85f92d68ac91eb052a79f0ad6dc9daa",
+          "size": 123328
+        },
+        {
+          "path": "plugins/demux/libau_plugin.dll",
+          "sha256": "9a456ec5521d1ba6be961276b2116549291c3c32b832d591574056052cf9c158",
+          "size": 43968
+        },
+        {
+          "path": "plugins/demux/libavi_plugin.dll",
+          "sha256": "9e9b2c29f2a890fe16df5299624a5ace69ba3039fbdaa148b8a0d022df9f8997",
+          "size": 137664
+        },
+        {
+          "path": "plugins/demux/libcaf_plugin.dll",
+          "sha256": "e316a4121217c7d44a3699e888c00f47b1b7171cd9340281d1011cb595cdc6df",
+          "size": 51648
+        },
+        {
+          "path": "plugins/demux/libdemux_cdg_plugin.dll",
+          "sha256": "253ea010e571ce9c20856a2e40010b04d24fb4e331e5e225facdb72c75981123",
+          "size": 42944
+        },
+        {
+          "path": "plugins/demux/libdemux_chromecast_plugin.dll",
+          "sha256": "09ba3ab2e28b7b576e35c0de813a5369e615e61e9ec4b23b0db8eec9f927da8a",
+          "size": 136128
+        },
+        {
+          "path": "plugins/demux/libdemux_stl_plugin.dll",
+          "sha256": "ddf2d8e7d69df3fbdcdf57136266cbe4fd4fba2dc17045c68e865f5f97d1d0d5",
+          "size": 46528
+        },
+        {
+          "path": "plugins/demux/libdemuxdump_plugin.dll",
+          "sha256": "9eb688a6ef8fd890c1197e1956bb053f09c0f7665fd351ea8e36fdf460b0539f",
+          "size": 43456
+        },
+        {
+          "path": "plugins/demux/libdiracsys_plugin.dll",
+          "sha256": "74006f1edec7e95c510c07c8c6b6fca387f612d00d2a55546861b4341e5d0773",
+          "size": 43456
+        },
+        {
+          "path": "plugins/demux/libdirectory_demux_plugin.dll",
+          "sha256": "64370a6a4e73cedc043b8e216b71f43a94932b1f7b17b7268ce5c982cbf17ae4",
+          "size": 42432
+        },
+        {
+          "path": "plugins/demux/libdmxmus_plugin.dll",
+          "sha256": "b17d9645d8dca360c45a7919958be0cd68e3b06ae88a66ec54e1347323376cdf",
+          "size": 44480
+        },
+        {
+          "path": "plugins/demux/libes_plugin.dll",
+          "sha256": "cc66f7049ce954b13a9a99bbdd304f6360c7e9d124242a6cb689affc74eba5a4",
+          "size": 73664
+        },
+        {
+          "path": "plugins/demux/libflacsys_plugin.dll",
+          "sha256": "71fc574c6da28dd3cdd1d347ad8a231e293544eda77d703e93e301ae7540019b",
+          "size": 119744
+        },
+        {
+          "path": "plugins/demux/libgme_plugin.dll",
+          "sha256": "71f43a9795586f88a55bbfbf729b565974aa90b892dae7638c1c667d87acdbe1",
+          "size": 1121216
+        },
+        {
+          "path": "plugins/demux/libh26x_plugin.dll",
+          "sha256": "6c30076e404c1b653967825b0389be965618e0dd6ff7e37917e6cbabcd2ceea4",
+          "size": 124864
+        },
+        {
+          "path": "plugins/demux/libimage_plugin.dll",
+          "sha256": "171db26db80f9ae14cacb45baf50906f82d85a0c92dc8b443f89f275c6d3ebb1",
+          "size": 56256
+        },
+        {
+          "path": "plugins/demux/libmjpeg_plugin.dll",
+          "sha256": "9232106257e832ca1affad2ab0898b9ab66004095bae13ef7f3b7363e8cac314",
+          "size": 49088
+        },
+        {
+          "path": "plugins/demux/libmkv_plugin.dll",
+          "sha256": "7390827ad43711c205988147e83200febd3c3134c80b1d73a11aae32860447e4",
+          "size": 1755584
+        },
+        {
+          "path": "plugins/demux/libmod_plugin.dll",
+          "sha256": "d3f04a20dd75cdb8eb4a38b3053fe25635dcaeddcf64e121886c7c59c4012cb6",
+          "size": 449472
+        },
+        {
+          "path": "plugins/demux/libmp4_plugin.dll",
+          "sha256": "33f66fed655d7ddf12141fad4c49f978bb1c947bda859f5954453187fad53e2a",
+          "size": 331200
+        },
+        {
+          "path": "plugins/demux/libmpc_plugin.dll",
+          "sha256": "9c0e19c6d98e842a198b87d92d4e1518ad946d55622371776f1c011345ef6e53",
+          "size": 132544
+        },
+        {
+          "path": "plugins/demux/libmpgv_plugin.dll",
+          "sha256": "8211e7ac2f64ab1ceca742b4852b5c5a160fc1ef3341330264d45a727c95d276",
+          "size": 42944
+        },
+        {
+          "path": "plugins/demux/libnoseek_plugin.dll",
+          "sha256": "44b2797cacb051214bc228ecb4d89b3de6afda8925029b060e206343b8d5d477",
+          "size": 41408
+        },
+        {
+          "path": "plugins/demux/libnsc_plugin.dll",
+          "sha256": "b2152e5bb4b558eaadc2dc2b2ea6049e148a9e29019c9a55c4aeee01422ca817",
+          "size": 82368
+        },
+        {
+          "path": "plugins/demux/libnsv_plugin.dll",
+          "sha256": "52f05fe49d95b212dd0b5e453232bc244213c72b42197dbc8aa6ab96b8cd70f9",
+          "size": 48064
+        },
+        {
+          "path": "plugins/demux/libnuv_plugin.dll",
+          "sha256": "49f88983423a3e000da4349dfd53326ab1b27162b84fa2cc3fde5cd38ac92367",
+          "size": 50624
+        },
+        {
+          "path": "plugins/demux/libogg_plugin.dll",
+          "sha256": "f52039a2d079a393c2fb137832bd438d6bc49059dac80def9437477b52744a03",
+          "size": 356800
+        },
+        {
+          "path": "plugins/demux/libplaylist_plugin.dll",
+          "sha256": "785fc470d00937be411a25dff90af165e182b1d03a65019b19255c4cd1ef7739",
+          "size": 173504
+        },
+        {
+          "path": "plugins/demux/libps_plugin.dll",
+          "sha256": "5da9a49c3224e3df8127be121293b8701d317d77c1372b2161a238deeb640673",
+          "size": 73664
+        },
+        {
+          "path": "plugins/demux/libpva_plugin.dll",
+          "sha256": "ced615eebfdaeb0b6ed84edb1477dba1610d91f640a599731922d05eef196104",
+          "size": 49600
+        },
+        {
+          "path": "plugins/demux/librawaud_plugin.dll",
+          "sha256": "c6068e3268d3cd450e854022f1c033e105b9dd6ce2fd6772d8db6868fbb188cc",
+          "size": 44992
+        },
+        {
+          "path": "plugins/demux/librawdv_plugin.dll",
+          "sha256": "84673c14784923eed41987a5e379d7375dc661e875540848d23e50fc16558db5",
+          "size": 44992
+        },
+        {
+          "path": "plugins/demux/librawvid_plugin.dll",
+          "sha256": "815285b974e0cd6d6f0826fe8091e0c6b6007ff4338b8ca9239b504af2b8b5a7",
+          "size": 47552
+        },
+        {
+          "path": "plugins/demux/libreal_plugin.dll",
+          "sha256": "cd724e5ef1fd4403cf89211a28cf8f81c73a4955213af8f625abdcafa6c7844d",
+          "size": 68544
+        },
+        {
+          "path": "plugins/demux/libsid_plugin.dll",
+          "sha256": "f03933d65a5d745dba63b3e25b9741a74a2c9fc8491fecda3fd695e5ccf104ba",
+          "size": 1256384
+        },
+        {
+          "path": "plugins/demux/libsmf_plugin.dll",
+          "sha256": "95ed5836d12bbd9e9b5521a2b24350a7a600740887c36b2429398a29eeb182b4",
+          "size": 51136
+        },
+        {
+          "path": "plugins/demux/libsubtitle_plugin.dll",
+          "sha256": "d0431549e8ea8b62ba2fa3149c998d8965e7586d7747ac5827f7172fca6f7c99",
+          "size": 125888
+        },
+        {
+          "path": "plugins/demux/libts_plugin.dll",
+          "sha256": "4f4d41d69431e63474ed80f3a4d5d31ff168467444629b2a2a17bda572d3710e",
+          "size": 625600
+        },
+        {
+          "path": "plugins/demux/libtta_plugin.dll",
+          "sha256": "a57ecdd330d65d71b0a8d36ef2960c5cfd3f6d826dff1783f7c55998c8339668",
+          "size": 43968
+        },
+        {
+          "path": "plugins/demux/libty_plugin.dll",
+          "sha256": "66677f4c76cb19da95263fdfd1affbe09d1be4f8549c2fb54a6347102849a39e",
+          "size": 64960
+        },
+        {
+          "path": "plugins/demux/libvc1_plugin.dll",
+          "sha256": "54925f69b7824c6a3356dd8a6c1d934e59b042b97f497e67992d6a0389ffba4f",
+          "size": 42944
+        },
+        {
+          "path": "plugins/demux/libvobsub_plugin.dll",
+          "sha256": "2250913f45d646e52b29760113709d3e46de2edc8086ed64f852580477839f9d",
+          "size": 110016
+        },
+        {
+          "path": "plugins/demux/libvoc_plugin.dll",
+          "sha256": "098476f2fdd0b9cc7d22c1cf1f63c7bb708fa5f52689cb6964cba05bbb87dafa",
+          "size": 47040
+        },
+        {
+          "path": "plugins/demux/libwav_plugin.dll",
+          "sha256": "95b0ae30c5755c94b5fd4bf41771d4702c42409ce04a4125a45fe7fc1d7cbcf2",
+          "size": 51648
+        },
+        {
+          "path": "plugins/demux/libxa_plugin.dll",
+          "sha256": "21b084ce186d80c0c755b778a7831eded410f02191845355c821aac44cc1984f",
+          "size": 42944
+        },
+        {
+          "path": "plugins/misc/libaddonsfsstorage_plugin.dll",
+          "sha256": "59a9c71efacc642aa7da1873650e85ac19f2fc90b85a8ad10e8d1a132bc9e358",
+          "size": 111552
+        },
+        {
+          "path": "plugins/misc/libaddonsvorepository_plugin.dll",
+          "sha256": "d0b0a3db467ca87c068b0e51ffe1a846380460d2efc5398fd3641c7cfc4bce6f",
+          "size": 103872
+        },
+        {
+          "path": "plugins/misc/libaudioscrobbler_plugin.dll",
+          "sha256": "e4fed7cbe29b251e8e53dac56d73bf66077f48a54b73342deb40046e883edae4",
+          "size": 79296
+        },
+        {
+          "path": "plugins/misc/libexport_plugin.dll",
+          "sha256": "dbf81b279896abf72c67f591762b58965530257206e132a50c940e599e50687b",
+          "size": 74176
+        },
+        {
+          "path": "plugins/misc/libfingerprinter_plugin.dll",
+          "sha256": "b3afef25a041625c5ed11101ca3c6a9ca924111e06b0d8e6a575d3d2c702dff7",
+          "size": 85952
+        },
+        {
+          "path": "plugins/misc/libgnutls_plugin.dll",
+          "sha256": "ca036112af8888dff5718fae6de9924ce7c5e422c42c5c627a5e1dfff42c8fd0",
+          "size": 2654656
+        },
+        {
+          "path": "plugins/misc/liblogger_plugin.dll",
+          "sha256": "dabd0d5d6094611ab2e21fe5ea76af3a83e64633ca56287b7757dcc5d8169b5c",
+          "size": 41408
+        },
+        {
+          "path": "plugins/misc/libstats_plugin.dll",
+          "sha256": "65638b208a1e7e6dce155ef5d3383c624e94c53b518772d781c09e167edf508c",
+          "size": 45504
+        },
+        {
+          "path": "plugins/misc/libvod_rtsp_plugin.dll",
+          "sha256": "c45a37b0b1b5bb3fcd60eef38d8732ed631858146f8d667073afb8315f4a89a0",
+          "size": 127936
+        },
+        {
+          "path": "plugins/misc/libxml_plugin.dll",
+          "sha256": "508570919ecd95d5132e8aead68c1ec89c426373a2e4254838def15bb670c3b1",
+          "size": 518592
+        },
+        {
+          "path": "plugins/packetizer/libpacketizer_a52_plugin.dll",
+          "sha256": "81a389ca24fea9ea7bd61cb66cef52b72969a393c4355ec229ed965b7a69a8a8",
+          "size": 53696
+        },
+        {
+          "path": "plugins/packetizer/libpacketizer_av1_plugin.dll",
+          "sha256": "5e60f3993839fcf1d6bea7628c005d13b5041dc449b412447f9061929fbfe93b",
+          "size": 68032
+        },
+        {
+          "path": "plugins/packetizer/libpacketizer_copy_plugin.dll",
+          "sha256": "af3028b8240a9033b1fe56ec28901da52a7c6930e7e5485ce9be4c42222ca406",
+          "size": 43456
+        },
+        {
+          "path": "plugins/packetizer/libpacketizer_dirac_plugin.dll",
+          "sha256": "8c1357b78caac8254212c36fdb51734624e31b209584fe4dea2a122a8345a05e",
+          "size": 59328
+        },
+        {
+          "path": "plugins/packetizer/libpacketizer_dts_plugin.dll",
+          "sha256": "a67bb4f96657285b2c76e34a5706056682ed809c19177442d5b5abff804ca064",
+          "size": 54208
+        },
+        {
+          "path": "plugins/packetizer/libpacketizer_flac_plugin.dll",
+          "sha256": "5e504f42c1ff4cb8323e29518cb5c35aff3abaf6ab74db8a71f6e8654a4aa26e",
+          "size": 52160
+        },
+        {
+          "path": "plugins/packetizer/libpacketizer_h264_plugin.dll",
+          "sha256": "4356b2f7a609f897f2939f382aed97b2e019fb169224565e82f22e6ba17d48ec",
+          "size": 155584
+        },
+        {
+          "path": "plugins/packetizer/libpacketizer_hevc_plugin.dll",
+          "sha256": "8eb06940f66cf38a505a6ba398676f453e8f110620b6141fda889146538587d0",
+          "size": 157632
+        },
+        {
+          "path": "plugins/packetizer/libpacketizer_mlp_plugin.dll",
+          "sha256": "efb0d00ff0a81ff70f6a5be5dd2c8e6f56a94b420a74b9bc3fea422e76d12fa9",
+          "size": 60352
+        },
+        {
+          "path": "plugins/packetizer/libpacketizer_mpeg4audio_plugin.dll",
+          "sha256": "198c3eb393b6377c481855047f5599eb6db5248f679121cfbe753d9a9f735a55",
+          "size": 71616
+        },
+        {
+          "path": "plugins/packetizer/libpacketizer_mpeg4video_plugin.dll",
+          "sha256": "2a03d96df0e3d412dc65fd1eb03a9ed03b1ebfd19a81260caa481c387d24fadf",
+          "size": 57280
+        },
+        {
+          "path": "plugins/packetizer/libpacketizer_mpegaudio_plugin.dll",
+          "sha256": "780f243d32cad7ba5ab7b975b529ae7afe6c9f68edbcae912f583373d28431ff",
+          "size": 49088
+        },
+        {
+          "path": "plugins/packetizer/libpacketizer_mpegvideo_plugin.dll",
+          "sha256": "575df2d9dcfab08ee00102030b7c94cd73f13e2ce7c8c16f79de82a5e72cf677",
+          "size": 57792
+        },
+        {
+          "path": "plugins/packetizer/libpacketizer_vc1_plugin.dll",
+          "sha256": "65005f60eaf5f1ee03d5c45242c5b554da88486a38425fbeeb3ce89760412bd0",
+          "size": 66496
+        },
+        {
+          "path": "plugins/spu/libaudiobargraph_v_plugin.dll",
+          "sha256": "8bbd55d59ec803efc973f89dfea4c99f24ca2f74992dc9f2fbe0354369372f8c",
+          "size": 52160
+        },
+        {
+          "path": "plugins/spu/liblogo_plugin.dll",
+          "sha256": "aceb73ae3a8f2c2152139aa0727c1b0ef32d3476490e088ce117ddf2d7f96405",
+          "size": 51136
+        },
+        {
+          "path": "plugins/spu/libmarq_plugin.dll",
+          "sha256": "1353325c74891acd17e85c7cc3f5557c074f3c95e010e07d8d46333683b74c46",
+          "size": 50112
+        },
+        {
+          "path": "plugins/spu/libmosaic_plugin.dll",
+          "sha256": "83ffbd2621b1a9e60b84ff31eab3719c0331d98063176e674a5ac6b865611581",
+          "size": 58304
+        },
+        {
+          "path": "plugins/spu/libremoteosd_plugin.dll",
+          "sha256": "a566d62fd14ed6b3b24a1bbcc01a26d52770715262d8b23c4995d34c59d5cc2f",
+          "size": 845760
+        },
+        {
+          "path": "plugins/spu/librss_plugin.dll",
+          "sha256": "600aa71acc46d08e38dea32044f6fa8dedfe9fa1f0dfda256386a9ac22953b0e",
+          "size": 77760
+        },
+        {
+          "path": "plugins/spu/libsubsdelay_plugin.dll",
+          "sha256": "79c6a541c2b39ad8d79ae535b3d125e93bfcb71568a9320a072603df86fb7903",
+          "size": 54208
+        },
+        {
+          "path": "plugins/stream_filter/libadf_plugin.dll",
+          "sha256": "165a5734478385c3f31bbcd99622b30f98229a42341605e3b69c41b44d859bc1",
+          "size": 42944
+        },
+        {
+          "path": "plugins/stream_filter/libaribcam_plugin.dll",
+          "sha256": "47fc2d6291ab672ae1f2a9fa20f30358dc1bf49b18ffb110859fc025ac47e7a3",
+          "size": 70592
+        },
+        {
+          "path": "plugins/stream_filter/libcache_block_plugin.dll",
+          "sha256": "15b554df97b50e24d70361fb792a3739403114cfaca2fcbd1fd9c09dd3f7ce2a",
+          "size": 45504
+        },
+        {
+          "path": "plugins/stream_filter/libcache_read_plugin.dll",
+          "sha256": "927fd970b5b52cb68730edb8f247c5601f6eb29a5b220d7dfcbf23773bb0b2ec",
+          "size": 46016
+        },
+        {
+          "path": "plugins/stream_filter/libhds_plugin.dll",
+          "sha256": "b5865f4a26a8fb186cefc49bbe9d22cf6953fc0679d0d41b83f0b43b8f018dd0",
+          "size": 84416
+        },
+        {
+          "path": "plugins/stream_filter/libinflate_plugin.dll",
+          "sha256": "aa9703569520cdbc9ac62817cd0a1153e07cbba1762b0f5196b1d21ba5cde0c1",
+          "size": 73664
+        },
+        {
+          "path": "plugins/stream_filter/libprefetch_plugin.dll",
+          "sha256": "fc3295355a649e77b5a638c6d0e5f8f4406a1fab725a007567d2b7c07d9fadde",
+          "size": 47040
+        },
+        {
+          "path": "plugins/stream_filter/librecord_plugin.dll",
+          "sha256": "dba11a3103b3a9ba16e9c8e76ffcb4e8a5250e3fcbc3986182e4f1da6424226d",
+          "size": 42944
+        },
+        {
+          "path": "plugins/stream_filter/libskiptags_plugin.dll",
+          "sha256": "e912f1faf2db86459448cebd9f0670eca628384a88e4c02e916d5349bd19052c",
+          "size": 42944
+        },
+        {
+          "path": "plugins/text_renderer/libfreetype_plugin.dll",
+          "sha256": "009bc74b6af84ab3a036fa820913f4098ad0bd5519b521a989350dc7434bc69d",
+          "size": 3180480
+        },
+        {
+          "path": "plugins/text_renderer/libsapi_plugin.dll",
+          "sha256": "47274c4648eed806205364d2ab80002c71b3494739d38f6788d31a964c1ccb29",
+          "size": 49600
+        },
+        {
+          "path": "plugins/text_renderer/libtdummy_plugin.dll",
+          "sha256": "517540e5919b15bac6e1adb42db0b79a95f1cd79103fff203f4952bbe04c8444",
+          "size": 40896
+        },
+        {
+          "path": "plugins/video_chroma/libchain_plugin.dll",
+          "sha256": "c73fcf2b70d09a6b909ae586c04d1b05290df47b30789fc12b001d34f1bf6d97",
+          "size": 71616
+        },
+        {
+          "path": "plugins/video_chroma/libgrey_yuv_plugin.dll",
+          "sha256": "ef61c1c88b97bbe9772a68cd4783088007afa31dc7ebcfebd4e40fd8194b7cb4",
+          "size": 46016
+        },
+        {
+          "path": "plugins/video_chroma/libi420_10_p010_plugin.dll",
+          "sha256": "dd97817368bafecc03c758e7ec07167deeb1596a1e8a63c7d227dc8da9032e85",
+          "size": 117184
+        },
+        {
+          "path": "plugins/video_chroma/libi420_nv12_plugin.dll",
+          "sha256": "9901eb4aaa0ea000a264f8972244c5bce814c24a4159d6ebdd6193ee6afaeb85",
+          "size": 119232
+        },
+        {
+          "path": "plugins/video_chroma/libi420_rgb_mmx_plugin.dll",
+          "sha256": "6918dee6f0a7f2530d321b29941480375cc8e1b5453613ddd7917440b4cbeba3",
+          "size": 83904
+        },
+        {
+          "path": "plugins/video_chroma/libi420_rgb_plugin.dll",
+          "sha256": "92ed62976867829fa439e10d7637ce428e057143cf35ab798ba7581e05fb6fa8",
+          "size": 60352
+        },
+        {
+          "path": "plugins/video_chroma/libi420_rgb_sse2_plugin.dll",
+          "sha256": "0819eb9f5a1f7cef675f5aa5437990fe7b716c1200860e69d2f5a37a20f7f5a8",
+          "size": 148416
+        },
+        {
+          "path": "plugins/video_chroma/libi420_yuy2_mmx_plugin.dll",
+          "sha256": "2247724c91f2eb3c7f55b548f0de1ca9dcbecc9bae44511a017cabd5cf1adf58",
+          "size": 51136
+        },
+        {
+          "path": "plugins/video_chroma/libi420_yuy2_plugin.dll",
+          "sha256": "e351c2a34ed0e0899088225dc8badb190d7559548248ad48ce434b546811d8b6",
+          "size": 62400
+        },
+        {
+          "path": "plugins/video_chroma/libi420_yuy2_sse2_plugin.dll",
+          "sha256": "96a0044b29dd54b97f66340fb7a1a50dfba57b944a64f6169a1391dddac707a5",
+          "size": 60864
+        },
+        {
+          "path": "plugins/video_chroma/libi422_i420_plugin.dll",
+          "sha256": "ec3549fd954c80a9b3fcf627a8aaacdf11e104582d01849e62230a43caa97445",
+          "size": 43456
+        },
+        {
+          "path": "plugins/video_chroma/libi422_yuy2_mmx_plugin.dll",
+          "sha256": "ae0019da7aead6267257c53350d9dea14a0e502b7596cd2b64f15845f674aab0",
+          "size": 48064
+        },
+        {
+          "path": "plugins/video_chroma/libi422_yuy2_plugin.dll",
+          "sha256": "f28a009781817e1b8a74d889ef552eabd4fcf68161828b637cf7d09bec975c44",
+          "size": 57280
+        },
+        {
+          "path": "plugins/video_chroma/libi422_yuy2_sse2_plugin.dll",
+          "sha256": "9daa63e236b02d084606d6ba362d06f3b4a99f500b9f6424b1a3cd8251c01f14",
+          "size": 54208
+        },
+        {
+          "path": "plugins/video_chroma/librv32_plugin.dll",
+          "sha256": "36ff54763927d06903072dc2974a886d8d6b002815dd4891b76c093ce33daa9c",
+          "size": 41920
+        },
+        {
+          "path": "plugins/video_chroma/libswscale_plugin.dll",
+          "sha256": "a18dec8989ac0ebd7e8db00c9d26f8e4c8e64a53e6d6c5da03624a150d9ac2f8",
+          "size": 1778112
+        },
+        {
+          "path": "plugins/video_chroma/libyuvp_plugin.dll",
+          "sha256": "64da7c5c9df90d419debd49dd347b66f166ab73f1ddc2f3d9a4c4c151a762c9b",
+          "size": 42944
+        },
+        {
+          "path": "plugins/video_chroma/libyuy2_i420_plugin.dll",
+          "sha256": "f556e66df5617900420f5e0e83157979ca645002289265af55bad697fb56bf63",
+          "size": 59328
+        },
+        {
+          "path": "plugins/video_chroma/libyuy2_i422_plugin.dll",
+          "sha256": "2cc34bfd8fc2004223d3d38e75079e50bd88101958f19cbecd9d00d901702d40",
+          "size": 53184
+        },
+        {
+          "path": "plugins/video_filter/libblend_plugin.dll",
+          "sha256": "8323fe74d97db1e01a69c9a2d78b78ca76eed1db9e55ac2c3a6455355b010562",
+          "size": 209344
+        },
+        {
+          "path": "plugins/video_filter/libcroppadd_plugin.dll",
+          "sha256": "bbe82b0a356bb66f66fb6c8762c38035230717f27fe302656cd972de0f55c224",
+          "size": 48064
+        },
+        {
+          "path": "plugins/video_filter/librotate_plugin.dll",
+          "sha256": "e760bc5a12e315f3edc023e7de6b962179160f77ec2a1aa30721eb8c823b4c33",
+          "size": 88512
+        },
+        {
+          "path": "plugins/video_filter/libtransform_plugin.dll",
+          "sha256": "8e14b4c4c6939038cd606d6563e252448b65a463bd05b31a3078e01c7427a943",
+          "size": 58304
+        },
+        {
+          "path": "plugins/video_filter/libwave_plugin.dll",
+          "sha256": "c069ea93bd079d31ee473fd502a8f65171d23f0389a5f2b6717b9e757cca0281",
+          "size": 44992
+        },
+        {
+          "path": "plugins/video_output/libcaca_plugin.dll",
+          "sha256": "5a94f4417fb54314643d44f8939255a8b2fbb622d01d02437a4cc551fcb44a00",
+          "size": 871360
+        },
+        {
+          "path": "plugins/video_output/libdirect3d11_plugin.dll",
+          "sha256": "ef0e985c6f29b8aedc49d1bebaef9349a96eb45e5544e615ccc8864aeead7820",
+          "size": 444352
+        },
+        {
+          "path": "plugins/video_output/libdirect3d9_plugin.dll",
+          "sha256": "2d24efd8525884d8501c5bd0fde448efe4b85fbb600de99dc841f534799ae429",
+          "size": 353216
+        },
+        {
+          "path": "plugins/video_output/libdirectdraw_plugin.dll",
+          "sha256": "92ea05215c99cc6d9d32018a2a34524851db9b78638671fe1252a17989d2f3c9",
+          "size": 335296
+        },
+        {
+          "path": "plugins/video_output/libdrawable_plugin.dll",
+          "sha256": "814adda66b8cc51573c268e0a05120ec0ec3574b50077faf0f1cd9dfcff74038",
+          "size": 42432
+        },
+        {
+          "path": "plugins/video_output/libflaschen_plugin.dll",
+          "sha256": "54367345fe29b23018ac312a32a51e800df65b0fd499f36c2c7d63d50fbbc509",
+          "size": 69056
+        },
+        {
+          "path": "plugins/video_output/libgl_plugin.dll",
+          "sha256": "e3e5af254b9572f58f5513c97171b516cc19487b91cba4cd87d2d113593b2bfc",
+          "size": 245184
+        },
+        {
+          "path": "plugins/video_output/libglinterop_dxva2_plugin.dll",
+          "sha256": "fe31f11b9d65175577f93f0e888ec1d8662756c2ef6ae419b97ff5e287f9cc8d",
+          "size": 131520
+        },
+        {
+          "path": "plugins/video_output/libglwin32_plugin.dll",
+          "sha256": "51f61f455ea6a54f8a920e540c905ea815b4e53dbd3683dea78c8bcda8f70c96",
+          "size": 497600
+        },
+        {
+          "path": "plugins/video_output/libvdummy_plugin.dll",
+          "sha256": "b4912bf8d6d729fed6d8170a47a8b0933e2f82b9fce163b9f599c7665a5c0919",
+          "size": 43456
+        },
+        {
+          "path": "plugins/video_output/libvmem_plugin.dll",
+          "sha256": "4c24859253d14a778d61fa96ec8cea876e4534b6b7dfdf4358959cb0b5e7d63e",
+          "size": 45504
+        },
+        {
+          "path": "plugins/video_output/libwgl_plugin.dll",
+          "sha256": "4b06ee17b40013e3d2977e407fbf0847c0d6cc513c234654fb792da1aeca7ecc",
+          "size": 243648
+        },
+        {
+          "path": "plugins/video_output/libwingdi_plugin.dll",
+          "sha256": "bc303243c86c213fe68779db7876c71b19971c2c14e62fb5a3f92e327fe51333",
+          "size": 318912
+        },
+        {
+          "path": "plugins/video_output/libwinhibit_plugin.dll",
+          "sha256": "241f0b382db3ce666b0b54bc0103d2f142de150b5a459a18a66966fd96fafd68",
+          "size": 42944
+        },
+        {
+          "path": "plugins/video_output/libyuv_plugin.dll",
+          "sha256": "9533480fa321c5cb46d71e21fa58d63279c9ed31449126f2cc48ed567e9cbd50",
+          "size": 68032
+        }
+      ],
+      "id": "vlc",
+      "slot": "3.0.24",
+      "source": "VideoLAN VLC 3.0.24 Vetinari official Windows x64 build (download.videolan.org/pub/videolan/vlc/3.0.24/win64/)",
+      "unpacked_len": 82661254,
+      "url": "https://xarke.180402.xyz/packs/vlc/3.0.24/x64/payload.zip",
+      "version": "3.0.24 Vetinari"
+    },
+    {
+      "arch": "x64",
+      "archive_len": 4035402,
+      "archive_sha256": "a9f0774f9cbeaffecd750208fcf3962402788db858fa4781d4eea5978adaf7a9",
+      "dll_sha256": "c77f05e64e9f096bf2f1259cb0223510463c895232e4aa4eca210a4f5c972341",
+      "file_count": 22,
+      "id": "pdfium",
+      "slot": "160.0.8193.0",
+      "source": "https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium/8193",
+      "unpacked_len": 8002547,
+      "url": "https://xarke.180402.xyz/packs/pdfium/160.0.8193.0/x64/payload.zip",
+      "version": "160.0.8193.0"
+    }
+  ],
+  "schema": 1
+}
