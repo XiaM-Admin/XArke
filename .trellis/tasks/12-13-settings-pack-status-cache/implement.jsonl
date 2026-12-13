@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/arke-app/backend/capability-packs.md", "reason": "Pack trust, runtime checks and Settings UI contract changed here"}
+{"file": ".trellis/spec/arke-app/backend/directory-structure.md", "reason": "Where packs/settings modules live"}

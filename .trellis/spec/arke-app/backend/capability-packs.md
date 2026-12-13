@@ -39,7 +39,8 @@
 - `packs::load(id)` (background threads only): cached archive → download (`.part`, `Range`
   resume, cancel via `packs::cancel`) → verify → store.
 - `vlc_runtime::prepare_once` / `pdf_runtime::prepare_once`: cache check → `packs::load` →
-  publish → `packs::forget_archive`. `install`-style checks (`installed()`) are read-only.
+  publish → `packs::forget_archive`. `install`-style checks (`installed()`) are read-only and
+  process-cached; call them off the UI thread the first time.
 - `pdf_session::Session::open` calls `pdf_runtime::prepare()` before spawning the host, so the
   download happens in the process that can show progress; the host then only verifies the cache.
 - `update::is_replacing()` is checked before a download starts: no publish during the exe swap.
@@ -49,8 +50,12 @@
 - `packs::snapshot(id)` exposes `(done, total)` while a download runs; `media_placeholder` in
   `explorer_preview.rs` renders it for `FileKind::Video` / `FileKind::Pdf` with a cancel action.
   The pulsing bar keeps frames coming, so the numbers move without a separate timer.
-- Settings › About › Engine packs lists each known pack with `installed()`, and offers Download
-  (`packs::load` + `prepare`) and Import (`Browse::PackArchive` → `packs::import_file`).
+- Settings › About › Engine packs lists each known pack with `installed_cached()`, and offers
+  Download (`packs::load` + `prepare`) and Import (`Browse::PackArchive` → `packs::import_file`).
+  Verifying a runtime hashes its whole tree (78 MB for VLC), so the page never calls `installed()`
+  while drawing: `open_settings` runs the first check on a background thread and the rows show
+  "Checking…" until it lands. `packs::note_installed` records a successful Download/Import without
+  re-hashing.
 - Errors are English strings from `PackError`; they are logged, and the preview falls back to its
   normal loading/unsupported state.
 

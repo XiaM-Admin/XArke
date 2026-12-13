@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/arke-app/backend/capability-packs.md", "reason": "Verify trust is unchanged and the UI contract matches"}
+{"file": ".trellis/spec/arke-app/backend/quality-guidelines.md", "reason": "No UI-thread cache/disk work"}

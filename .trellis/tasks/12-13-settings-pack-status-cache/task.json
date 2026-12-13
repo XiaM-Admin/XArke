@@ -1,0 +1,29 @@
+{
+  "id": "settings-pack-status-cache",
+  "name": "settings-pack-status-cache",
+  "title": "Settings page freezes hashing engine packs",
+  "description": "Stop the Settings page from re-verifying the VLC/PDFium runtimes on every frame: cache pack installed state, check it off the UI thread, and keep it fresh after install/import.",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": "arke-core",
+  "priority": "P2",
+  "creator": "Mr.Xia",
+  "assignee": "Mr.Xia",
+  "createdAt": "2026-12-13",
+  "completedAt": null,
+  "branch": "main",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "package": "arke-app",
+    "priority": "P1"
+  }
+}

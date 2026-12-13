@@ -86,10 +86,8 @@ pub(crate) struct Prepared {
     /// The identity the host verifies its loaded `libvlc.dll` against: the DLL's own SHA-256 for
     /// an official payload, or the literal `user-supplied` for an explicit user directory.
     pub(crate) manifest: String,
-    #[allow(
-        dead_code,
-        reason = "the host reports the identity; nothing branches on it yet"
-    )]
+    /// Whether this came from the official payload; [`installed`] must not count a developer
+    /// override as an installed pack.
     pub(crate) official: bool,
 }
 
@@ -113,9 +111,18 @@ impl std::fmt::Display for RuntimeError {
     }
 }
 
+/// The runtime prepared once per process; [`installed`] reuses it instead of re-verifying.
+static READY: OnceLock<Prepared> = OnceLock::new();
+/// Serializes preparation so two callers don't unpack and publish twice.
+static ATTEMPT: Mutex<()> = Mutex::new(());
+
 /// Whether the official runtime for this build is already unpacked and verified. Reads only: no
 /// download, no publish.
 pub(crate) fn installed() -> bool {
+    // `prepare` already verified this runtime; don't read the whole tree again.
+    if let Some(prepared) = READY.get() {
+        return prepared.official;
+    }
     let Some(entry) = crate::packs::PackId::Vlc.entry() else {
         return false;
     };
@@ -131,8 +138,6 @@ pub(crate) fn installed() -> bool {
 }
 
 pub(crate) fn prepare() -> Result<&'static Prepared, RuntimeError> {
-    static READY: OnceLock<Prepared> = OnceLock::new();
-    static ATTEMPT: Mutex<()> = Mutex::new(());
     attempt_cached(&READY, &ATTEMPT, prepare_once).map_err(|reason| {
         if reason.starts_with("not-bundled") {
             RuntimeError::NotBundled

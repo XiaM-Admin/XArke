@@ -39,6 +39,14 @@ impl PackId {
         catalog()?.packs.iter().find(|pack| pack.id == self.key())
     }
 
+    /// Slot in [`INSTALLED`].
+    const fn index(self) -> usize {
+        match self {
+            Self::Vlc => 0,
+            Self::Pdfium => 1,
+        }
+    }
+
     fn progress(self) -> &'static PackProgress {
         match self {
             Self::Vlc => &VLC_PROGRESS,
@@ -300,12 +308,46 @@ pub(crate) fn import_file(id: PackId, source: &Path) -> Result<(), PackError> {
     write_archive(&archive_path(entry)?, &bytes)
 }
 
-/// Whether the runtime tree (not just the archive) is unpacked and verified.
+/// Answers from [`installed`], `None` until checked. Verifying a runtime hashes its whole tree
+/// (tens of MB for VLC), so drawing reads [`installed_cached`] and the slow check runs on a
+/// background thread.
+static INSTALLED: Mutex<[Option<bool>; 2]> = Mutex::new([None, None]);
+
+fn installed_slot() -> MutexGuard<'static, [Option<bool>; 2]> {
+    INSTALLED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Whether the runtime tree (not just the archive) is unpacked and verified. Hashes the runtime
+/// the first time, so call it from a background thread; later calls read the cached answer.
 pub(crate) fn installed(id: PackId) -> bool {
-    match id {
+    if let Some(known) = installed_cached(id) {
+        return known;
+    }
+    let installed = match id {
         PackId::Vlc => crate::vlc_runtime::installed(),
         PackId::Pdfium => crate::pdf_runtime::installed(),
-    }
+    };
+    installed_slot()[id.index()] = Some(installed);
+    installed
+}
+
+/// The last [`installed`] answer, without touching the disk; `None` until checked. What drawing
+/// uses.
+pub(crate) fn installed_cached(id: PackId) -> Option<bool> {
+    installed_slot()[id.index()]
+}
+
+/// The runtime was just published and verified by `prepare`: remember it as installed, without
+/// hashing the tree again.
+pub(crate) fn note_installed(id: PackId) {
+    installed_slot()[id.index()] = Some(true);
+}
+
+#[cfg(test)]
+pub(crate) fn reset_installed_cache() {
+    *installed_slot() = [None, None];
 }
 
 /// Removes the downloaded archive once its runtime tree is published: the unpacked tree is what
@@ -508,5 +550,16 @@ mod tests {
         assert_eq!(catalog.packs.len(), 2);
         assert_eq!(catalog.packs[0].files.len(), 1);
         assert_eq!(catalog.packs[1].dll_sha256, "33");
+    }
+
+    /// Drawing reads the cached answer; a fresh install stores "installed" without hashing.
+    #[test]
+    fn the_installed_answer_is_cached_per_pack() {
+        reset_installed_cache();
+        assert_eq!(installed_cached(PackId::Vlc), None);
+        note_installed(PackId::Vlc);
+        assert_eq!(installed_cached(PackId::Vlc), Some(true));
+        assert_eq!(installed_cached(PackId::Pdfium), None);
+        reset_installed_cache();
     }
 }

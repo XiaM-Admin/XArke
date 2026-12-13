@@ -463,6 +463,20 @@ impl Workspace {
             });
         })
         .detach();
+        // Whether each engine pack is installed means hashing its runtime (tens of MB for VLC):
+        // do that here, off the UI thread, so drawing the page only reads the cached answer.
+        cx.spawn(async move |this, cx| {
+            cx.background_spawn(async {
+                for id in [crate::packs::PackId::Vlc, crate::packs::PackId::Pdfium] {
+                    if crate::packs::installed_cached(id).is_none() {
+                        crate::packs::installed(id);
+                    }
+                }
+            })
+            .await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
         self.settings_panel = Some(SettingsPage {
             focus,
             nav_focus: stop_handle(cx),
@@ -654,6 +668,8 @@ impl Workspace {
                             crate::pdf_runtime::prepare()?;
                         }
                     }
+                    // `prepare` published and verified the runtime: no need to hash it again.
+                    crate::packs::note_installed(id);
                     Ok::<(), String>(())
                 })
                 .await;
@@ -679,6 +695,8 @@ impl Workspace {
                             crate::pdf_runtime::prepare()?;
                         }
                     }
+                    // `prepare` published and verified the runtime: no need to hash it again.
+                    crate::packs::note_installed(id);
                     Ok::<(), String>(())
                 })
                 .await;
@@ -2513,8 +2531,10 @@ fn pack_rows(cx: &mut Context<Workspace>) -> Vec<AnyElement> {
         if !known.iter().any(|pack| pack.id == id.key()) {
             continue;
         }
-        let installed = crate::packs::installed(id);
-        let desc = if installed {
+        // Drawing must not hash the runtime; the answer is checked in the background when the
+        // page opens (see `open_settings`).
+        let installed = crate::packs::installed_cached(id);
+        let desc = if installed == Some(true) {
             format!("{} · {}", t!("settings.pack_installed"), entry.version)
         } else if let Some((done, total)) = crate::packs::snapshot(id) {
             format!(
@@ -2523,6 +2543,8 @@ fn pack_rows(cx: &mut Context<Workspace>) -> Vec<AnyElement> {
                 arke_core::format::format_size(done),
                 arke_core::format::format_size(total)
             )
+        } else if installed.is_none() {
+            t!("update.checking").into_owned()
         } else {
             t!("settings.pack_not_installed").into_owned()
         };
@@ -2535,7 +2557,7 @@ fn pack_rows(cx: &mut Context<Workspace>) -> Vec<AnyElement> {
             PackId::Pdfium => "pack-import-pdf",
         };
         let mut controls = div().flex().items_center().gap(theme::s_8());
-        if !installed {
+        if installed != Some(true) {
             controls = controls.child(text_button(
                 download_id,
                 t!("settings.pack_download"),
