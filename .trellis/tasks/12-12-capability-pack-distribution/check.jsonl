@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/arke-app/backend/quality-guidelines.md", "reason": "quality gates to verify the pack download and cache changes against"}
+{"file": ".trellis/spec/arke-app/backend/error-handling.md", "reason": "verify failure surfacing and localized messages"}
+{"file": ".trellis/spec/arke-app/backend/media-hosts.md", "reason": "verify the host protocol and runtime identity contracts were not weakened"}
+{"file": ".trellis/spec/arke-app/backend/index.md", "reason": "Pre-Development Checklist and Quality Check for the changed crate"}

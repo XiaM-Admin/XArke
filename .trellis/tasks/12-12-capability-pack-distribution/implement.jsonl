@@ -1,0 +1,9 @@
+{"file": ".trellis/spec/arke-app/backend/index.md", "reason": "entry point and quality check for the crate this task changes"}
+{"file": ".trellis/spec/arke-app/backend/media-hosts.md", "reason": "video/PDF host contracts, runtime loading and identity handshake that the pack source must preserve"}
+{"file": ".trellis/spec/arke-app/backend/error-handling.md", "reason": "how download/verify failures should surface to the user vs the log"}
+{"file": ".trellis/spec/arke-app/backend/logging-guidelines.md", "reason": "logging levels and privacy rules for download/diagnostic lines"}
+{"file": ".trellis/spec/arke-app/backend/directory-structure.md", "reason": "where the new packs module and UI settings section belong"}
+{"file": ".trellis/spec/arke-app/backend/settings-json.md", "reason": "settings persistence rules if the pack UI stores anything (base URL override, last check)"}
+{"file": ".trellis/tasks/12-12-capability-pack-distribution/research/r2-distribution.md", "reason": "verified R2 bucket, domains, upload/delete commands and Range behavior"}
+{"file": ".trellis/tasks/archive/2026-12/12-07-video-vlc-runtime-delivery/evidence/runtime-delivery.md", "reason": "measured payload sizes, cache identity, lease/lock semantics to reuse"}
+{"file": ".trellis/tasks/archive/2026-12/12-07-video-preview-vlc-alignment/research/arke-distribution.md", "reason": "existing distribution constraints, updater trust boundary and license gates"}
