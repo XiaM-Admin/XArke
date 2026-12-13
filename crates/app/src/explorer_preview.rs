@@ -12143,7 +12143,7 @@ impl Explorer {
                 div()
                     .w_full()
                     // Zoomed text keeps as many words per line, up to the stage's width.
-                    .max_w(theme::read_w() * zoom)
+                    .max_w(theme::markdown_w() * zoom)
                     .px(theme::s_32())
                     .py(theme::s_24())
                     .map(theme::preview_sheet)

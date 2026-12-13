@@ -536,7 +536,7 @@ fn layout_page(
 ) -> Layout {
     let doc = EditDoc::parse(text);
     let pad = theme::s_24();
-    let column = (theme::read_w() * zoom).min((width - pad * 2.).max(px(240.)));
+    let column = (theme::markdown_w() * zoom).min((width - pad * 2.).max(px(240.)));
     let left = ((width - column) / 2.).max(pad);
     let mut lines = Vec::with_capacity(doc.lines.len());
     let metas = table_metas(&doc, column);

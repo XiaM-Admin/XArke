@@ -390,8 +390,10 @@ scaled!(tree_chevron, 16.);
 scaled!(ql_max_w, 1280.);
 scaled!(ql_max_h, 960.);
 scaled!(ql_margin, 24.);
-// Comfortable reading width for documents (Quick Look's Markdown).
+// Comfortable reading width for document previews.
 scaled!(read_w, 760.);
+// Quick Look's Markdown page: wider than prose so tables and code breathe.
+scaled!(markdown_w, 1120.);
 // Quick Look's empty states: the kind icon, large.
 scaled!(icon_hero, 96.);
 // Title icons (the preview pane's folder name, Quick Look's title bar).
