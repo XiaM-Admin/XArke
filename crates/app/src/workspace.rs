@@ -740,6 +740,9 @@ impl Workspace {
                             store.update(cx, crate::shelf::ShelfStore::unlock);
                             // The idle auto-lock starts counting from this unlock.
                             Self::shelf_rearm_idle(cx);
+                            // The items just unlocked show at once, instead of leaving the
+                            // folded row to be clicked again.
+                            this.open_shelf(cx);
                             open.update(cx, crate::shelf_lock::ShelfLockDialog::finish);
                         } else {
                             open.update(cx, |dialog, cx| dialog.set_wrong(true, cx));

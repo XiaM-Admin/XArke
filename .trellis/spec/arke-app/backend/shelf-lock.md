@@ -84,14 +84,20 @@ enum ShelfLockEvent { Unlock(String), Set(String), Change(String), Remove, Reset
   `Off` stop it; unlocking and settings changes re-arm it. Time comes from
   `cx.background_executor().now()`, so tests jump the clock with
   `advance_clock` instead of waiting minutes.
+- **Unlock expands the group**: a successful verify calls
+  `Workspace::open_shelf` (the same path as a row click: item recheck plus the drop-in
+  cue) in the window whose dialog asked for the password, so the unlocked items
+  appear without another click. A wrong password, Escape, or a late result leaves
+  the group's open/closed state alone; other windows stay as the user left them
+  (only that window expands).
 - **Idle seal folds the group**: `idle_fired` bumps `auto_lock_serial`
   before `lock`, so the store's notify carries it. Every `Workspace` keeps the
   count it has folded for and, on a higher one,
   `fold_shelf_after_auto_lock` closes the shelf's group to its heading
   (`close_shelf`, the chevron's usual cue). The padlock row must not be left
-  open on an unattended screen. Manual "Lock now", setting a password, a
-  startup-sealed shelf and unlocking don't bump the count: the group's
-  open/closed state is theirs to set, and the padlock row answers that click.
+  open on an unattended screen. Manual "Lock now", setting a password and a
+  startup-sealed shelf don't bump the count: the group's open/closed state is
+  theirs to set, the padlock row answers that click, and unlocking opens it.
 
 ## 4. Validation & Error Matrix
 
@@ -113,8 +119,9 @@ enum ShelfLockEvent { Unlock(String), Set(String), Change(String), Remove, Reset
   file without lock, change/remove keeping items.
 - `tests_shelf_lock.rs` (GPUI): sealed start from a stored password; sealed
   UI (no rows/count/actions, unlock + forgot links only); add/copy refused
-  with the notice; wrong-then-right unlock; late result after Escape unlocks
-  nothing; lock now; change (old rejected after reload); remove; forgot
+  with the notice; wrong-then-right unlock; unlocking a folded shelf expands its
+  items at once (`unlocking_expands_the_folded_shelf`); late result after Escape
+  unlocks nothing; lock now; change (old rejected after reload); remove; forgot
   reset keeps disk files; password set before the file arrives keeps items;
   gesture Off/Double/Triple row clicks, the opening click's tail not closing
   the dialog, explicit entries and unlocked rows unaffected by the gesture,

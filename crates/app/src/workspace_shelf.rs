@@ -230,6 +230,15 @@ impl Workspace {
             self.close_shelf(cx);
             return;
         }
+        self.open_shelf(cx);
+    }
+
+    /// Opens the group: the rows drop in under the heading, and the recheck finds which items
+    /// still exist. Already open, nothing happens; unlocking calls this too.
+    pub(super) fn open_shelf(&mut self, cx: &mut Context<Self>) {
+        if self.shelf_open {
+            return;
+        }
         // Opening also ends a pending item click: the rows are about to be drawn.
         self.cancel_shelf_click();
         self.shelf_open = true;

@@ -298,6 +298,33 @@ fn a_wrong_password_stays_asking_and_the_right_one_opens_the_shelf(cx: &mut Test
     );
 }
 
+/// Unlocking opens the group where the password was typed: the folded heading's dialog, once the
+/// right password is in, leaves the items on screen instead of asking for another click.
+#[gpui::test]
+fn unlocking_expands_the_folded_shelf(cx: &mut TestAppContext) {
+    let (ws, _view, _fs, _shell, cx) = sealed(cx);
+    refresh(cx);
+    set_gesture(cx, ShelfUnlockGesture::Double);
+    assert!(
+        cx.debug_bounds("shelf-locked").is_none(),
+        "sealed and folded to its heading"
+    );
+
+    click_shelf_row(cx, 2);
+    assert!(dialog(&ws, cx).is_some(), "the second click asks");
+    let open = wait_dialog(&ws, cx, true).expect("the dialog opens");
+    enter(&open, cx, "hunter2");
+    wait_dialog(&ws, cx, false);
+    assert!(!locked(cx));
+    refresh(cx);
+    assert!(
+        cx.debug_bounds("shelf-item-0").is_some(),
+        "the items are out without another click"
+    );
+    assert!(cx.debug_bounds("shelf-item-1").is_some());
+    assert!(cx.debug_bounds("shelf-locked").is_none());
+}
+
 /// A check that lands after Escape belongs to no dialog: the shelf stays sealed.
 #[gpui::test]
 fn a_password_check_that_lands_after_escape_unlocks_nothing(cx: &mut TestAppContext) {
@@ -719,7 +746,8 @@ fn the_idle_lock_folds_the_shelf_group(cx: &mut TestAppContext) {
     let open = wait_dialog(&ws, cx, true).expect("the dialog opens");
     enter(&open, cx, "hunter2");
     wait_dialog(&ws, cx, false);
-    open_shelf(&ws, cx);
+    // Unlocking opened the group: the items are out without another click.
+    refresh(cx);
     assert!(
         cx.debug_bounds("shelf-item-0").is_some(),
         "the shelf is open on its items"
@@ -758,7 +786,8 @@ fn locking_now_keeps_the_group_open_on_the_padlock(cx: &mut TestAppContext) {
     let open = wait_dialog(&ws, cx, true).expect("the dialog opens");
     enter(&open, cx, "hunter2");
     wait_dialog(&ws, cx, false);
-    open_shelf(&ws, cx);
+    // Unlocking opened it; "Lock now" keeps that group open on the padlock.
+    refresh(cx);
     assert!(cx.debug_bounds("shelf-item-0").is_some());
 
     pick(&ws, cx, t!("shelf.lock").into_owned());
