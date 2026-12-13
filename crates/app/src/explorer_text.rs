@@ -782,6 +782,11 @@ impl TextDoc {
         }
     }
 
+    /// Bytes in the view, counting one newline between lines.
+    pub(crate) fn text_bytes(&self) -> usize {
+        (0..self.count()).map(|ix| self.len_of(ix) + 1).sum()
+    }
+
     /// Tests: the head's text, lines joined with `\n`.
     #[cfg(test)]
     pub(crate) fn head_text(&self) -> String {

@@ -72,7 +72,7 @@ mod office;
 #[path = "explorer_pdf_pane.rs"]
 mod pdf_pane;
 #[path = "explorer_text.rs"]
-mod text;
+pub(super) mod text;
 pub(crate) use text::{TextHit, TextSel};
 
 /// The find bar over a text preview: its box, the hits and the one it is on.
@@ -2118,9 +2118,8 @@ impl Explorer {
             self.look_text_saving = false;
             self.text_marked = None;
             self.text_find = None;
-            // Markdown's split page follows the new document too.
-            self.look_markdown_live.borrow_mut().take();
-            self.look_markdown_scroll.set_offset(point(px(0.), px(0.)));
+            // The rich page follows the new document too.
+            self.reset_rich();
         }
         self.preview = preview;
         // Playing stops with the item it was started for (and starts for the next video, if Quick
@@ -5059,7 +5058,7 @@ impl Explorer {
     }
 
     /// Stack scrollable content with its scrollbar on the right.
-    fn with_preview_scrollbar(
+    pub(super) fn with_preview_scrollbar(
         body: AnyElement,
         scroll: &gpui::ScrollHandle,
         drag: &crate::scrollbar::ScrollbarDrag,
@@ -6597,7 +6596,7 @@ impl Explorer {
     /// The document Quick Look shows as text: it, whether its lines wrap, and the file's size.
     /// Markdown's source is its document too; the parsed page is what `PreviewBody::Markdown.doc`
     /// holds.
-    fn text_target(&self) -> Option<(&std::rc::Rc<text::TextDoc>, bool, u64)> {
+    pub(super) fn text_target(&self) -> Option<(&std::rc::Rc<text::TextDoc>, bool, u64)> {
         if !self.quick_look {
             return None;
         }
@@ -6830,7 +6829,7 @@ impl Explorer {
     }
 
     /// Places the selection or caret and repaints.
-    fn text_set_selection(&mut self, sel: text::TextSel, cx: &mut Context<Self>) {
+    pub(super) fn text_set_selection(&mut self, sel: text::TextSel, cx: &mut Context<Self>) {
         self.look_text_sel = Some(sel);
         self.text_reveal(sel.head.line, cx);
         cx.notify();
@@ -6838,6 +6837,10 @@ impl Explorer {
 
     /// Scrolls the view so `line` is visible, with two rows of context around it.
     fn text_reveal(&mut self, line: usize, cx: &mut Context<Self>) {
+        if self.rich_ready() {
+            self.rich_reveal(line, cx);
+            return;
+        }
         let Some((doc, wrap, _)) = self.text_target() else {
             return;
         };
@@ -7073,6 +7076,13 @@ impl Explorer {
         match doc.begin_edit(size) {
             text::EditStart::Ready => {
                 self.text_edit_began(cx);
+                let markdown = self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|preview| matches!(&preview.body, PreviewBody::Markdown { .. }));
+                if markdown && !self.rich_ready() {
+                    self.notice = Some(t!("preview.rich_unavailable").into_owned());
+                }
             }
             text::EditStart::Loading => {
                 self.notice = Some(t!("preview.edit_loading").into_owned());
@@ -7106,7 +7116,7 @@ impl Explorer {
         self.look_text_sel.map(|sel| sel.head)
     }
 
-    fn text_line(&self, line: usize) -> (String, usize) {
+    pub(super) fn text_line(&self, line: usize) -> (String, usize) {
         let Some((doc, _, _)) = self.text_target() else {
             return (String::new(), 0);
         };
@@ -7418,6 +7428,7 @@ impl Explorer {
         ) {
             self.drop_text_find();
         }
+        self.reset_rich();
         self.markdown_rerender_from_buffer();
     }
 
@@ -7616,7 +7627,7 @@ impl Explorer {
     }
 
     /// The find bar floating over the text.
-    fn text_find_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn text_find_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(find) = self.text_find.as_ref() else {
             return div().into_any_element();
         };
@@ -12108,99 +12119,17 @@ impl Explorer {
             .child(scrolled)
             .child(self.text_find_bar(cx))
             .into_any_element();
-        self.text_with_live_page(editor, preview, doc)
+        editor
     }
 
-    /// The editor, split with Markdown's page when the source being edited is Markdown.
-    fn text_with_live_page(
-        &self,
-        editor: AnyElement,
-        preview: &Preview,
-        doc: &Rc<TextDoc>,
-    ) -> AnyElement {
-        if !matches!(&preview.body, PreviewBody::Markdown { .. }) {
-            return editor;
-        }
-        let Some(page) = self.markdown_live_page(doc) else {
-            return editor;
-        };
-        div()
-            .size_full()
-            .flex()
-            .child(div().flex_1().min_w_0().h_full().child(editor))
-            .child(div().w(px(1.)).h_full().flex_none().bg(theme::line()))
-            .child(
-                div()
-                    .w(relative(0.45))
-                    .min_w_0()
-                    .h_full()
-                    .debug_selector(|| "look-markdown-live".into())
-                    .child(Self::with_preview_scrollbar(
-                        page,
-                        &self.look_markdown_scroll,
-                        &self.look_markdown_scrollbar,
-                    )),
-            )
-            .into_any_element()
-    }
-
-    /// The page beside Markdown's source: the buffer parsed at its latest revision, cached so
-    /// typing re-parses once per change, not once per frame. `None` while lines are still loading.
-    fn markdown_live_page(&self, text: &Rc<TextDoc>) -> Option<AnyElement> {
-        let revision = text.edit_revision()?;
-        let key = Rc::as_ptr(text) as usize;
-        let cached = {
-            let live = self.look_markdown_live.borrow();
-            live.as_ref()
-                .filter(|live| live.0 == key && live.1 == revision)
-                .map(|live| Arc::clone(&live.2))
-        };
-        let page = if let Some(page) = cached {
-            page
-        } else {
-            let count = text.count().min(TEXT_LINES);
-            let mut lines = Vec::with_capacity(count);
-            for line in 0..count {
-                lines.push(text.line_text(line)?);
-            }
-            let page = Arc::new(markdown_doc(&lines.join("\n")));
-            *self.look_markdown_live.borrow_mut() = Some((key, revision, Arc::clone(&page)));
-            page
-        };
-        Some(self.markdown_page(
-            &page,
-            &self.look_markdown_scroll,
-            "preview-markdown-live",
-            true,
-        ))
-    }
-
-    /// A Markdown page: the sheet on the stage, scrolled by `scroll`. `compact` is the split view
-    /// beside the source, with tighter margins.
+    /// A Markdown page: the sheet on the stage, scrolled by `scroll`.
     fn markdown_page(
         &self,
         doc: &Arc<arke_core::markdown::Doc>,
         scroll: &gpui::ScrollHandle,
         id: &'static str,
-        compact: bool,
     ) -> AnyElement {
         let zoom = self.doc_zoom();
-        let pad = if compact {
-            theme::s_12()
-        } else {
-            theme::s_24()
-        };
-        let sheet_px = if compact {
-            theme::s_16()
-        } else {
-            theme::s_32()
-        };
-        let sheet_py = if compact {
-            theme::s_16()
-        } else {
-            theme::s_24()
-        };
-        let radius = if compact { theme::r_8() } else { theme::r_12() };
         div()
             .id(id)
             .size_full()
@@ -12209,16 +12138,16 @@ impl Explorer {
             .items_center()
             .overflow_y_scroll()
             .track_scroll(scroll)
-            .p(pad)
+            .p(theme::s_24())
             .child(
                 div()
                     .w_full()
                     // Zoomed text keeps as many words per line, up to the stage's width.
                     .max_w(theme::read_w() * zoom)
-                    .px(sheet_px)
-                    .py(sheet_py)
+                    .px(theme::s_32())
+                    .py(theme::s_24())
                     .map(theme::preview_sheet)
-                    .rounded(radius)
+                    .rounded(theme::r_12())
                     .child(super::markdown_view::markdown_at(doc, true, zoom)),
             )
             .into_any_element()
@@ -12259,9 +12188,12 @@ impl Explorer {
             PreviewBody::Text { doc, .. } => return self.look_text_body(preview, doc, cx),
             PreviewBody::Markdown { doc, text } => {
                 if self.text_editing() {
+                    if self.rich_ready() {
+                        return self.rich_body(text, window, cx);
+                    }
                     return self.look_text_body(preview, text, cx);
                 }
-                let page = self.markdown_page(doc, &self.look_scroll, "preview-markdown", false);
+                let page = self.markdown_page(doc, &self.look_scroll, "preview-markdown");
                 return Self::with_preview_scrollbar(page, &self.look_scroll, &self.look_scrollbar);
             }
             PreviewBody::Gzip(inner) => {

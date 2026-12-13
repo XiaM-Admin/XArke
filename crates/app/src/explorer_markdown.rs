@@ -47,7 +47,7 @@ pub(super) fn markdown_at(doc: &Doc, large: bool, zoom: f32) -> AnyElement {
 
 /// Text color of a block: quotes are muted.
 #[derive(Clone, Copy)]
-enum Tone {
+pub(super) enum Tone {
     Normal,
     Quoted,
 }
@@ -306,7 +306,7 @@ impl Layout {
     }
 }
 
-fn text_run(len: usize, style: Style, weight: FontWeight, tone: Tone) -> TextRun {
+pub(super) fn text_run(len: usize, style: Style, weight: FontWeight, tone: Tone) -> TextRun {
     let mut font = theme::ui_font_at(if style.strong {
         theme::FW_STRONG
     } else {

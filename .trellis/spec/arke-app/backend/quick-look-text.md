@@ -8,10 +8,18 @@
 - `crates/app/src/explorer_text.rs` — the `TextDoc` document (head, background blocks, line index),
   and for this feature: `TextPos`/`TextSel`/`TextHit`, the `EditBuffer` with undo, `find_in_lines`,
   `CopyJob`/`FindJob`/`save_in_background`.
+- `crates/core/src/markdown_edit.rs` — the Markdown line model for rich editing: one `Line` per
+  source line with its hidden block `prefix`, editable `content` and `Kind`; `Inline` projects
+  `**`, `*`, `~~`, backticks and links to visible text while keeping display↔source byte maps;
+  `table_cells`/`is_table_rule` split GFM rows.
+- `crates/app/src/explorer_rich.rs` — the rich page: `Layout`/`Laid` per line, block and inline
+  styling, table cells, hit testing, task boxes, selection/find marks, caret and scrolling.
 - `crates/app/src/explorer_preview.rs` — `TextDecor` (selection, find hits, caret) drawn per row by
-  `line_row`, the mouse handlers, the find bar, and every `Explorer::text_*` method.
+  `line_row`, the plain text body, the mouse handlers, the find bar, and every `Explorer::text_*`
+  method. While rich-editing it mounts `rich_body` instead of the plain text body.
 - `crates/app/src/explorer.rs` — the `TextEdit`/`TextSave`/`TextUndo`/`TextRedo` actions, their
-  bindings, and the action handlers that hand a key to the editor first.
+  bindings, and the action handlers that hand a key to the editor first; `look_rich` and
+  `look_rich_bounds` cache the page and its canvas bounds.
 
 Whether a file is text at all is decided before this module: the extension table in
 `arke_core::filetype` must classify it as `FileKind::Text` or `FileKind::Code`, or the extension
@@ -21,16 +29,19 @@ no highlighting — and wins over every built-in kind. `.jsonl` is `Code` (JSON 
 the JSON rules), so it takes the same preview, selection and editing path as `.json`.
 
 Markdown (`.md`, `.markdown`) is rendered as a page, but it is backed by the same `TextDoc`:
-`PreviewBody::Markdown { doc, text }` keeps the parsed page and the source head. Ctrl+E edits the
-source in the text body (selection, IME, find, undo, save, the 4 MiB and remote guards all apply);
-Ctrl+E or Esc goes back to the page, which is re-parsed from the buffer so it shows unsaved edits.
-While the source is open the page sits beside it (45% on the right, its own scrollbar), re-parsed
-from the buffer on every edit revision (`EditBuffer::revision` → `Explorer::markdown_live_page`,
-cached per revision, capped at `TEXT_LINES`). The reading page and the split page share
-`markdown_page()`.
-The reading page has no find, so Ctrl+F is consumed by the card instead of filtering the folder;
-Ctrl+F works while the source is open. Editing never re-serializes the Markdown AST: the file is
-written from the buffer, so untouched lines, tables and fences keep their bytes.
+`PreviewBody::Markdown { doc, text }` keeps the parsed page and the source head. Ctrl+E turns the
+page itself into the editor — there is no second pane. `Explorer::rich_body` lays out the buffer one
+line at a time with `arke_core::markdown_edit`: headings keep their size, lists their bullets and
+numbers, tasks their boxes, quotes their bar, code blocks their card, rules their line, and GFM rows
+their grid (header bold, columns separated). The caret's line shows its raw source, so markers stay
+editable; every other line hides `**`, `*`, `~~`, backticks and link URLs through `Inline` and maps
+clicks back with `display_to_source`. Keys, IME, undo, find and saving stay on the existing `TextDoc`
+path; only drawing, hit testing and task-box toggling are new. Leaving the editor restores the
+reading page, re-parsed from the buffer so unsaved edits show. The reading page has no find, so
+Ctrl+F is consumed by the card instead of filtering the folder; Ctrl+F works while the page is being
+edited. Editing never re-serializes the Markdown AST: the file is written from the buffer, so
+untouched lines, tables and fences keep their bytes. Pages over 400 lines or 64 KB fall back to the
+plain source editor with a notice (`preview.rich_unavailable`).
 
 ## State
 
@@ -115,9 +126,10 @@ Enter stepping, Ctrl+E typing + Ctrl+S bytes on disk, Delete + undo/redo, the cl
 composition (marked text replaces the selection, commits, saves), and the find bar taking the input
 while it is open. Markdown adds: BOM + CRLF source saved byte-for-byte through Ctrl+E/Ctrl+S, the
 page re-rendered from an unsaved buffer when editing ends, Ctrl+F ignored on the page but working
-in the source, the close guard on an unsaved Markdown edit, and the live split following the
-buffer as it is typed. `tests_quick_look.rs` covers Space
-opening a `.jsonl` file as text and a `.md` file as a page. Two
-regressions cover the coordinate rules: the selection decor lands inside the
-text view's window bounds, and clicking a line while scrolled selects that line without moving the
-scroll back to the top.
+while editing, the close guard on an unsaved Markdown edit, typing into the rendered page (the
+heading shows its source on the caret line, other lines keep their projection), clicking inline
+text and mapping the display column back to source, clicking a task box, editing a table cell in
+the grid, IME composition in the rich body, and the 400-line fallback notice. `tests_quick_look.rs`
+covers Space opening a `.jsonl` file as text and a `.md` file as a page. Two regressions cover the
+coordinate rules: the selection decor lands inside the text view's window bounds, and clicking a
+line while scrolled selects that line without moving the scroll back to the top.

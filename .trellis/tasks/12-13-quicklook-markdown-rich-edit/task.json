@@ -1,0 +1,28 @@
+{
+  "id": "quicklook-markdown-rich-edit",
+  "name": "quicklook-markdown-rich-edit",
+  "title": "Quick Look Markdown 就地富编辑",
+  "description": "Ctrl+E 后在渲染后的 Markdown 页面内直接编辑，不再分栏：块级样式、行内隐藏标记、光标/选区/IME/撤销、表格与任务框，Ctrl+S 原样写回。",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": "arke-app",
+  "priority": "P1",
+  "creator": "Mr.Xia",
+  "assignee": "Mr.Xia",
+  "createdAt": "2026-12-13",
+  "completedAt": null,
+  "branch": "feat/quick-look-markdown-rich-edit",
+  "base_branch": "feat/quick-look-markdown-edit",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "stage": "M3"
+  }
+}

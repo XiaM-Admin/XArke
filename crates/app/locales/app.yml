@@ -13331,6 +13331,14 @@ preview.edit_too_big:
   es: Este archivo es demasiado grande para editarlo aquí (4 MB como máximo)
   pt-BR: Este arquivo é grande demais para editar aqui (no máximo 4 MB)
   ja: このファイルは大きすぎてここでは編集できません（最大 4 MB）
+preview.rich_unavailable:
+  en: This page is too large to edit richly; editing the source instead (400 lines / 64 KB at most)
+  zh-TW: 這個頁面太大，無法使用富編輯；改為編輯原始碼（上限 400 行 / 64 KB）
+  zh-CN: 此页面太大，无法使用富编辑；改为编辑源码（上限 400 行 / 64 KB）
+  de: Diese Seite ist zu groß für die Rich-Bearbeitung; die Quelle wird stattdessen bearbeitet (höchstens 400 Zeilen / 64 KB)
+  es: Esta página es demasiado grande para editarla con formato; se edita el código fuente (400 líneas / 64 KB como máximo)
+  pt-BR: Esta página é grande demais para edição rica; editando o código-fonte (no máximo 400 linhas / 64 KB)
+  ja: このページは大きすぎてリッチ編集できません。代わりにソースを編集します（最大 400 行 / 64 KB）
 preview.edit_unavailable:
   en: This file cannot be edited here
   zh-TW: 無法在此編輯這個檔案

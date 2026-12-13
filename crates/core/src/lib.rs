@@ -121,6 +121,7 @@ pub mod journal;
 pub mod link;
 pub mod loader;
 pub mod markdown;
+pub mod markdown_edit;
 pub mod model;
 pub mod net;
 pub mod network_cache;

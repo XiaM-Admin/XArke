@@ -367,36 +367,228 @@ fn markdown_reading_does_not_open_text_find(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn typing_updates_the_markdown_page_live(cx: &mut TestAppContext) {
-    let (view, cx) = markdown_look(cx, b"# Title\n");
+fn ctrl_e_edits_in_the_rendered_page(cx: &mut TestAppContext) {
+    let (view, cx) = markdown_look(cx, b"# Title\n\n- one\n");
     cx.simulate_keystrokes("ctrl-e");
     cx.run_until_parked();
     assert!(
-        cx.debug_bounds("look-markdown-live").is_some(),
-        "the page sits beside the source while editing"
+        cx.debug_bounds("look-rich").is_some(),
+        "the page itself becomes the editor"
     );
-    // Typing at the top makes the line a paragraph instead of a heading.
+    assert!(
+        cx.debug_bounds("look-markdown-live").is_none(),
+        "no second pane and no split scroll"
+    );
+    // The caret's line shows its source; the list below is already projected.
+    let (first, bullet) = view.update(cx, |v, _| {
+        let layout = v.look_rich.borrow();
+        let layout = layout.as_ref().expect("the page is laid out");
+        (
+            layout.lines[0].text.to_string(),
+            layout.lines[2].text.to_string(),
+        )
+    });
+    assert_eq!(first, "# Title", "the caret line shows its source");
+    assert_eq!(bullet, "one", "the other lines hide the marker");
+    // Typing at the top makes the heading a paragraph.
     cx.simulate_keystrokes("x");
     cx.run_until_parked();
-    let first = view.update(cx, |v, _| {
-        let live = v.look_markdown_live.borrow();
-        live.as_ref()
-            .and_then(|(_, _, doc)| match doc.blocks.first() {
-                Some(arke_core::markdown::Block::Paragraph(text)) => Some(text.text.clone()),
-                _ => None,
-            })
+    let body = view.update(cx, |v, _| {
+        let preview = v.preview.as_ref()?;
+        let PreviewBody::Markdown { text, .. } = &preview.body else {
+            return None;
+        };
+        text.line_text(0)
     });
     assert_eq!(
-        first.as_deref(),
-        Some("x# Title"),
-        "the page follows the buffer as it is typed"
+        body,
+        Some("x# Title".to_owned()),
+        "the buffer follows the rendered page"
     );
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert!(
-        cx.debug_bounds("look-markdown-live").is_none(),
-        "leaving the source hides the split"
+        cx.debug_bounds("look-rich").is_none(),
+        "leaving drops the editor"
     );
+    assert!(view.update(cx, |v, _| v.look_rich.borrow().is_none()));
+}
+
+#[gpui::test]
+fn clicking_a_task_box_toggles_it(cx: &mut TestAppContext) {
+    let (view, cx) = markdown_look(cx, b"text\n- [ ] one\n");
+    cx.simulate_keystrokes("ctrl-e");
+    cx.run_until_parked();
+    let at = view
+        .update(cx, |v, _| {
+            let layout = v.look_rich.borrow();
+            let layout = layout.as_ref()?;
+            let laid = layout.lines.get(1)?;
+            let bounds = (*v.look_rich_bounds.borrow())?;
+            Some(gpui::point(
+                bounds.left() + laid.prefix_x + px(2.),
+                bounds.top() + laid.top + laid.line_height / 2.,
+            ))
+        })
+        .expect("the task line is laid out");
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    let line = view.update(cx, |v, _| {
+        let PreviewBody::Markdown { text, .. } = &v.preview.as_ref()?.body else {
+            return None;
+        };
+        text.line_text(1)
+    });
+    assert_eq!(line.as_deref(), Some("- [x] one"));
+}
+
+#[gpui::test]
+fn clicking_inline_text_maps_to_the_source(cx: &mut TestAppContext) {
+    let (view, cx) = markdown_look(cx, b"# Title\n\n**bold** tail\n");
+    cx.simulate_keystrokes("ctrl-e");
+    cx.run_until_parked();
+    let at = view
+        .update(cx, |v, _| {
+            let layout = v.look_rich.borrow();
+            let layout = layout.as_ref()?;
+            let laid = layout.lines.get(2)?;
+            let wrapped = laid.wrapped.as_ref()?;
+            let p = wrapped.position_for_index(2, laid.line_height)?;
+            let bounds = (*v.look_rich_bounds.borrow())?;
+            Some(gpui::point(
+                bounds.left() + laid.x + p.x,
+                bounds.top() + laid.top + laid.line_height / 2.,
+            ))
+        })
+        .expect("the inline line is laid out");
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    let caret = view.update(cx, |v, _| {
+        v.look_text_sel.map(|sel| (sel.head.line, sel.head.col))
+    });
+    assert_eq!(
+        caret,
+        Some((2, 4)),
+        "display index 2 of `bold` is source byte 4"
+    );
+}
+
+#[gpui::test]
+fn ctrl_f_finds_inside_the_rich_page(cx: &mut TestAppContext) {
+    let (view, cx) = markdown_look(cx, b"# Title\n\nbeta here\nbeta again\n");
+    cx.simulate_keystrokes("ctrl-e ctrl-f");
+    assert!(view.update(cx, |v, _| v.text_find.is_some()));
+    cx.simulate_keystrokes("b e t a");
+    wait_until(cx, &view, "the hits", |v| {
+        v.text_find
+            .as_ref()
+            .is_some_and(|find| find.hits.len() == 2)
+    });
+    assert_eq!(
+        view.update(cx, |v, _| v.look_text_sel.map(|sel| sel.head.line)),
+        Some(2)
+    );
+    cx.simulate_keystrokes("enter");
+    assert_eq!(
+        view.update(cx, |v, _| v.look_text_sel.map(|sel| sel.head.line)),
+        Some(3)
+    );
+    cx.simulate_keystrokes("escape");
+    assert!(view.update(cx, |v, _| v.text_find.is_none()));
+    assert!(view.update(cx, |v, _| v.look_text_edit));
+}
+
+#[gpui::test]
+fn a_huge_markdown_page_falls_back_to_the_source_editor(cx: &mut TestAppContext) {
+    let body = "# Title\n".repeat(401);
+    let (view, cx) = markdown_look(cx, body.as_bytes());
+    cx.simulate_keystrokes("ctrl-e");
+    cx.run_until_parked();
+    assert!(
+        view.update(cx, |v, _| v.notice.is_some()),
+        "the fallback is explained"
+    );
+    assert!(view.update(cx, |v, _| v.look_text_edit));
+    assert!(cx.debug_bounds("look-rich").is_none());
+}
+
+#[gpui::test]
+fn rich_markdown_accepts_ime_composition(cx: &mut TestAppContext) {
+    let (view, cx) = markdown_look(cx, b"# A\n");
+    cx.simulate_keystrokes("ctrl-e ctrl-a");
+    view.update_in(cx, |v, window, cx| {
+        v.replace_and_mark_text_in_range(Some(0..4), "zhong", None, window, cx);
+        assert_eq!(v.marked_text_range(window, cx), Some(0..5));
+        v.replace_text_in_range(Some(0..5), "\u{4e2d}\u{6587}", window, cx);
+        assert_eq!(v.marked_text_range(window, cx), None);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        view.update(cx, |v, _| buffer(v)).as_deref(),
+        Some("\u{4e2d}\u{6587}")
+    );
+}
+
+#[gpui::test]
+fn table_cells_are_shown_and_editable(cx: &mut TestAppContext) {
+    let (view, cx) = markdown_look(cx, b"text\n\n| Name | Age |\n|---|---|\n| **Ann** | 3 |\n");
+    cx.simulate_keystrokes("ctrl-e");
+    cx.run_until_parked();
+    let (header, cells, rule) = view
+        .update(cx, |v, _| {
+            let layout = v.look_rich.borrow();
+            let layout = layout.as_ref()?;
+            let header = layout.lines.get(2)?;
+            let body = layout.lines.get(4)?;
+            Some((
+                header.header,
+                body.cells
+                    .as_ref()?
+                    .iter()
+                    .map(|cell| cell.text.to_string())
+                    .collect::<Vec<_>>(),
+                layout.lines.get(3)?.rule,
+            ))
+        })
+        .expect("the table is laid out");
+    assert!(header, "the first row is the header");
+    assert_eq!(cells, ["Ann", "3"], "inline markers are hidden in cells");
+    assert!(rule, "the delimiter row is a rule");
+
+    let at = view
+        .update(cx, |v, _| {
+            let layout = v.look_rich.borrow();
+            let layout = layout.as_ref()?;
+            let laid = layout.lines.get(4)?;
+            let cell = laid.cells.as_ref()?.first()?;
+            let p = cell
+                .wrapped
+                .as_ref()?
+                .position_for_index(0, laid.line_height)?;
+            let bounds = (*v.look_rich_bounds.borrow())?;
+            Some(gpui::point(
+                bounds.left() + cell.x + px(6.) + p.x,
+                bounds.top() + laid.top + px(2.),
+            ))
+        })
+        .expect("the body cell is laid out");
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    let caret = view.update(cx, |v, _| {
+        v.look_text_sel.map(|sel| (sel.head.line, sel.head.col))
+    });
+    assert_eq!(caret, Some((4, 4)), "the click lands inside `Ann`");
+    cx.simulate_keystrokes("x");
+    let line = view.update(cx, |v, _| {
+        let PreviewBody::Markdown { text, .. } = &v.preview.as_ref()?.body else {
+            return None;
+        };
+        text.line_text(4)
+    });
+    assert_eq!(line.as_deref(), Some("| **xAnn** | 3 |"));
 }
 
 #[gpui::test]

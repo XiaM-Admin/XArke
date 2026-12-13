@@ -73,6 +73,8 @@ pub(crate) mod ops;
 mod path_bar;
 #[path = "explorer_preview.rs"]
 mod preview;
+#[path = "explorer_rich.rs"]
+mod rich;
 #[path = "explorer_scope.rs"]
 pub(crate) mod scope;
 #[path = "explorer_search_select.rs"]
@@ -1324,12 +1326,11 @@ pub(crate) struct Explorer {
     pub(crate) look_scroll: gpui::ScrollHandle,
     pub(crate) look_scrollbar: crate::scrollbar::ScrollbarDrag,
     pub(crate) look_hscrollbar: crate::scrollbar::ScrollbarDrag,
-    /// Quick Look Markdown: the live page beside the source, and its own scroll.
-    pub(crate) look_markdown_scroll: gpui::ScrollHandle,
-    pub(crate) look_markdown_scrollbar: crate::scrollbar::ScrollbarDrag,
-    /// The page parsed from the source buffer at `revision`, keyed by the document's address.
-    pub(crate) look_markdown_live:
-        std::cell::RefCell<Option<(usize, u64, Arc<arke_core::markdown::Doc>)>>,
+    /// Quick Look Markdown rich editor: the page laid out from the buffer for the current
+    /// revision/width, and where its canvas was drawn.
+    pub(crate) look_rich: std::cell::RefCell<Option<std::rc::Rc<crate::explorer::rich::Layout>>>,
+    pub(crate) look_rich_bounds:
+        std::rc::Rc<std::cell::RefCell<Option<gpui::Bounds<gpui::Pixels>>>>,
     /// Quick Look text: the selection or the caret, and the anchor a drag started from.
     pub(crate) look_text_sel: Option<crate::explorer::preview::TextSel>,
     pub(crate) look_text_drag: Option<crate::explorer::preview::TextSel>,
@@ -1752,9 +1753,8 @@ impl Explorer {
             look_scroll: gpui::ScrollHandle::new(),
             look_scrollbar: crate::scrollbar::ScrollbarDrag::default(),
             look_hscrollbar: crate::scrollbar::ScrollbarDrag::default(),
-            look_markdown_scroll: gpui::ScrollHandle::new(),
-            look_markdown_scrollbar: crate::scrollbar::ScrollbarDrag::default(),
-            look_markdown_live: std::cell::RefCell::new(None),
+            look_rich: std::cell::RefCell::new(None),
+            look_rich_bounds: std::rc::Rc::new(std::cell::RefCell::new(None)),
             look_text_sel: None,
             look_text_drag: None,
             text_find: None,
