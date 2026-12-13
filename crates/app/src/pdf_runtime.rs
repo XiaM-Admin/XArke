@@ -8,12 +8,17 @@
 //! `ARKE_PDFIUM_DLL` is a development override: an explicit file is used as-is (and logged as
 //! unofficial), so the engine can be iterated without repacking the payload.
 
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
+use std::os::windows::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
+use windows::Win32::Storage::FileSystem::{
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+};
 
 /// The pinned engine version.
 pub(crate) const PDFIUM_VERSION: &str = "160.0.8193.0";
@@ -109,7 +114,7 @@ fn prepare_once() -> Result<Prepared, String> {
     };
 
     let lock_root = root.parent().unwrap_or(root.as_path());
-    let _lock = lock(lock_root)?;
+    let _lock = Lock::acquire(lock_root)?;
     if dll.is_file() && sha256_file(&dll).is_ok_and(|hash| hash == pinned_sha()) {
         return Ok(Prepared { dir: root });
     }
@@ -221,8 +226,72 @@ fn sha256_file(path: &Path) -> Result<String, String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
-fn lock(root: &Path) -> Result<File, String> {
-    fs::create_dir_all(root).map_err(|e| format!("create {}: {e}", root.display()))?;
-    let path = root.join(".prepare.lock");
-    File::create(&path).map_err(|e| format!("create {}: {e}", path.display()))
+/// An exclusive lease on the engine directory for the whole prepare. `share_mode(0)` makes
+/// every other open of the lock file fail, whichever process asks, and Windows drops the
+/// handle when the process ends, so a crash can't leave the engine uninstallable.
+struct Lock {
+    _file: File,
+}
+
+impl Lock {
+    fn acquire(root: &Path) -> Result<Self, String> {
+        fs::create_dir_all(root).map_err(|e| format!("create {}: {e}", root.display()))?;
+        let path = root.join(".prepare.lock");
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            match OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .share_mode(0)
+                .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0 | FILE_FLAG_BACKUP_SEMANTICS.0)
+                .open(&path)
+            {
+                Ok(file) => {
+                    let metadata = file.metadata().map_err(|e| e.to_string())?;
+                    if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
+                        || !metadata.is_file()
+                    {
+                        return Err("the PDF engine cache holds a reparse point".into());
+                    }
+                    return Ok(Self { _file: file });
+                }
+                Err(e) if matches!(e.raw_os_error(), Some(32 | 33)) => {
+                    if std::time::Instant::now() >= deadline {
+                        return Err("another process is preparing the PDF engine".into());
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(e) => return Err(format!("{}: {e}", path.display())),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A second prepare waits for the first. The old lock was a plain file create: every
+    /// process "acquired" it at once and the extractors deleted each other's staging files.
+    #[test]
+    fn a_second_prepare_waits_for_the_lock() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("pdfium");
+        let first = Lock::acquire(&root).unwrap();
+        let waiter_root = root.clone();
+        let waiter = std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            let second = Lock::acquire(&waiter_root).expect("the second acquire");
+            drop(second);
+            started.elapsed()
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        drop(first);
+        let waited = waiter.join().expect("the waiter thread");
+        assert!(
+            waited >= Duration::from_millis(200),
+            "the second prepare ran while the first held the lock (after {waited:?})"
+        );
+    }
 }
