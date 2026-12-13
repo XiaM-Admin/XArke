@@ -47,6 +47,8 @@ test-support = []
 
 [dev-dependencies]
 tempfile.workspace = true
+# `arke_core::fake` is behind this feature; the routing tests need it.
+arke-core = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true
