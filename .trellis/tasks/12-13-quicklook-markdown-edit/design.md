@@ -115,6 +115,21 @@ PreviewBody::Markdown { doc, .. } => { /* existing rendered page */ }
 The rendered page keeps its sheet, zoom and scroll handling. The source view uses the same zoom
 and the Quick Look scroll handle as text.
 
+### Live preview
+
+While Markdown's source is edited, the body is a split: the text editor on the left, the page on
+the right (45% wide, its own scrollbar). The page is parsed from the **buffer**, never the file:
+
+- `EditBuffer::revision` bumps on every content change (typing, delete, undo/redo);
+- `Explorer::markdown_live_page` caches `(document address, revision, Arc<Doc>)` and re-parses
+  only when the revision changes, capped at `TEXT_LINES` like the reading page;
+- the page has its own `look_markdown_scroll` and scrollbar; the editor keeps `look_scroll`;
+- the cache is dropped when the previewed item changes.
+
+No debounce is needed: one parse per keystroke of at most 400 lines. Nothing is written to disk
+and the save path is unchanged. The reading page and the split page share `markdown_page()`, so
+padding is the only difference (`compact` for the split).
+
 ### Leaving the editor
 
 When `text_toggle_edit` turns editing off, or `text_key_escape` leaves the caret, and the body is

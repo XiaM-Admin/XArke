@@ -367,6 +367,39 @@ fn markdown_reading_does_not_open_text_find(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn typing_updates_the_markdown_page_live(cx: &mut TestAppContext) {
+    let (view, cx) = markdown_look(cx, b"# Title\n");
+    cx.simulate_keystrokes("ctrl-e");
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("look-markdown-live").is_some(),
+        "the page sits beside the source while editing"
+    );
+    // Typing at the top makes the line a paragraph instead of a heading.
+    cx.simulate_keystrokes("x");
+    cx.run_until_parked();
+    let first = view.update(cx, |v, _| {
+        let live = v.look_markdown_live.borrow();
+        live.as_ref()
+            .and_then(|(_, _, doc)| match doc.blocks.first() {
+                Some(arke_core::markdown::Block::Paragraph(text)) => Some(text.text.clone()),
+                _ => None,
+            })
+    });
+    assert_eq!(
+        first.as_deref(),
+        Some("x# Title"),
+        "the page follows the buffer as it is typed"
+    );
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("look-markdown-live").is_none(),
+        "leaving the source hides the split"
+    );
+}
+
+#[gpui::test]
 fn closing_with_unsaved_markdown_asks_first(cx: &mut TestAppContext) {
     let body = b"keep me\n";
     let (view, cx) = markdown_look(cx, body);

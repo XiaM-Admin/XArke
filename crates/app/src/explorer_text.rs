@@ -314,6 +314,9 @@ pub(crate) struct TextDoc {
 /// The whole file in memory, changed in Quick Look and written back with Ctrl+S.
 struct EditBuffer {
     lines: Vec<CodeLine>,
+    /// Bumped on every change, so views derived from the buffer (Markdown's live page) know when
+    /// to re-parse it.
+    revision: u64,
     /// Undo steps, oldest first; each is the edit the user made.
     undo: Vec<EditStep>,
     /// Steps taken back, newest last.
@@ -337,6 +340,7 @@ impl EditBuffer {
     fn new(lines: Vec<CodeLine>, encoding: TextEncoding, bom: bool, eol: Eol) -> Self {
         Self {
             lines,
+            revision: 0,
             undo: Vec::new(),
             redo: Vec::new(),
             undo_bytes: 0,
@@ -431,6 +435,7 @@ impl EditBuffer {
             inserted: text.to_owned(),
         });
         self.dirty = true;
+        self.revision = self.revision.wrapping_add(1);
         caret
     }
 
@@ -496,6 +501,7 @@ impl EditBuffer {
             inserted: step.inserted,
         });
         self.dirty = true;
+        self.revision = self.revision.wrapping_add(1);
         Some(caret)
     }
 
@@ -512,6 +518,7 @@ impl EditBuffer {
             inserted: step.inserted,
         });
         self.dirty = true;
+        self.revision = self.revision.wrapping_add(1);
         Some(caret)
     }
 
@@ -1104,6 +1111,11 @@ impl TextDoc {
     /// Re-applies the edit the last undo took back.
     pub(crate) fn edit_redo(&self) -> Option<TextPos> {
         self.edit.borrow_mut().as_mut()?.redo()
+    }
+
+    /// Changes with every edit of the buffer; `None` when nothing is being edited.
+    pub(crate) fn edit_revision(&self) -> Option<u64> {
+        self.edit.borrow().as_ref().map(|edit| edit.revision)
     }
 
     /// Whether the buffer has changes the file doesn't.

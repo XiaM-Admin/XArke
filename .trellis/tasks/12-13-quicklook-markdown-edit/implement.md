@@ -95,6 +95,17 @@ cargo nextest run -p arke-app quick_look
   at finish).
 - [x] Commit per Trellis 3.4 after the check passes.
 
+### 8. Live preview beside the source
+
+- [x] `EditBuffer::revision` + `TextDoc::edit_revision()` (typing, delete, undo/redo).
+- [x] `Explorer` state: `look_markdown_scroll`, `look_markdown_scrollbar`,
+  `look_markdown_live: RefCell<Option<(address, revision, Arc<Doc>)>>`.
+- [x] Split `look_text_body` for Markdown: editor flexes, page takes 45%, divider, page scrollbar;
+  `markdown_page()` shared with the reading page (`compact` margins for the split).
+- [x] Cache parsed page per revision; drop it when the previewed item changes.
+- [x] Test: `typing_updates_the_markdown_page_live` (split visible, page follows the buffer, split
+  hidden after Esc).
+
 ## Review gates
 
 1. After step 1–2: `cargo check`/`cargo lint` clean; no behavior change for non-Markdown previews.
@@ -110,7 +121,8 @@ cargo nextest run -p arke-app quick_look
 
 ## Validation log
 
-- `cargo nextest run -p arke-app quick_look`: **55/55 pass** (includes the 4 new Markdown tests).
+- `cargo nextest run -p arke-app quick_look`: **56/56 pass** (includes the 4 new Markdown tests
+  and the live-preview test).
 - `cargo nextest run -p arke-app --no-fail-fast`: **2038 pass, 1 fail, 23 timeouts**.
   The single failure is `tests::chinese_file_names_sort_without_panic`, a locale-dependent
   collation order ("報表_10" vs "報告_2") unrelated to preview code; the timeouts are the local

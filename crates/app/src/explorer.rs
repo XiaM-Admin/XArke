@@ -1324,6 +1324,12 @@ pub(crate) struct Explorer {
     pub(crate) look_scroll: gpui::ScrollHandle,
     pub(crate) look_scrollbar: crate::scrollbar::ScrollbarDrag,
     pub(crate) look_hscrollbar: crate::scrollbar::ScrollbarDrag,
+    /// Quick Look Markdown: the live page beside the source, and its own scroll.
+    pub(crate) look_markdown_scroll: gpui::ScrollHandle,
+    pub(crate) look_markdown_scrollbar: crate::scrollbar::ScrollbarDrag,
+    /// The page parsed from the source buffer at `revision`, keyed by the document's address.
+    pub(crate) look_markdown_live:
+        std::cell::RefCell<Option<(usize, u64, Arc<arke_core::markdown::Doc>)>>,
     /// Quick Look text: the selection or the caret, and the anchor a drag started from.
     pub(crate) look_text_sel: Option<crate::explorer::preview::TextSel>,
     pub(crate) look_text_drag: Option<crate::explorer::preview::TextSel>,
@@ -1746,6 +1752,9 @@ impl Explorer {
             look_scroll: gpui::ScrollHandle::new(),
             look_scrollbar: crate::scrollbar::ScrollbarDrag::default(),
             look_hscrollbar: crate::scrollbar::ScrollbarDrag::default(),
+            look_markdown_scroll: gpui::ScrollHandle::new(),
+            look_markdown_scrollbar: crate::scrollbar::ScrollbarDrag::default(),
+            look_markdown_live: std::cell::RefCell::new(None),
             look_text_sel: None,
             look_text_drag: None,
             text_find: None,

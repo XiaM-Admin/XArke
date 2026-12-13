@@ -2118,6 +2118,9 @@ impl Explorer {
             self.look_text_saving = false;
             self.text_marked = None;
             self.text_find = None;
+            // Markdown's split page follows the new document too.
+            self.look_markdown_live.borrow_mut().take();
+            self.look_markdown_scroll.set_offset(point(px(0.), px(0.)));
         }
         self.preview = preview;
         // Playing stops with the item it was started for (and starts for the next video, if Quick
@@ -12099,11 +12102,125 @@ impl Explorer {
             &self.look_scrollbar,
             (!wrap).then_some(&self.look_hscrollbar),
         );
-        div()
+        let editor = div()
             .relative()
             .size_full()
             .child(scrolled)
             .child(self.text_find_bar(cx))
+            .into_any_element();
+        self.text_with_live_page(editor, preview, doc)
+    }
+
+    /// The editor, split with Markdown's page when the source being edited is Markdown.
+    fn text_with_live_page(
+        &self,
+        editor: AnyElement,
+        preview: &Preview,
+        doc: &Rc<TextDoc>,
+    ) -> AnyElement {
+        if !matches!(&preview.body, PreviewBody::Markdown { .. }) {
+            return editor;
+        }
+        let Some(page) = self.markdown_live_page(doc) else {
+            return editor;
+        };
+        div()
+            .size_full()
+            .flex()
+            .child(div().flex_1().min_w_0().h_full().child(editor))
+            .child(div().w(px(1.)).h_full().flex_none().bg(theme::line()))
+            .child(
+                div()
+                    .w(relative(0.45))
+                    .min_w_0()
+                    .h_full()
+                    .debug_selector(|| "look-markdown-live".into())
+                    .child(Self::with_preview_scrollbar(
+                        page,
+                        &self.look_markdown_scroll,
+                        &self.look_markdown_scrollbar,
+                    )),
+            )
+            .into_any_element()
+    }
+
+    /// The page beside Markdown's source: the buffer parsed at its latest revision, cached so
+    /// typing re-parses once per change, not once per frame. `None` while lines are still loading.
+    fn markdown_live_page(&self, text: &Rc<TextDoc>) -> Option<AnyElement> {
+        let revision = text.edit_revision()?;
+        let key = Rc::as_ptr(text) as usize;
+        let cached = {
+            let live = self.look_markdown_live.borrow();
+            live.as_ref()
+                .filter(|live| live.0 == key && live.1 == revision)
+                .map(|live| Arc::clone(&live.2))
+        };
+        let page = if let Some(page) = cached {
+            page
+        } else {
+            let count = text.count().min(TEXT_LINES);
+            let mut lines = Vec::with_capacity(count);
+            for line in 0..count {
+                lines.push(text.line_text(line)?);
+            }
+            let page = Arc::new(markdown_doc(&lines.join("\n")));
+            *self.look_markdown_live.borrow_mut() = Some((key, revision, Arc::clone(&page)));
+            page
+        };
+        Some(self.markdown_page(
+            &page,
+            &self.look_markdown_scroll,
+            "preview-markdown-live",
+            true,
+        ))
+    }
+
+    /// A Markdown page: the sheet on the stage, scrolled by `scroll`. `compact` is the split view
+    /// beside the source, with tighter margins.
+    fn markdown_page(
+        &self,
+        doc: &Arc<arke_core::markdown::Doc>,
+        scroll: &gpui::ScrollHandle,
+        id: &'static str,
+        compact: bool,
+    ) -> AnyElement {
+        let zoom = self.doc_zoom();
+        let pad = if compact {
+            theme::s_12()
+        } else {
+            theme::s_24()
+        };
+        let sheet_px = if compact {
+            theme::s_16()
+        } else {
+            theme::s_32()
+        };
+        let sheet_py = if compact {
+            theme::s_16()
+        } else {
+            theme::s_24()
+        };
+        let radius = if compact { theme::r_8() } else { theme::r_12() };
+        div()
+            .id(id)
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .overflow_y_scroll()
+            .track_scroll(scroll)
+            .p(pad)
+            .child(
+                div()
+                    .w_full()
+                    // Zoomed text keeps as many words per line, up to the stage's width.
+                    .max_w(theme::read_w() * zoom)
+                    .px(sheet_px)
+                    .py(sheet_py)
+                    .map(theme::preview_sheet)
+                    .rounded(radius)
+                    .child(super::markdown_view::markdown_at(doc, true, zoom)),
+            )
             .into_any_element()
     }
 
@@ -12144,27 +12261,7 @@ impl Explorer {
                 if self.text_editing() {
                     return self.look_text_body(preview, text, cx);
                 }
-                let page = div()
-                    .id("preview-markdown")
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.look_scroll)
-                    .p(theme::s_24())
-                    .child(
-                        div()
-                            .w_full()
-                            // Zoomed text keeps as many words per line, up to the stage's width.
-                            .max_w(theme::read_w() * zoom)
-                            .px(theme::s_32())
-                            .py(theme::s_24())
-                            .map(theme::preview_sheet)
-                            .rounded(theme::r_12())
-                            .child(super::markdown_view::markdown_at(doc, true, zoom)),
-                    )
-                    .into_any_element();
+                let page = self.markdown_page(doc, &self.look_scroll, "preview-markdown", false);
                 return Self::with_preview_scrollbar(page, &self.look_scroll, &self.look_scrollbar);
             }
             PreviewBody::Gzip(inner) => {

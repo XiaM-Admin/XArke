@@ -24,6 +24,10 @@ Markdown (`.md`, `.markdown`) is rendered as a page, but it is backed by the sam
 `PreviewBody::Markdown { doc, text }` keeps the parsed page and the source head. Ctrl+E edits the
 source in the text body (selection, IME, find, undo, save, the 4 MiB and remote guards all apply);
 Ctrl+E or Esc goes back to the page, which is re-parsed from the buffer so it shows unsaved edits.
+While the source is open the page sits beside it (45% on the right, its own scrollbar), re-parsed
+from the buffer on every edit revision (`EditBuffer::revision` → `Explorer::markdown_live_page`,
+cached per revision, capped at `TEXT_LINES`). The reading page and the split page share
+`markdown_page()`.
 The reading page has no find, so Ctrl+F is consumed by the card instead of filtering the folder;
 Ctrl+F works while the source is open. Editing never re-serializes the Markdown AST: the file is
 written from the buffer, so untouched lines, tables and fences keep their bytes.
@@ -111,7 +115,8 @@ Enter stepping, Ctrl+E typing + Ctrl+S bytes on disk, Delete + undo/redo, the cl
 composition (marked text replaces the selection, commits, saves), and the find bar taking the input
 while it is open. Markdown adds: BOM + CRLF source saved byte-for-byte through Ctrl+E/Ctrl+S, the
 page re-rendered from an unsaved buffer when editing ends, Ctrl+F ignored on the page but working
-in the source, and the close guard on an unsaved Markdown edit. `tests_quick_look.rs` covers Space
+in the source, the close guard on an unsaved Markdown edit, and the live split following the
+buffer as it is typed. `tests_quick_look.rs` covers Space
 opening a `.jsonl` file as text and a `.md` file as a page. Two
 regressions cover the coordinate rules: the selection decor lands inside the
 text view's window bounds, and clicking a line while scrolled selects that line without moving the
