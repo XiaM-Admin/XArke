@@ -1402,87 +1402,11 @@ impl Workspace {
         }
     }
 
-    /// Whether [`Self::session_snapshot`] would be `saved`, found by walking the tabs instead of
-    /// building it: the window asks on every frame, and nearly always nothing changed. Mirrors
-    /// the snapshot field by field; a `false` only costs building it.
-    fn session_matches(&self, saved: &crate::settings::Session, cx: &App) -> bool {
-        let shown = self.saved.shown();
-        // How many tabs the snapshot keeps (those with a path), and which came from the shown
-        // workspace.
-        let mut kept = 0;
-        let mut shown_tabs = Vec::new();
-        for (ix, tab) in self.tabs.iter().enumerate() {
-            let saved_tab = saved.tabs.get(kept);
-            let mut panes = 0;
-            for (n, path) in tab
-                .panes
-                .iter()
-                .filter_map(|p| p.view.read(cx).display_path())
-                .enumerate()
-            {
-                if saved_tab.and_then(|t| t.panes.get(n)).map(PathBuf::as_path) != Some(path) {
-                    return false;
-                }
-                panes = n + 1;
-            }
-            if panes == 0 {
-                continue;
-            }
-            let Some(saved_tab) = saved_tab else {
-                return false;
-            };
-            // Compared exactly, as the derived `PartialEq` of `SessionTab` does (the ratio too).
-            let want = (
-                tab.active_pane.min(panes - 1),
-                tab.ratio,
-                tab.pinned,
-                tab.synced && panes > 1,
-                self.tab_has_home(ix),
-            );
-            let have = (
-                saved_tab.active_pane,
-                saved_tab.ratio,
-                saved_tab.pinned,
-                saved_tab.synced,
-                saved_tab.home,
-            );
-            if saved_tab.panes.len() != panes || have != want {
-                return false;
-            }
-            if shown.is_some_and(|s| s.has(tab.id)) {
-                shown_tabs.push(kept);
-            }
-            kept += 1;
-        }
-        let workspace = shown
-            .filter(|_| !shown_tabs.is_empty())
-            .map(|s| (s.name(), shown_tabs.as_slice()));
-        kept == saved.tabs.len()
-            && saved.active == self.active.min(kept.saturating_sub(1))
-            && saved
-                .workspace
-                .as_ref()
-                .map(|w| (w.name.as_str(), w.tabs.as_slice()))
-                == workspace
-    }
-
     /// Saves this window's tabs in the session whenever they change (open, close, reorder,
     /// navigate), beside every other open window's (`session.rs`). Skipped until settings are
     /// loaded and the startup switch is done, so the previous session is not overwritten.
     fn save_session_if_changed(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.startup != Startup::Done || !SettingsStore::global(cx).read(cx).loaded {
-            return;
-        }
-        // Nothing changed (the usual frame): no snapshot is built. A saved session is never
-        // empty, so this returns only where the comparison below would.
-        if let Some(saved) = &self.saved_session
-            && self.session_matches(saved, cx)
-        {
-            // Tests run with debug assertions: they check the two agree.
-            debug_assert!(
-                self.session_snapshot(cx) == *saved,
-                "session_matches disagrees with session_snapshot"
-            );
             return;
         }
         let snapshot = self.session_snapshot(cx);
