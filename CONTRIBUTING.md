@@ -25,6 +25,10 @@ cargo fmt --all
 ```
 
 Tests run with [cargo-nextest](https://nexte.st) (`cargo install cargo-nextest --locked`).
+
+Dev builds carry line tables only (`debug = "line-tables-only"` in the workspace `Cargo.toml`):
+backtraces still name the function and line, but a debugger shows no local variables. Build with
+`CARGO_PROFILE_DEV_DEBUG=2 cargo arke` when you need to step through a session.
 CI runs on pushes to `main` and on pull requests: fmt, [typos](https://github.com/crate-ci/typos)
 (spelling), [cargo-shear](https://github.com/Boshen/cargo-shear) (unused dependencies), clippy,
 tests and `cargo deny`. Run the same checks locally with `typos` and `cargo shear`
