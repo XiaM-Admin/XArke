@@ -3772,6 +3772,11 @@ impl Explorer {
             self.open_pdf_find(window, cx);
             return;
         }
+        // A Markdown page has no find until its source is edited: Ctrl+F stays in the card
+        // instead of filtering the folder behind it.
+        if self.markdown_page_open() {
+            return;
+        }
         // Over Quick Look's text, Ctrl+F finds in the text instead of filtering the folder.
         if self.open_text_find(window, cx) {
             return;

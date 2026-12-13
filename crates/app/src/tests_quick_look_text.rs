@@ -24,6 +24,27 @@ fn text_look<'a>(
     (view, cx)
 }
 
+/// Quick Look open on `a.md` in `C:\q`, holding `bytes` and showing its rendered page.
+fn markdown_look<'a>(
+    cx: &'a mut TestAppContext,
+    bytes: &[u8],
+) -> (Entity<Explorer>, &'a mut VisualTestContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\q", vec![file("a.md", bytes.len() as u64)]);
+    fs.set_content(Path::new(r"C:\q\a.md"), bytes.to_vec());
+    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\q");
+    wait_until(cx, &view, "load", loaded(r"C:\q"));
+    cx.simulate_keystrokes("down space");
+    wait_until(cx, &view, "the page", |v| {
+        matches!(
+            v.preview.as_ref().map(|p| &p.body),
+            Some(PreviewBody::Markdown { .. })
+        )
+    });
+    cx.run_until_parked();
+    (view, cx)
+}
+
 /// The clipboard's text.
 fn copied(cx: &mut VisualTestContext) -> Option<String> {
     cx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
@@ -33,16 +54,25 @@ fn copied(cx: &mut VisualTestContext) -> Option<String> {
 fn buffer(v: &Explorer) -> Option<String> {
     match &v.preview.as_ref()?.body {
         PreviewBody::Text { doc, .. } => doc.all_text(),
+        PreviewBody::Markdown { text, .. } => text.all_text(),
         _ => None,
     }
 }
 
 /// The bytes the file holds now (read off the UI thread, as the app does).
 fn saved(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> Vec<u8> {
+    saved_named(view, cx, "a.txt")
+}
+
+/// [`saved`] for a preview that isn't `a.txt`.
+fn saved_named(view: &Entity<Explorer>, cx: &mut VisualTestContext, name: &str) -> Vec<u8> {
     let fs = view.update(cx, |v, _| Arc::clone(&v.services.fs));
+    let name = name.to_owned();
     std::thread::spawn(move || {
         use std::io::Read as _;
-        let mut file = fs.open_sequential(Path::new(r"C:\q\a.txt")).unwrap();
+        let mut file = fs
+            .open_sequential(Path::new(&format!(r"C:\q\{name}")))
+            .unwrap();
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes).unwrap();
         bytes
@@ -266,4 +296,93 @@ fn the_find_bar_takes_the_input_while_it_is_open(cx: &mut TestAppContext) {
     );
     cx.simulate_keystrokes("escape");
     assert!(view.update(cx, |v, _| v.text_can_type()));
+}
+
+#[gpui::test]
+fn markdown_ctrl_e_edits_and_ctrl_s_writes_bytes(cx: &mut TestAppContext) {
+    // UTF-8 BOM, CRLF, and Markdown syntax that a re-serializer would rewrite.
+    let bytes = b"\xEF\xBB\xBF# Title\r\n\r\nKeep *this* line.\r\n";
+    let (view, cx) = markdown_look(cx, bytes);
+    cx.simulate_keystrokes("ctrl-e");
+    assert!(view.update(cx, |v, _| v.look_text_edit));
+    // The caret starts at the top: typing lands before the heading marker.
+    cx.simulate_keystrokes("x");
+    assert!(view.update(cx, |v, _| v.text_has_unsaved()));
+    cx.simulate_keystrokes("ctrl-s");
+    wait_until(cx, &view, "the save", |v| !v.look_text_saving);
+    assert_eq!(
+        saved_named(&view, cx, "a.md"),
+        b"\xEF\xBB\xBFx# Title\r\n\r\nKeep *this* line.\r\n".to_vec(),
+        "the BOM and CRLF stay, and untouched Markdown keeps its bytes"
+    );
+}
+
+#[gpui::test]
+fn leaving_markdown_edit_rerenders_from_buffer(cx: &mut TestAppContext) {
+    let body = b"# Title\n\nbody\n";
+    let (view, cx) = markdown_look(cx, body);
+    cx.simulate_keystrokes("ctrl-e ctrl-a x");
+    assert_eq!(
+        view.update(cx, |v, _| buffer(v)).as_deref(),
+        Some("x"),
+        "the source shows what was typed"
+    );
+    cx.simulate_keystrokes("escape");
+    assert!(!view.update(cx, |v, _| v.look_text_edit));
+    let paragraph = view.update(cx, |v, _| {
+        let Some(PreviewBody::Markdown { doc, .. }) =
+            v.preview.as_ref().map(|preview| &preview.body)
+        else {
+            panic!("a Markdown page");
+        };
+        match doc.blocks.first() {
+            Some(arke_core::markdown::Block::Paragraph(text)) => Some(text.text.clone()),
+            _ => None,
+        }
+    });
+    assert_eq!(
+        paragraph.as_deref(),
+        Some("x"),
+        "the page follows the unsaved buffer"
+    );
+    assert_eq!(
+        saved_named(&view, cx, "a.md"),
+        body.to_vec(),
+        "leaving the editor does not write the file"
+    );
+}
+
+#[gpui::test]
+fn markdown_reading_does_not_open_text_find(cx: &mut TestAppContext) {
+    let (view, cx) = markdown_look(cx, b"# Title\n");
+    cx.simulate_keystrokes("ctrl-f");
+    assert!(view.update(cx, |v, _| v.text_find.is_none()));
+    assert!(
+        view.update(cx, |v, _| v.quick_look),
+        "Ctrl+F stays in the card instead of filtering the folder"
+    );
+    cx.simulate_keystrokes("ctrl-e");
+    cx.simulate_keystrokes("ctrl-f");
+    assert!(view.update(cx, |v, _| v.text_find.is_some()));
+}
+
+#[gpui::test]
+fn closing_with_unsaved_markdown_asks_first(cx: &mut TestAppContext) {
+    let body = b"keep me\n";
+    let (view, cx) = markdown_look(cx, body);
+    cx.simulate_keystrokes("ctrl-e x");
+    assert!(view.update(cx, |v, _| v.text_has_unsaved()));
+    // Esc leaves the caret, then clears the selection; the card stays either way.
+    cx.simulate_keystrokes("escape");
+    assert!(!view.update(cx, |v, _| v.look_text_edit));
+    assert!(view.update(cx, |v, _| v.quick_look));
+    // Closing now asks, and keeps the card until the question is answered.
+    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes("escape");
+    assert!(view.update(cx, |v, _| v.confirm_title().is_some()));
+    assert!(view.update(cx, |v, _| v.quick_look));
+    // Confirming throws the edit away and closes.
+    cx.simulate_keystrokes("enter");
+    assert!(!view.update(cx, |v, _| v.quick_look));
+    assert_eq!(saved_named(&view, cx, "a.md"), body.to_vec());
 }

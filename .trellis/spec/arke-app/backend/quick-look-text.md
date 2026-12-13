@@ -20,6 +20,14 @@ with `filetype::parse_extension_list`). A listed extension previews as plain tex
 no highlighting — and wins over every built-in kind. `.jsonl` is `Code` (JSON Lines, colored with
 the JSON rules), so it takes the same preview, selection and editing path as `.json`.
 
+Markdown (`.md`, `.markdown`) is rendered as a page, but it is backed by the same `TextDoc`:
+`PreviewBody::Markdown { doc, text }` keeps the parsed page and the source head. Ctrl+E edits the
+source in the text body (selection, IME, find, undo, save, the 4 MiB and remote guards all apply);
+Ctrl+E or Esc goes back to the page, which is re-parsed from the buffer so it shows unsaved edits.
+The reading page has no find, so Ctrl+F is consumed by the card instead of filtering the folder;
+Ctrl+F works while the source is open. Editing never re-serializes the Markdown AST: the file is
+written from the buffer, so untouched lines, tables and fences keep their bytes.
+
 ## State
 
 - The selection (`look_text_sel`) and its drag anchor (`look_text_drag`) live on `Explorer`, in
@@ -27,6 +35,8 @@ the JSON rules), so it takes the same preview, selection and editing path as `.j
 - The edit buffer lives **inside the document** (`TextDoc::edit`), so Quick Look and the details
   pane share one rendered document: `code_view` reads the buffer when one exists, and nothing else
   changes. `look_text_edit` only says whether the caret takes keys.
+- A Markdown preview's document is its source head; `text_target` returns it like text, and
+  `text_findable` narrows Ctrl+F to the source view (the page itself has no find).
 - The find bar state (`TextFind`) holds the input entity, the hits, the current hit and the scan id
   its results must carry.
 
@@ -69,6 +79,9 @@ Bound keys reach the action handlers, which call the text method first and fall 
 behavior; unbound keys (Shift+arrows, Delete, typed characters) arrive in `on_list_key_down`,
 which hands everything to `text_key_edit` while editing.
 
+On a Markdown page only Ctrl+E applies: it opens the source, where the full table above is in
+effect. Ctrl+F on the page is consumed with no effect (the page has nothing to highlight).
+
 ## Typing and IME
 
 Typed characters and IME compositions (Chinese, Japanese, Korean) are not key presses: the platform
@@ -84,6 +97,8 @@ its own handler, so `text_can_type` turns the editor's registration off while th
 
 - Files up to 4 MiB (`EDIT_MAX`) are editable; longer local files are read whole in the background
   first (`EditJob`), and remote files, cut reads and non-text previews refuse with a toast.
+- The head records the exact bytes it read (`TextHead::head_len`), not an estimate from the line
+  texts: BOM, CRLF and UTF-16 heads (where those differ) are not refused as "cut" reads.
 - Saving keeps the file's encoding (UTF-8 ± BOM, UTF-16 LE/BE ± BOM, else the ANSI code page) and
   its line endings, and writes on a background thread through `Fs::write`.
 - Unsaved text blocks closing: Esc, the hints and Space ask through `ConfirmAction::DiscardTextEdit`;
@@ -94,7 +109,10 @@ its own handler, so `text_can_type` turns the editor's registration off while th
 `crates/app/src/tests_quick_look_text.rs` covers Ctrl+A + Ctrl+C, dragging a selection, find with
 Enter stepping, Ctrl+E typing + Ctrl+S bytes on disk, Delete + undo/redo, the close guard, an IME
 composition (marked text replaces the selection, commits, saves), and the find bar taking the input
-while it is open. `tests_quick_look.rs` covers Space opening a `.jsonl` file as text. Two
+while it is open. Markdown adds: BOM + CRLF source saved byte-for-byte through Ctrl+E/Ctrl+S, the
+page re-rendered from an unsaved buffer when editing ends, Ctrl+F ignored on the page but working
+in the source, and the close guard on an unsaved Markdown edit. `tests_quick_look.rs` covers Space
+opening a `.jsonl` file as text and a `.md` file as a page. Two
 regressions cover the coordinate rules: the selection decor lands inside the
 text view's window bounds, and clicking a line while scrolled selects that line without moving the
 scroll back to the top.

@@ -238,8 +238,11 @@ pub(crate) enum PreviewBody {
     Gzip(GzipInner),
     /// A rendered PDF page
     Pdf(PdfView),
-    /// Markdown, parsed
-    Markdown(Arc<arke_core::markdown::Doc>),
+    /// Markdown: the parsed page, and the source it was parsed from, for editing
+    Markdown {
+        doc: Arc<arke_core::markdown::Doc>,
+        text: Rc<TextDoc>,
+    },
     /// Archive contents
     Archive(Arc<ArchiveListing>),
     /// Folder contents (folders first, natural name order) and total count
@@ -310,7 +313,11 @@ pub(crate) enum PreviewData {
         rotate: u8,
         render: PdfPage,
     },
-    Markdown(arke_core::markdown::Doc),
+    Markdown {
+        doc: arke_core::markdown::Doc,
+        /// The source the page was parsed from: the head, kept so the file can be edited.
+        head: TextHead,
+    },
     Archive(ArchiveListing),
     /// A `.gz` file, with its content's text when that is small text
     Gzip {
@@ -1345,13 +1352,10 @@ fn gzip_summary(inner: &GzipInner) -> String {
     }
 }
 
-/// A Markdown file's preview: images show their description, or a localized placeholder (#547).
-fn markdown_preview(text: &str) -> PreviewData {
+/// A Markdown file's page: images show their description, or a localized placeholder (#547).
+fn markdown_doc(text: &str) -> arke_core::markdown::Doc {
     let placeholder = t!("preview.md_image");
-    PreviewData::Markdown(arke_core::markdown::parse_with(
-        &markdown_lines(text),
-        &placeholder,
-    ))
+    arke_core::markdown::parse_with(&markdown_lines(text), &placeholder)
 }
 
 /// Read and decode on a background thread.
@@ -1472,10 +1476,9 @@ fn load_text(fs: &dyn Fs, shell: &dyn Shell, path: &Path, rich: bool) -> Preview
     let Some((text, encoding)) = decode_text(&bytes, &decode) else {
         return PreviewData::Nothing;
     };
-    if rich && is_markdown(path) {
-        return markdown_preview(&text);
-    }
-    let lang = if rich {
+    // Markdown is rendered, and the same head backs its source editor: no highlighting there.
+    let page = rich && is_markdown(path);
+    let lang = if rich && !page {
         path.extension()
             .and_then(|e| e.to_str())
             .and_then(arke_core::highlight::lang_for)
@@ -1489,8 +1492,9 @@ fn load_text(fs: &dyn Fs, shell: &dyn Shell, path: &Path, rich: bool) -> Preview
     let more = bytes.len() as u64 >= TEXT_HEAD
         && !arke_core::remote::is_remote(path)
         && !arke_core::fs::is_network_path(path);
-    PreviewData::Text(TextHead {
+    let head = TextHead {
         lines: split_lines(&text, &marks),
+        head_len: bytes.len() as u64,
         encoding,
         source: more.then(|| TextSource {
             path: path.to_path_buf(),
@@ -1500,7 +1504,14 @@ fn load_text(fs: &dyn Fs, shell: &dyn Shell, path: &Path, rich: bool) -> Preview
         }),
         bom: arke_core::text::bom_len(&bytes) > 0,
         eol: text::eol_of(&text),
-    })
+    };
+    if page {
+        return PreviewData::Markdown {
+            doc: markdown_doc(&text),
+            head,
+        };
+    }
+    PreviewData::Text(head)
 }
 
 /// How an item's list entry differs from the one a preview was made from.
@@ -2179,6 +2190,7 @@ impl Explorer {
                             generation,
                             TextHead {
                                 lines,
+                                head_len: 0,
                                 encoding,
                                 source: None,
                                 bom: false,
@@ -2217,7 +2229,18 @@ impl Explorer {
                         outline_open: false,
                     })
                 }
-                PreviewData::Markdown(doc) => PreviewBody::Markdown(Arc::new(doc)),
+                PreviewData::Markdown { doc, head } => PreviewBody::Markdown {
+                    doc: Arc::new(doc),
+                    text: Rc::new(TextDoc::new(
+                        generation,
+                        head,
+                        Some(Reader {
+                            fs: Arc::clone(&self.services.fs),
+                            shell: Arc::clone(&self.services.shell),
+                            tx: self.events_tx.clone(),
+                        }),
+                    )),
+                },
                 PreviewData::Archive(listing) => PreviewBody::Archive(Arc::new(listing)),
                 PreviewData::Folder { entries, total } => PreviewBody::Folder {
                     entries: Arc::new(entries),
@@ -2245,28 +2268,32 @@ impl Explorer {
         update: TextUpdate,
         cx: &mut Context<Self>,
     ) {
-        if let Some(Preview {
-            body: PreviewBody::Text { doc, .. },
-            ..
-        }) = &self.preview
-            && doc.generation == generation
-        {
-            match update {
-                TextUpdate::Found { id, hits } => self.text_find_found(id, hits, cx),
-                TextUpdate::EditReady { .. } => {
-                    doc.apply(update);
-                    self.text_edit_began(cx);
-                    cx.notify();
-                }
-                TextUpdate::EditFailed => {
-                    doc.apply(update);
-                    self.notice = Some(t!("preview.edit_unavailable").into_owned());
-                    cx.notify();
-                }
-                update => {
-                    doc.apply(update);
-                    cx.notify();
-                }
+        let Some(Preview { body, .. }) = &self.preview else {
+            return;
+        };
+        let doc = match body {
+            PreviewBody::Text { doc, .. } => doc,
+            PreviewBody::Markdown { text, .. } => text,
+            _ => return,
+        };
+        if doc.generation != generation {
+            return;
+        }
+        match update {
+            TextUpdate::Found { id, hits } => self.text_find_found(id, hits, cx),
+            TextUpdate::EditReady { .. } => {
+                doc.apply(update);
+                self.text_edit_began(cx);
+                cx.notify();
+            }
+            TextUpdate::EditFailed => {
+                doc.apply(update);
+                self.notice = Some(t!("preview.edit_unavailable").into_owned());
+                cx.notify();
+            }
+            update => {
+                doc.apply(update);
+                cx.notify();
             }
         }
     }
@@ -5012,7 +5039,7 @@ impl Explorer {
         matches!(
             body,
             PreviewBody::Text { .. }
-                | PreviewBody::Markdown(_)
+                | PreviewBody::Markdown { .. }
                 | PreviewBody::Archive(_)
                 | PreviewBody::Folder { .. }
                 | PreviewBody::Document(_)
@@ -5121,14 +5148,14 @@ impl Explorer {
                 ))
                 .child(div().text_center().child(gzip_summary(inner)))
                 .into_any_element(),
-            PreviewBody::Markdown(text) => div()
+            PreviewBody::Markdown { doc, .. } => div()
                 .id("preview-markdown")
                 .size_full()
                 .overflow_y_scroll()
                 .track_scroll(scroll)
                 .p(theme::s_12())
                 .map(theme::preview_sheet)
-                .child(super::markdown_view::markdown(text, false))
+                .child(super::markdown_view::markdown(doc, false))
                 .into_any_element(),
             PreviewBody::Folder { entries, total } => {
                 Self::folder_list(&preview.path, entries, *total, scroll, None)
@@ -6068,7 +6095,7 @@ impl Explorer {
             .relative()
             .border_y_1()
             .border_color(theme::line())
-            .bg(look_backdrop(preview))
+            .bg(look_backdrop(preview, self.text_editing()))
             .child(self.quick_look_body(preview, window, cx))
             .children(self.doc_zoom_chip(preview, cx))
             .child(Self::look_wheel_capture(cx))
@@ -6565,6 +6592,8 @@ impl Explorer {
     // ───────────────────────── Quick Look text ─────────────────────────
 
     /// The document Quick Look shows as text: it, whether its lines wrap, and the file's size.
+    /// Markdown's source is its document too; the parsed page is what `PreviewBody::Markdown.doc`
+    /// holds.
     fn text_target(&self) -> Option<(&std::rc::Rc<text::TextDoc>, bool, u64)> {
         if !self.quick_look {
             return None;
@@ -6574,6 +6603,7 @@ impl Explorer {
             PreviewBody::Text {
                 doc, inner: None, ..
             } => Some((doc, !Self::is_table_text(preview), preview.entry.size)),
+            PreviewBody::Markdown { text, .. } => Some((text, true, preview.entry.size)),
             _ => None,
         }
     }
@@ -6581,6 +6611,29 @@ impl Explorer {
     /// Whether Quick Look shows text that can be selected or edited.
     pub(super) fn text_preview_open(&self) -> bool {
         self.text_target().is_some()
+    }
+
+    /// Whether Quick Look shows a Markdown page that is only being read (its source is not
+    /// being edited): Ctrl+F has nothing to find there.
+    pub(super) fn markdown_page_open(&self) -> bool {
+        self.quick_look
+            && matches!(
+                self.preview.as_ref().map(|preview| &preview.body),
+                Some(PreviewBody::Markdown { .. })
+            )
+            && !self.text_editing()
+    }
+
+    /// Whether Ctrl+F can search what is on screen: text, or Markdown while it is being edited
+    /// (the rendered page has no find).
+    pub(super) fn text_findable(&self) -> bool {
+        if self.text_target().is_none() {
+            return false;
+        }
+        match self.preview.as_ref().map(|preview| &preview.body) {
+            Some(PreviewBody::Markdown { .. }) => self.text_editing(),
+            _ => true,
+        }
     }
 
     /// The Quick Look text document, when there is one.
@@ -6712,6 +6765,7 @@ impl Explorer {
         if self.text_editing() {
             self.look_text_edit = false;
             self.look_text_drag = None;
+            self.leave_markdown_edit();
             cx.notify();
             return true;
         }
@@ -6953,7 +7007,9 @@ impl Explorer {
         };
         let path = preview.path.clone();
         let generation = match &preview.body {
-            PreviewBody::Text { doc, .. } => doc.generation,
+            PreviewBody::Text { doc, .. } | PreviewBody::Markdown { text: doc, .. } => {
+                doc.generation
+            }
             _ => return,
         };
         let token = self.look_text_copy.wrapping_add(1);
@@ -6994,6 +7050,7 @@ impl Explorer {
         }
         if self.look_text_edit {
             self.look_text_edit = false;
+            self.leave_markdown_edit();
             cx.notify();
             return true;
         }
@@ -7278,7 +7335,7 @@ impl Explorer {
             return false;
         };
         let (path, generation, body) = match &preview.body {
-            PreviewBody::Text { doc, .. } => (
+            PreviewBody::Text { doc, .. } | PreviewBody::Markdown { text: doc, .. } => (
                 preview.path.clone(),
                 doc.generation,
                 doc.edit_bytes(self.services.shell.as_ref()),
@@ -7307,16 +7364,24 @@ impl Explorer {
         let Some(preview) = self.preview.as_mut() else {
             return;
         };
-        let PreviewBody::Text { doc, .. } = &preview.body else {
-            return;
+        // Which page the buffer backs, so a saved Markdown file can be re-rendered below.
+        let markdown = match &preview.body {
+            PreviewBody::Text { doc, .. } if doc.generation == generation => {
+                doc.edit_saved();
+                false
+            }
+            PreviewBody::Markdown { text, .. } if text.generation == generation => {
+                text.edit_saved();
+                true
+            }
+            _ => return,
         };
-        if doc.generation != generation {
-            return;
-        }
         match result {
             Ok(()) => {
-                doc.edit_saved();
                 self.notice = Some(t!("preview.saved").into_owned());
+                if markdown {
+                    self.markdown_rerender_from_buffer();
+                }
             }
             Err(error) => {
                 self.error = Some(t!("preview.save_failed", error = error).into_owned());
@@ -7341,11 +7406,55 @@ impl Explorer {
         self.look_text_drag = None;
     }
 
+    /// Leaving Markdown's source view: the find bar belonged to the source, and the page follows
+    /// the buffer.
+    fn leave_markdown_edit(&mut self) {
+        if matches!(
+            self.preview.as_ref().map(|preview| &preview.body),
+            Some(PreviewBody::Markdown { .. })
+        ) {
+            self.drop_text_find();
+        }
+        self.markdown_rerender_from_buffer();
+    }
+
+    /// Drops the find bar without moving focus (the editor keeps it).
+    fn drop_text_find(&mut self) {
+        if let Some(find) = self.text_find.take() {
+            find.cancel
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// The page follows the source buffer when editing ends or the file is saved: re-parse what
+    /// the buffer holds, so the reading view shows the text the user just saw. The file itself is
+    /// untouched until Ctrl+S.
+    fn markdown_rerender_from_buffer(&mut self) {
+        let Some(preview) = self.preview.as_mut() else {
+            return;
+        };
+        let PreviewBody::Markdown { doc, text } = &mut preview.body else {
+            return;
+        };
+        if !text.editing() {
+            return;
+        }
+        let count = text.count().min(TEXT_LINES);
+        let mut lines = Vec::with_capacity(count);
+        for line in 0..count {
+            let Some(text) = text.line_text(line) else {
+                return;
+            };
+            lines.push(text);
+        }
+        *doc = Arc::new(markdown_doc(&lines.join("\n")));
+    }
+
     // ───────────────────────── Quick Look text find ─────────────────────────
 
     /// Ctrl+F over a text preview: opens the find bar (or focuses it again).
     pub(super) fn open_text_find(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.text_target().is_none() {
+        if !self.text_findable() {
             return false;
         }
         if let Some(find) = self.text_find.as_ref() {
@@ -7420,7 +7529,9 @@ impl Explorer {
         };
         let path = preview.path.clone();
         let generation = match &preview.body {
-            PreviewBody::Text { doc, .. } => doc.generation,
+            PreviewBody::Text { doc, .. } | PreviewBody::Markdown { text: doc, .. } => {
+                doc.generation
+            }
             _ => return,
         };
         let job = text::FindJob {
@@ -9607,12 +9718,23 @@ impl Explorer {
             PreviewBody::Image { .. } | PreviewBody::Pdf(_)
         );
         let up = -std::f32::consts::FRAC_PI_2;
-        let text = matches!(&preview.body, PreviewBody::Text { inner: None, .. });
+        let markdown = matches!(&preview.body, PreviewBody::Markdown { .. });
+        let text = matches!(&preview.body, PreviewBody::Text { inner: None, .. }) || markdown;
         let editing = text && self.text_editing();
+        // Markdown's page has no find; its source does.
+        let find = text && (!markdown || editing);
+        let text = text.then_some(LookTextHints { editing, find });
         let hints = (width >= look_hints_min_w())
             .then(|| {
                 Self::look_hints(
-                    index, total, video, pages, rotate, text, editing, width, window, cx,
+                    (index, total),
+                    video,
+                    pages,
+                    rotate,
+                    text,
+                    width,
+                    window,
+                    cx,
                 )
             })
             .flatten();
@@ -9680,17 +9802,16 @@ impl Explorer {
     /// the preview's own hints only while they fit beside the position and its step buttons, so no
     /// language is ever clipped.
     fn look_hints(
-        index: Option<usize>,
-        total: usize,
+        position: (Option<usize>, usize),
         video: bool,
         pages: bool,
         rotate: bool,
-        text: bool,
-        editing: bool,
+        text: Option<LookTextHints>,
         width: Pixels,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let (index, total) = position;
         let available = width - theme::s_16() - theme::s_8() - look_hints_right_w() - theme::s_16();
         let group_w = |group: &[LookHint]| {
             group
@@ -9699,12 +9820,15 @@ impl Explorer {
                 .sum::<Pixels>()
                 + theme::s_2() * (group.len() as f32 - 1.)
         };
-        // Quick Look's text always offers Ctrl+F, and Ctrl+E (Ctrl+S while editing).
-        let text_group: Option<&[LookHint]> = text.then(|| {
-            if editing {
+        // Quick Look's text offers Ctrl+E, and Ctrl+F wherever there is a find. Markdown's page
+        // has no find until its source is being edited.
+        let text_group: Option<&[LookHint]> = text.map(|text| {
+            if text.editing {
                 &HINT_TEXT_EDIT[..]
-            } else {
+            } else if text.find {
                 &HINT_TEXT_READ[..]
+            } else {
+                &HINT_TEXT_EDIT_ONLY[..]
             }
         });
         let base = group_w(&HINT_MOVE)
@@ -10222,14 +10346,16 @@ fn quiet_button(
 /// What sits behind Quick Look's content: the darker stage for images, PDFs and pages to read (so
 /// they read edge to edge, or as a sheet), paper for text and code, the card itself for lists and
 /// empty states.
-fn look_backdrop(preview: &Preview) -> gpui::Rgba {
+fn look_backdrop(preview: &Preview, editing: bool) -> gpui::Rgba {
     match &preview.body {
+        // Markdown's source is paper, like text; its page sits on the stage as a sheet.
+        PreviewBody::Markdown { .. } if editing => theme::surface(),
         // Pages to read sit on the stage too, as a sheet (see the Markdown and document bodies).
         PreviewBody::Image { .. }
         | PreviewBody::Pdf(_)
         | PreviewBody::Slides(_)
         | PreviewBody::Video(_)
-        | PreviewBody::Markdown(_)
+        | PreviewBody::Markdown { .. }
         | PreviewBody::Document(_) => theme::stage(),
         PreviewBody::Loading(_) if media_loading(&preview.entry) => theme::stage(),
         PreviewBody::Text { .. } => theme::surface(),
@@ -10559,8 +10685,17 @@ const HINT_PLAY: [LookHint; 1] = [LookHint::Play];
 const HINT_SEEK: [LookHint; 2] = [LookHint::SeekBack, LookHint::SeekForward];
 const HINT_PAGES: [LookHint; 2] = [LookHint::PagePrev, LookHint::PageNext];
 const HINT_ROTATE: [LookHint; 2] = [LookHint::RotateRight, LookHint::RotateLeft];
+const HINT_TEXT_EDIT_ONLY: [LookHint; 1] = [LookHint::TextEdit];
 const HINT_TEXT_READ: [LookHint; 2] = [LookHint::TextEdit, LookHint::TextFind];
 const HINT_TEXT_EDIT: [LookHint; 2] = [LookHint::TextSave, LookHint::TextFind];
+
+/// What the footer's text hints offer: whether the source is being edited, and whether Ctrl+F can
+/// search what is on screen.
+#[derive(Clone, Copy)]
+struct LookTextHints {
+    editing: bool,
+    find: bool,
+}
 const HINT_OPEN: [LookHint; 1] = [LookHint::Open];
 const HINT_CLOSE: [LookHint; 1] = [LookHint::Close];
 
@@ -11873,6 +12008,105 @@ impl Explorer {
         )
     }
 
+    /// Quick Look's text: the code view with its selection and caret, the pointer handlers that
+    /// read the pointer against it, the IME input and the find bar. Shared by text files and
+    /// Markdown's source, which edits the same document.
+    fn look_text_body(
+        &self,
+        preview: &Preview,
+        doc: &Rc<TextDoc>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let zoom = self.doc_zoom();
+        let wrap = !Self::is_table_text(preview);
+        let hits = self
+            .text_find
+            .as_ref()
+            .map_or(&[][..], |find| find.hits.as_slice());
+        let decor = text::TextDecor {
+            sel: self.look_text_sel,
+            hits,
+            current_hit: self
+                .text_find
+                .as_ref()
+                .filter(|find| !find.hits.is_empty())
+                .map(|find| find.current),
+            caret: self.look_text_edit && doc.editing(),
+        };
+        // The handlers read the pointer in window space against the scroll view's bounds,
+        // so they sit on the view's own box, inside the scrollbars.
+        let body = div()
+            .relative()
+            .size_full()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    if this.text_mouse_down(event, window, cx) {
+                        cx.stop_propagation();
+                    }
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                if this.text_mouse_drag(event, window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.text_mouse_up();
+                    cx.notify();
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.text_mouse_up();
+                    cx.notify();
+                }),
+            )
+            .child(text::code_view(
+                doc,
+                Some(zoom),
+                wrap,
+                &self.look_scroll,
+                Some(&decor),
+            ))
+            // The editor takes the platform's text input, so IME compositions (Chinese,
+            // Japanese, Korean) write into the buffer. Registered in prepaint, as GPUI
+            // asks; the find bar has its own field and registers its own.
+            .when(self.text_can_type(), |d| {
+                let input = cx.entity();
+                let focus = self.list_focus.clone();
+                d.child(
+                    gpui::canvas(
+                        |_, _, _| {},
+                        move |bounds, _, window, cx| {
+                            window.handle_input(
+                                &focus,
+                                gpui::ElementInputHandler::new(bounds, input.clone()),
+                                cx,
+                            );
+                        },
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+            });
+        let scrolled = Self::with_preview_scrollbars(
+            body.into_any_element(),
+            &self.look_scroll,
+            &self.look_scrollbar,
+            (!wrap).then_some(&self.look_hscrollbar),
+        );
+        div()
+            .relative()
+            .size_full()
+            .child(scrolled)
+            .child(self.text_find_bar(cx))
+            .into_any_element()
+    }
+
     /// Quick Look body: images fill the stage and zoom with the wheel, toggle actual size on click
     /// and pan by drag; PDF pages sit on the stage with a page control; text reads like an editor;
     /// items without a preview get a large icon and an Open button.
@@ -11905,96 +12139,11 @@ impl Explorer {
             } => (*width, *height, image),
             PreviewBody::Pdf(view) => return self.pdf_look(view, cx),
             PreviewBody::Video(view) => return self.video_look(preview, view, cx),
-            PreviewBody::Text { doc, .. } => {
-                let wrap = !Self::is_table_text(preview);
-                let hits = self
-                    .text_find
-                    .as_ref()
-                    .map_or(&[][..], |find| find.hits.as_slice());
-                let decor = text::TextDecor {
-                    sel: self.look_text_sel,
-                    hits,
-                    current_hit: self
-                        .text_find
-                        .as_ref()
-                        .filter(|find| !find.hits.is_empty())
-                        .map(|find| find.current),
-                    caret: self.look_text_edit && doc.editing(),
-                };
-                // The handlers read the pointer in window space against the scroll view's bounds,
-                // so they sit on the view's own box, inside the scrollbars.
-                let body = div()
-                    .relative()
-                    .size_full()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                            if this.text_mouse_down(event, window, cx) {
-                                cx.stop_propagation();
-                            }
-                        }),
-                    )
-                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                        if this.text_mouse_drag(event, window, cx) {
-                            cx.stop_propagation();
-                        }
-                    }))
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(|this, _: &MouseUpEvent, _, cx| {
-                            this.text_mouse_up();
-                            cx.notify();
-                        }),
-                    )
-                    .on_mouse_up_out(
-                        MouseButton::Left,
-                        cx.listener(|this, _: &MouseUpEvent, _, cx| {
-                            this.text_mouse_up();
-                            cx.notify();
-                        }),
-                    )
-                    .child(text::code_view(
-                        doc,
-                        Some(zoom),
-                        wrap,
-                        &self.look_scroll,
-                        Some(&decor),
-                    ))
-                    // The editor takes the platform's text input, so IME compositions (Chinese,
-                    // Japanese, Korean) write into the buffer. Registered in prepaint, as GPUI
-                    // asks; the find bar has its own field and registers its own.
-                    .when(self.text_can_type(), |d| {
-                        let input = cx.entity();
-                        let focus = self.list_focus.clone();
-                        d.child(
-                            gpui::canvas(
-                                |_, _, _| {},
-                                move |bounds, _, window, cx| {
-                                    window.handle_input(
-                                        &focus,
-                                        gpui::ElementInputHandler::new(bounds, input.clone()),
-                                        cx,
-                                    );
-                                },
-                            )
-                            .absolute()
-                            .inset_0(),
-                        )
-                    });
-                let scrolled = Self::with_preview_scrollbars(
-                    body.into_any_element(),
-                    &self.look_scroll,
-                    &self.look_scrollbar,
-                    (!wrap).then_some(&self.look_hscrollbar),
-                );
-                return div()
-                    .relative()
-                    .size_full()
-                    .child(scrolled)
-                    .child(self.text_find_bar(cx))
-                    .into_any_element();
-            }
-            PreviewBody::Markdown(text) => {
+            PreviewBody::Text { doc, .. } => return self.look_text_body(preview, doc, cx),
+            PreviewBody::Markdown { doc, text } => {
+                if self.text_editing() {
+                    return self.look_text_body(preview, text, cx);
+                }
                 let page = div()
                     .id("preview-markdown")
                     .size_full()
@@ -12013,7 +12162,7 @@ impl Explorer {
                             .py(theme::s_24())
                             .map(theme::preview_sheet)
                             .rounded(theme::r_12())
-                            .child(super::markdown_view::markdown_at(text, true, zoom)),
+                            .child(super::markdown_view::markdown_at(doc, true, zoom)),
                     )
                     .into_any_element();
                 return Self::with_preview_scrollbar(page, &self.look_scroll, &self.look_scrollbar);

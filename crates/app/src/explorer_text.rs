@@ -229,6 +229,8 @@ type Line = (SharedString, Vec<(Range<usize>, Token)>);
 /// The head of a text file as loaded in the background, and how to read the rest.
 pub(crate) struct TextHead {
     pub(crate) lines: Vec<CodeLine>,
+    /// Bytes read for the head, BOM included: the whole file when it was small enough.
+    pub(crate) head_len: u64,
     pub(crate) encoding: TextEncoding,
     /// Set when the file goes on past the head and can be read in pieces.
     pub(crate) source: Option<TextSource>,
@@ -289,6 +291,8 @@ pub(crate) struct TextDoc {
     /// The preview generation this was loaded for; its reader's updates carry it.
     pub(crate) generation: u64,
     head: Vec<CodeLine>,
+    /// Bytes read for the head, BOM included: the whole file when it was small enough.
+    head_len: u64,
     /// Lines of `head` that are whole: the last one is cut when the file goes on past the head.
     head_whole: usize,
     source: Option<TextSource>,
@@ -745,6 +749,7 @@ impl TextDoc {
         Self {
             generation,
             head: head.lines,
+            head_len: head.head_len,
             head_whole,
             source: head.source.filter(|_| reader.is_some()),
             reader,
@@ -970,7 +975,7 @@ impl TextDoc {
 
     /// Byte size the head covers, near enough to tell a whole file from a cut one.
     fn head_text_len(&self) -> u64 {
-        self.head.iter().map(|l| l.text.len() as u64 + 1).sum()
+        self.head_len
     }
 
     fn head_encoding(&self) -> TextEncoding {
