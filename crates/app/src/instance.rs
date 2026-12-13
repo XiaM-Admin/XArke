@@ -237,7 +237,7 @@ fn pipe_name() -> Vec<u16> {
     let _ = unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &raw mut session) };
     let user = std::env::var("USERNAME").unwrap_or_default();
     let profile = if cfg!(debug_assertions) { "-dbg" } else { "" };
-    let name = format!(r"\\.\pipe\arke{profile}.{session}.{user}");
+    let name = format!(r"\\.\pipe\xarke{profile}.{session}.{user}");
     name.encode_utf16().chain(std::iter::once(0)).collect()
 }
 

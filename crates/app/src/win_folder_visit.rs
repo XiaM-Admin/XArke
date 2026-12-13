@@ -1014,7 +1014,7 @@ mod com {
         }
         fn Type(&self) -> Res<BSTR> {
             self.state.note_call("Browser.Type");
-            Ok(BSTR::from("Arke"))
+            Ok(BSTR::from(crate::brand::NAME))
         }
         fn Left(&self) -> Res<i32> {
             self.state.note_call("Browser.Left");
@@ -1082,7 +1082,7 @@ mod com {
         }
         fn Name(&self) -> Res<BSTR> {
             self.state.note_call("Browser.Name");
-            Ok(BSTR::from("Arke"))
+            Ok(BSTR::from(crate::brand::NAME))
         }
         fn HWND(&self) -> Res<SHANDLE_PTR> {
             self.state.note_call("Browser.HWND");

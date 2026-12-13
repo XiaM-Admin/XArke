@@ -1,6 +1,6 @@
 # Keyboard guide
 
-Everything in Arke can be reached from the keyboard. This page lists the default keys, grouped by
+Everything in Xarke can be reached from the keyboard. This page lists the default keys, grouped by
 the part of the window you are in. It is written to be read with a screen reader.
 
 - Every shortcut below can be changed in **Settings › Keyboard shortcuts**. The page also lets you
@@ -13,12 +13,12 @@ the part of the window you are in. It is written to be read with a screen reader
 
 ## Screen readers
 
-Arke exposes its window through Windows UI Automation, which is what Narrator and NVDA use (JAWS
+Xarke exposes its window through Windows UI Automation, which is what Narrator and NVDA use (JAWS
 reads the same interface). So far it has been checked with UI Automation tools only; nobody has
 used it with a screen reader day to day yet. If you try it, please tell us what works and what
 does not (see the end of this page).
 
-Arke's default shortcuts do not use Insert or Caps Lock, the modifier keys of NVDA and JAWS.
+Xarke's default shortcuts do not use Insert or Caps Lock, the modifier keys of NVDA and JAWS.
 
 ## Moving between areas
 

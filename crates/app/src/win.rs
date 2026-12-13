@@ -243,12 +243,33 @@ fn start_menu_programs(appdata: &std::path::Path) -> PathBuf {
 pub(crate) fn autostart_shortcut(appdata: &std::path::Path) -> PathBuf {
     start_menu_programs(appdata)
         .join("Startup")
-        .join("Arke.lnk")
+        .join(format!("{}.lnk", crate::brand::DIR))
 }
 
 /// Path of Arke's Start menu shortcut.
 pub(crate) fn start_menu_shortcut(appdata: &std::path::Path) -> PathBuf {
-    start_menu_programs(appdata).join("Arke.lnk")
+    start_menu_programs(appdata).join(format!("{}.lnk", crate::brand::DIR))
+}
+
+/// Removes the shortcuts the pre-rename versions made. They point at `arke.exe`, which the
+/// installer deletes; the paths are ours, so the names alone are enough.
+pub(crate) fn remove_legacy_shortcuts() {
+    let Ok(appdata) = appdata() else {
+        return;
+    };
+    let programs = start_menu_programs(&appdata);
+    for path in [
+        programs
+            .join("Startup")
+            .join(format!("{}.lnk", crate::brand::LEGACY_NAME)),
+        programs.join(format!("{}.lnk", crate::brand::LEGACY_NAME)),
+    ] {
+        if let Err(error) = std::fs::remove_file(&path)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            log::warn!("legacy shortcut {} not removed: {error}", path.display());
+        }
+    }
 }
 
 fn appdata() -> Result<PathBuf, ShellError> {
@@ -2152,6 +2173,9 @@ mod tests {
     #[test]
     fn arke_temp_copies_are_not_recorded_as_recent() {
         let temp = Path::new(r"C:\Users\u\AppData\Local\Temp");
+        assert!(in_arke_temp(&temp.join(r"Xarke\remote\h\a.txt"), temp));
+        assert!(in_arke_temp(&temp.join(r"XARKE\Remote\a.txt"), temp));
+        assert!(in_arke_temp(&temp.join(r"Xarke drops\1\a.txt"), temp));
         assert!(in_arke_temp(&temp.join(r"Arke\remote\h\a.txt"), temp));
         assert!(in_arke_temp(&temp.join(r"ARKE\Remote\a.txt"), temp));
         assert!(in_arke_temp(&temp.join(r"Arke drops\1\a.txt"), temp));
@@ -2226,12 +2250,20 @@ fn records_as_recent(path: &Path) -> bool {
     !is_lnk(path) && !in_arke_temp(path, &std::env::temp_dir()) && !path.is_dir()
 }
 
-/// Whether `path` is under Arke's folders in `temp`: `Arke` (holds the remote cache, see
-/// `paths::remote_cache_dir`) or `Arke drops`. Case-insensitive, as Windows paths are. Pure.
+/// Whether `path` is under Arke's folders in `temp`: `Xarke` (holds the remote cache, see
+/// `paths::remote_cache_dir`) or `Xarke drops`; the names from before the rename stay too, so
+/// leftovers are never recorded as recent. Case-insensitive, as Windows paths are. Pure.
 fn in_arke_temp(path: &Path, temp: &Path) -> bool {
     let lower = |p: &Path| p.to_string_lossy().to_lowercase();
     let path = lower(path);
-    [crate::paths::APP_DIR, "Arke drops"].iter().any(|name| {
+    [
+        crate::paths::APP_DIR,
+        crate::brand::DROP_DIR,
+        crate::brand::LEGACY_DIR,
+        crate::brand::LEGACY_DROP_DIR,
+    ]
+    .iter()
+    .any(|name| {
         let root = lower(&temp.join(name));
         path.strip_prefix(&root)
             .is_some_and(|rest| rest.starts_with(['\\', '/']))

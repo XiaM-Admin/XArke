@@ -36,7 +36,7 @@ enum ShelfLockEvent { Unlock(String), Set(String), Change(String), Remove, Reset
 
 ## 3. Contracts
 
-- **UI gate only**: item paths stay plaintext in `%APPDATA%\Arke\shelf.json`
+- **UI gate only**: item paths stay plaintext in `%APPDATA%\Xarke\shelf.json`
   (version 2, optional `lock`). Never describe or implement it as encryption;
   the dialog's intro text says the paths remain readable.
 - **Startup sealed**: `locked` is session-only. `finish_loading` sets

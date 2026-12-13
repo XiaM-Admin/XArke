@@ -1,6 +1,6 @@
 //! Where each video was last stopped, so Quick Look can go on from there instead of from the start.
 //!
-//! Local only: `%APPDATA%\Arke\video_positions.json`, next to the settings but not inside them (it
+//! Local only: `%APPDATA%\Xarke\video_positions.json`, next to the settings but not inside them (it
 //! holds this computer's paths, so it stays out of settings export and backups). At most
 //! [`MAX_ITEMS`] videos, the least recently stopped forgotten first. A video barely started or
 //! finished isn't worth going back to, and isn't kept.
@@ -147,7 +147,7 @@ fn save(path: &Path, file: &StoredFile) -> Result<(), PositionsError> {
     arke_core::fs::replace_file(path, &tmp, json).map_err(write_err)
 }
 
-/// `%APPDATA%\Arke\video_positions.json`, next to the settings (string work only).
+/// `%APPDATA%\Xarke\video_positions.json`, next to the settings (string work only).
 pub(crate) fn default_path() -> Option<PathBuf> {
     crate::paths::roaming_file("video_positions.json")
 }

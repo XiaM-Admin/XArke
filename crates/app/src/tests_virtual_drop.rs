@@ -78,7 +78,7 @@ fn virtual_files_dropped_on_a_folder_land_there(cx: &mut TestAppContext) {
     assert_eq!(names, ["report.txt", "photos"]);
     let held = sources[0].parent().unwrap();
     assert!(
-        held.starts_with(std::env::temp_dir().join("Arke drops")),
+        held.starts_with(std::env::temp_dir().join(crate::brand::DROP_DIR)),
         "{held:?}"
     );
     assert_eq!(

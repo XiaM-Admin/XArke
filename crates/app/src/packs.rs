@@ -3,7 +3,7 @@
 //! The payloads used to be embedded in `arke.exe` (36.8 MB for VLC, 3.9 MB for PDFium). A release
 //! build now carries only a catalog: each pack's version, architecture, URL, archive hash and the
 //! exact file inventory its runtime must have. [`load`] fetches the archive into
-//! `%LOCALAPPDATA%\Arke\packs`, resumes an interrupted download, verifies the archive against the
+//! `%LOCALAPPDATA%\Xarke\packs`, resumes an interrupted download, verifies the archive against the
 //! catalog before anything is unpacked, and hands the bytes to the runtime module
 //! (`vlc_runtime` / `pdf_runtime`) that validates and publishes the tree.
 //!
@@ -237,9 +237,14 @@ impl std::fmt::Display for PackError {
         match self {
             Self::Unknown => write!(
                 f,
-                "this build has no engine catalog; reinstall Arke from an official build"
+                "this build has no engine catalog; reinstall {} from an official build",
+                crate::brand::NAME
             ),
-            Self::Updating => write!(f, "Arke is updating; try again after the restart"),
+            Self::Updating => write!(
+                f,
+                "{} is updating; try again after the restart",
+                crate::brand::NAME
+            ),
             Self::Network(reason) => write!(f, "the engine can't be downloaded ({reason})"),
             Self::Status(status) => write!(f, "the engine download failed (HTTP {status})"),
             Self::Cancelled => write!(f, "the engine download was cancelled"),

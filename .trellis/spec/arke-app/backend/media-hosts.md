@@ -223,7 +223,7 @@ pub(crate) fn slider_with_release(fraction, dragging, on_slide, on_release) -> .
   stopped. Keys: absolute path, case-folded, not a server path (`video_positions::key`). A stop
   under `RESUME_MIN_MS` (3 s) or at/after 95% of the length, or with `Ended`, removes the entry
   instead of writing one. `MAX_ITEMS` = 500, oldest `last` dropped first. The file is
-  `%APPDATA%\Arke\video_positions.json` (`FILE_VERSION`, `#[serde(default)]` table, `replace_file`
+  `%APPDATA%\Xarke\video_positions.json` (`FILE_VERSION`, `#[serde(default)]` table, `replace_file`
   atomically, `loaded` guard so a save never clobbers an unread file), never in the settings
   export. `resume_at` returns `None` until the file is read: better from the start than a guess.
   `Ready` clamps the remembered spot against the real `duration_ms` too (the file may have shrunk).

@@ -493,12 +493,45 @@ fn arches(args: &[String]) -> Result<Vec<Arch>> {
 
 /// Release asset name of the exe for `arch`.
 fn exe_name(version: &str, arch: Arch) -> String {
-    format!("arke-{version}{}.exe", arch.suffix)
+    format!("xarke-{version}{}.exe", arch.suffix)
 }
 
 /// Release asset name of the installer for `arch`.
 fn setup_name(version: &str, arch: Arch) -> String {
-    format!("arke-{version}{}-setup.exe", arch.suffix)
+    format!("xarke-{version}{}-setup.exe", arch.suffix)
+}
+
+/// Whether the one bridge release should also publish the pre-rename `arke-*` names, so copies
+/// installed before the rename can still update themselves.
+fn legacy_assets(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == "--legacy-assets")
+}
+
+/// The pre-rename name of a `xarke-*` asset, or `None` for anything else.
+fn legacy_name(name: &str) -> Option<String> {
+    name.strip_prefix("xarke-")
+        .map(|rest| format!("arke-{rest}"))
+}
+
+/// Copies every `xarke-*` file in `packaged` to its `arke-*` name and writes that alias's own
+/// `.sha256` (the sidecar names the file, so it cannot be shared).
+fn add_legacy_assets(packaged: &mut Vec<PathBuf>) -> Result<()> {
+    let mut aliases = Vec::new();
+    for file in packaged.iter() {
+        let Some(name) = file.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let Some(alias_name) = legacy_name(name) else {
+            continue;
+        };
+        let alias = file.with_file_name(&alias_name);
+        std::fs::copy(file, &alias)
+            .with_context(|| format!("copying {} to {}", file.display(), alias.display()))?;
+        write_sha256(&alias)?;
+        aliases.push(alias);
+    }
+    packaged.extend(aliases);
+    Ok(())
 }
 
 /// Inno Setup's compiler: `ISCC`, or where its installer puts it.
@@ -660,9 +693,9 @@ fn arke_keys() -> Result<Vec<minisign::PublicKey>> {
 /// another language (Arke shows the new version's part of it before updating).
 fn notes_asset(version: &str, lang: &str) -> String {
     if lang == "en" {
-        format!("arke-{version}-notes.md")
+        format!("xarke-{version}-notes.md")
     } else {
-        format!("arke-{version}-changelog.{lang}.md")
+        format!("xarke-{version}-changelog.{lang}.md")
     }
 }
 
@@ -683,7 +716,7 @@ fn build_setup(iscc: &Path, version: &str, arch: Arch, exe: &Path, dist: &Path) 
     Ok(setup)
 }
 
-/// Packages release builds as dist/arke-<version>[-arm64].exe and, with Inno Setup, the
+/// Packages release builds as dist/xarke-<version>[-arm64].exe and, with Inno Setup, the
 /// installers, each with a .sha256, plus release notes. Returns (version, file paths).
 fn cmd_build(args: &[String]) -> Result<(String, Vec<PathBuf>)> {
     let channel = args.first().map_or_default(String::as_str);
@@ -752,11 +785,14 @@ fn cmd_build(args: &[String]) -> Result<(String, Vec<PathBuf>)> {
         }
         stage_packs(arch.name, &dist)?;
     }
-    let notes_path = dist.join(format!("arke-{version}.md"));
+    let notes_path = dist.join(format!("xarke-{version}.md"));
     std::fs::write(&notes_path, release_notes(channel, &version))
         .with_context(|| format!("writing {}", notes_path.display()))?;
     std::fs::copy(root().join(LICENSES), dist.join(LICENSES))
         .with_context(|| format!("copying {LICENSES} to {}", dist.display()))?;
+    if legacy_assets(args) {
+        add_legacy_assets(&mut packaged)?;
+    }
     if repo.is_empty() {
         println!("(release.toml has no repo set: this build won't check for updates)");
     }
@@ -794,6 +830,9 @@ fn prebuilt(args: &[String]) -> Result<(String, Vec<PathBuf>)> {
         "{LICENSES} not found in {}",
         dist.display()
     );
+    if legacy_assets(args) {
+        add_legacy_assets(&mut packaged)?;
+    }
     Ok((version, packaged))
 }
 
@@ -817,7 +856,7 @@ fn cmd_publish(args: &[String]) -> Result<()> {
         cmd_build(args)?
     };
     // The notes written with the build, so a prebuilt dist/ publishes what it was built with.
-    let notes_path = root().join("dist").join(format!("arke-{version}.md"));
+    let notes_path = root().join("dist").join(format!("xarke-{version}.md"));
     let notes = std::fs::read_to_string(&notes_path).unwrap_or_else(|_| {
         let notes = release_notes(&channel, &version);
         let _ = std::fs::write(&notes_path, &notes);
@@ -843,13 +882,20 @@ fn cmd_publish(args: &[String]) -> Result<()> {
         };
         let name = notes_asset(&version, lang);
         let sig = sign(&file, &name, &version, &key)?;
-        uploads.push((file, name.clone()));
+        uploads.push((file.clone(), name.clone()));
         uploads.push((sig, format!("{name}.minisig")));
+        if legacy_assets(args)
+            && let Some(legacy) = legacy_name(&name)
+        {
+            let legacy_sig = sign(&file, &legacy, &version, &key)?;
+            uploads.push((file.clone(), legacy.clone()));
+            uploads.push((legacy_sig, format!("{legacy}.minisig")));
+        }
     }
     uploads.push((root().join("dist").join(LICENSES), LICENSES.to_owned()));
     let body = serde_json::json!({
         "tag_name": format!("v{version}"),
-        "name": format!("Arke {version}"),
+        "name": format!("Xarke {version}"),
         "body": notes,
         "prerelease": channel != "stable",
     });
@@ -1029,7 +1075,10 @@ mod tests {
         let args = |a: &[&str]| a.iter().map(ToString::to_string).collect::<Vec<_>>();
         let all = arches(&args(&["nightly"])).unwrap();
         let names: Vec<String> = all.iter().map(|a| exe_name("0.3.0-rc.1", *a)).collect();
-        assert_eq!(names, ["arke-0.3.0-rc.1.exe", "arke-0.3.0-rc.1-arm64.exe"]);
+        assert_eq!(
+            names,
+            ["xarke-0.3.0-rc.1.exe", "xarke-0.3.0-rc.1-arm64.exe"]
+        );
         let arm = arches(&args(&["stable", "--arch", "arm64"])).unwrap();
         let targets: Vec<&str> = arm.iter().map(|a| a.target).collect();
         assert_eq!(targets, ["aarch64-pc-windows-msvc"]);
@@ -1091,11 +1140,11 @@ mod tests {
         let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
         let file = std::env::temp_dir().join(format!("xtask-sign-{}.txt", std::process::id()));
         std::fs::write(&file, "notes").unwrap();
-        let signed = sign(&file, "arke-0.0.1-notes.md", "0.0.1", &pair.sk);
+        let signed = sign(&file, "xarke-0.0.1-notes.md", "0.0.1", &pair.sk);
         let _ = std::fs::remove_file(&file);
         let err = signed.unwrap_err().to_string();
         assert!(err.contains("doesn't match"), "{err}");
-        assert!(!root().join("dist/arke-0.0.1-notes.md.minisig").exists());
+        assert!(!root().join("dist/xarke-0.0.1-notes.md.minisig").exists());
     }
 
     /// An unencrypted key saved as text and read back (the repository secret) signs what its
@@ -1187,10 +1236,10 @@ mod tests {
 
     #[test]
     fn notes_have_an_asset_per_language() {
-        assert_eq!(notes_asset("0.9.0", "en"), "arke-0.9.0-notes.md");
+        assert_eq!(notes_asset("0.9.0", "en"), "xarke-0.9.0-notes.md");
         assert_eq!(
             notes_asset("0.9.0", "zh-TW"),
-            "arke-0.9.0-changelog.zh-TW.md"
+            "xarke-0.9.0-changelog.zh-TW.md"
         );
         assert_eq!(
             trusted_comment("arke-0.9.0.exe", "0.9.0"),

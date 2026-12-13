@@ -1,13 +1,13 @@
-﻿; Arke's installer (Inno Setup 6.7.4 or later; 6.6 brought dark mode).
+; Xarke's installer (Inno Setup 6.7.4 or later; 6.6 brought dark mode).
 ;
-;   iscc /DAppVersion=0.4.0 /DArch=x64 /DSourceExe=..\dist\arke-0.4.0.exe /O..\dist installer\arke.iss
+;   iscc /DAppVersion=0.4.0 /DArch=x64 /DSourceExe=..\dist\xarke-0.4.0.exe /O..\dist installer\arke.iss
 ;
 ; `cargo xtask build` runs this when Inno Setup is installed. It installs for the current user by
-; default (%LOCALAPPDATA%\Programs\Arke, no administrator approval); the first dialog also offers
+; default (%LOCALAPPDATA%\Programs\Xarke, no administrator approval); the first dialog also offers
 ; "all users" (Program Files). Besides the files it only writes the uninstall entry Windows lists
 ; under Settings > Apps.
 ;
-; Arke's own updater runs a newer setup with /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+; Xarke's own updater runs a newer setup with /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ; /NOREDIRECTIONGUARD, and /LAUNCH to start Arke again when it is done (with /BACKGROUND: in the
 ; background, no window). Without /LAUNCH (Arke was quit) nothing starts; the next start is the new
 ; version.
@@ -50,17 +50,20 @@
 
 [Setup]
 AppId={{3593FF9D-559F-4CAF-98F5-21A310C846D4}
-AppName=Arke
+AppName=Xarke
 AppVersion={#AppVersion}
-AppVerName=Arke {#AppVersion}
-AppPublisher=Arke contributors
+AppVerName=Xarke {#AppVersion}
+AppPublisher=Xarke contributors
 AppPublisherURL=https://github.com/XiaM-Admin/XArke
 AppSupportURL=https://github.com/XiaM-Admin/XArke/issues
 AppUpdatesURL=https://github.com/XiaM-Admin/XArke/releases
 VersionInfoVersion={#Copy(AppVersion, 1, Pos("-", AppVersion + "-") - 1)}
-VersionInfoProductName=Arke
-VersionInfoDescription=Arke setup
-DefaultDirName={autopf}\Arke
+VersionInfoProductName=Xarke
+VersionInfoDescription=Xarke setup
+DefaultDirName={autopf}\Xarke
+; A copy installed before the rename lives in ...\Arke; install this one in its own folder and
+; remove the old shortcuts below.
+UsePreviousAppDir=no
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
 PrivilegesRequired=lowest
@@ -68,10 +71,10 @@ PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed={#ArchAllowed}
 ArchitecturesInstallIn64BitMode={#ArchAllowed}
 MinVersion=10.0.17763
-OutputBaseFilename=arke-{#AppVersion}{#ArchSuffix}-setup
+OutputBaseFilename=xarke-{#AppVersion}{#ArchSuffix}-setup
 SetupIconFile=..\crates\app\assets\brand\arke.ico
-UninstallDisplayIcon={app}\arke.exe
-UninstallDisplayName=Arke
+UninstallDisplayIcon={app}\xarke.exe
+UninstallDisplayName=Xarke
 WizardStyle=modern {#WizardMode}
 WizardSizePercent=100
 WizardImageFile=wizard-100.bmp,wizard-125.bmp,wizard-150.bmp,wizard-175.bmp,wizard-200.bmp
@@ -87,7 +90,7 @@ Compression=lzma2/max
 SolidCompression=yes
 ; Arke is asked to quit first (PrepareToInstall); whatever is left is closed by Windows.
 CloseApplications=force
-CloseApplicationsFilter=arke.exe
+CloseApplicationsFilter=arke.exe,xarke.exe
 RestartApplications=no
 
 ; Traditional and Simplified Chinese when this Inno Setup has them (they ship as unofficial
@@ -109,35 +112,50 @@ Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 en.SelectTasksLabel2=Select the additional tasks you would like Setup to perform while installing [name], then click Install.
 
 [CustomMessages]
-en.KeepSettings=Keep your Arke settings, pinned folders and workspaces for next time?
+en.KeepSettings=Keep your Xarke settings, pinned folders and workspaces for next time?
 #if ZhTw
-zhtw.KeepSettings=要保留 Arke 的設定、釘選的資料夾和工作區，下次安裝時繼續使用嗎？
+zhtw.KeepSettings=要保留 Xarke 的設定、釘選的資料夾和工作區，下次安裝時繼續使用嗎？
 #endif
 #if ZhCn
-zhcn.KeepSettings=要保留 Arke 的设置、固定的文件夹和工作区，下次安装时继续使用吗？
+zhcn.KeepSettings=要保留 Xarke 的设置、固定的文件夹和工作区，下次安装时继续使用吗？
 #endif
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "arke.exe"; Flags: ignoreversion
+Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "xarke.exe"; Flags: ignoreversion
+
+[InstallDelete]
+; A copy installed before the rename: its exe and shortcuts point at the old name.
+Type: files; Name: "{app}\arke.exe"
+Type: files; Name: "{autoprograms}\Arke.lnk"
+Type: files; Name: "{autodesktop}\Arke.lnk"
+Type: files; Name: "{userstartup}\Arke.lnk"
 
 [Icons]
-Name: "{autoprograms}\Arke"; Filename: "{app}\arke.exe"
-Name: "{autodesktop}\Arke"; Filename: "{app}\arke.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Xarke"; Filename: "{app}\xarke.exe"
+Name: "{autodesktop}\Xarke"; Filename: "{app}\xarke.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\arke.exe"; Description: "{cm:LaunchProgram,Arke}"; Flags: nowait postinstall skipifsilent runasoriginaluser
-; After an update Arke reopens the tabs that were open (`--after-update`; 0: the old process is
+Filename: "{app}\xarke.exe"; Description: "{cm:LaunchProgram,Xarke}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+; After an update Xarke reopens the tabs that were open (`--after-update`; 0: the old process is
 ; already gone, there is nothing to wait for).
-Filename: "{app}\arke.exe"; Parameters: "--after-update 0"; Check: LaunchAfterUpdate; Flags: nowait runasoriginaluser
-; Updated while Arke ran in the background with no window open: back in the background.
-Filename: "{app}\arke.exe"; Parameters: "--background"; Check: LaunchInBackground; Flags: nowait runasoriginaluser
+Filename: "{app}\xarke.exe"; Parameters: "--after-update 0"; Check: LaunchAfterUpdate; Flags: nowait runasoriginaluser
+; Updated while Xarke ran in the background with no window open: back in the background.
+Filename: "{app}\xarke.exe"; Parameters: "--background"; Check: LaunchInBackground; Flags: nowait runasoriginaluser
 
 [Code]
 var
   KeepSettings: Boolean;
+
+{ The exe this install manages: xarke.exe, or arke.exe in a copy installed before the rename. }
+function AppExe(): String;
+begin
+  Result := ExpandConstant('{app}\xarke.exe');
+  if not FileExists(Result) then
+    Result := ExpandConstant('{app}\arke.exe');
+end;
 
 function HasParam(Name: String): Boolean;
 begin
@@ -163,16 +181,16 @@ begin
     WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
 end;
 
-{ Ask a running Arke to quit before its exe is replaced. Nothing happens when none is running. }
+{ Ask a running Xarke to quit before its exe is replaced. Nothing happens when none is running. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
   Result := '';
-  if FileExists(ExpandConstant('{app}\arke.exe')) then
+  if FileExists(AppExe()) then
   begin
-    { Returns once Arke is gone (up to 10 s); whatever is left is closed by Windows. }
-    Exec(ExpandConstant('{app}\arke.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    { Returns once Xarke is gone (up to 10 s); whatever is left is closed by Windows. }
+    Exec(AppExe(), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
   end;
 end;
 
@@ -194,8 +212,17 @@ begin
     Params := '--uninstall --quiet';
     if KeepSettings then
       Params := Params + ' --keep-settings';
-    Exec(ExpandConstant('{app}\arke.exe'), Params, '', SW_HIDE, ewWaitUntilTerminated, Code);
-    { Arke has quit, but Windows may hold its exe a moment longer: wait until it can go. }
+    Exec(AppExe(), Params, '', SW_HIDE, ewWaitUntilTerminated, Code);
+    { Xarke has quit, but Windows may hold its exe a moment longer: wait until it can go. }
+    for I := 1 to 30 do
+    begin
+      if not FileExists(ExpandConstant('{app}\xarke.exe')) then
+        Break;
+      if DeleteFile(ExpandConstant('{app}\xarke.exe')) then
+        Break;
+      Sleep(500);
+    end;
+    { The pre-rename exe, when this was an upgrade. }
     for I := 1 to 30 do
     begin
       if not FileExists(ExpandConstant('{app}\arke.exe')) then

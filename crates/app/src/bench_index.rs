@@ -6,7 +6,7 @@
 //!   Only resource checks are skipped: the app defers a rebuild in battery saver, which would make
 //!   the benchmark wait forever.
 //! - The index is written to a fresh folder under `%TEMP%` that is deleted afterwards. The user's
-//!   real index, settings and logs (`%APPDATA%\Arke`, `%LOCALAPPDATA%\Arke`) are never touched.
+//!   real index, settings and logs (`%APPDATA%\Xarke`, `%LOCALAPPDATA%\Xarke`) are never touched.
 //! - Headless: no window, tray or single-instance pipe, so a running Arke is left alone. Logging
 //!   is off unless `RUST_LOG` is set, then it goes to stderr.
 //! - Release builds are GUI programs without a console, so the report goes to the console of the
@@ -386,7 +386,7 @@ struct Report {
 }
 
 fn header(version: &str) -> String {
-    format!("Arke {version} index benchmark\n")
+    format!("{} {version} index benchmark\n", crate::brand::NAME)
 }
 
 impl Report {
@@ -560,7 +560,7 @@ mod tests {
         };
         assert_eq!(
             format!("{}{}", header("0.1.0"), report.body()),
-            "Arke 0.1.0 index benchmark\n\
+            "Xarke 0.1.0 index benchmark\n\
              \x20 C:\\  NTFS master file table (search service)\n\
              \x20 D:\\  directory walk (not NTFS, or the search service didn't answer)\n\
              \x20 items      3,992,215\n\

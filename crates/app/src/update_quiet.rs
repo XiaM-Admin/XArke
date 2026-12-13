@@ -492,6 +492,11 @@ pub(crate) fn note_quit(reason: QuitReason) {
     QUIT_REASON.store(reason as u8, Ordering::Relaxed);
 }
 
+#[cfg(test)]
+pub(crate) fn clear_quit_reason() {
+    QUIT_REASON.store(0, Ordering::Relaxed);
+}
+
 /// The download to put in place when Arke quits.
 fn to_apply(cx: &App) -> Option<PathBuf> {
     let ready = cx.try_global::<Quiet>().and_then(|q| q.ready.clone());

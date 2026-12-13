@@ -1048,7 +1048,7 @@ fn decode(bytes: &[u8]) -> Option<Record> {
 ///
 /// On a version not seen before, the first item moved to a bin is checked: Windows' item count
 /// for that drive (`SHQueryRecycleBinW`, which lists the whole bin, so it is slow on a big one)
-/// must go up. The version is then noted in `%LOCALAPPDATA%\Arke\bin-usage\counted.txt` and never
+/// must go up. The version is then noted in `%LOCALAPPDATA%\Xarke\bin-usage\counted.txt` and never
 /// checked again. If Windows didn't count it, the item is put back and every later one goes to
 /// the engine until Arke restarts; that isn't noted, since it may have been a one-off (the bin
 /// emptied at the same moment).

@@ -1,12 +1,12 @@
 # Integration API
 
 Launchers, dialog helpers and scripts (ALTRun, Listary, AutoHotkey, PowerShell...) can read what
-Arke shows and ask it to open a folder or run a command. This page is the whole interface: one
+Xarke shows and ask it to open a folder or run a command. This page is the whole interface: one
 JSON format, reachable two ways.
 
 ## Principles
 
-- There is only this one interface. Arke has no code for any single tool.
+- There is only this one interface. Xarke has no code for any single tool.
 - Two things are guaranteed: the JSON format (version 1) and the command ids, which are the same
   ids Settings › Keyboard shortcuts stores, so they don't change anyway.
 - Additions only: later versions add fields, location kinds, commands and error codes, never
@@ -15,52 +15,52 @@ JSON format, reachable two ways.
 - Nothing that changes files is available: no delete, move, paste, new folder, undo or redo.
 - Local only: no network, no settings to turn it on.
 
-## Finding Arke's windows
+## Finding Xarke's windows
 
-- Every Arke window has the window class `ArkeWindow`. Menus, tooltips and other popups have a
+- Every Xarke window has the window class `ArkeWindow`. Menus, tooltips and other popups have a
   different class (`ArkeWindow.Popup`), so a search for `ArkeWindow` never finds one.
-- Windows are in Windows' Z-order. The Arke window used last is the frontmost `ArkeWindow`
+- Windows are in Windows' Z-order. The Xarke window used last is the frontmost `ArkeWindow`
   (`WinExist("ahk_class ArkeWindow")` in AutoHotkey, `FindWindow(L"ArkeWindow", NULL)` in C).
 
 ## Two channels, the same JSON
 
 ### 1. `WM_COPYDATA` (fast, for dialog jumps and hotkeys)
 
-- Request: send `WM_COPYDATA` to an Arke window, with `wParam` = your own window and
+- Request: send `WM_COPYDATA` to an Xarke window, with `wParam` = your own window and
   `COPYDATASTRUCT`:
   - `dwData` = `0x454B5241` ("ARKE")
   - `lpData` / `cbData` = the request, UTF-8 JSON (a terminating NUL is optional)
-- Reply: while it handles the message, Arke sends a `WM_COPYDATA` back to your window (the
+- Reply: while it handles the message, Xarke sends a `WM_COPYDATA` back to your window (the
   `wParam` you passed), with `dwData` = `0x454B5241` and the UTF-8 JSON reply (no terminating
   NUL), then returns `TRUE`. It is the way Total Commander answers; no process is started.
-- Use `SendMessageTimeout` with `SMTO_ABORTIFHUNG`, so a busy Arke never holds you up.
+- Use `SendMessageTimeout` with `SMTO_ABORTIFHUNG`, so a busy Xarke never holds you up.
 - `WM_COPYDATA` with any other `dwData` is not answered (the message returns `FALSE`).
 - `open` and `run` act on the window the message was sent to. A message sent to a window that
-  isn't one of Arke's main windows (Properties) acts on the window used last.
+  isn't one of Xarke's main windows (Properties) acts on the window used last.
 - Windows doesn't let a program send `WM_COPYDATA` to a program running as administrator unless
   it runs as administrator too.
 
 ### 2. The command line (for scripts)
 
 ```
-arke.exe --api "{\"v\":1,\"cmd\":\"state\"}"
-echo {"v":1,"cmd":"state"} | arke.exe --api -
+xarke.exe --api "{\"v\":1,\"cmd\":\"state\"}"
+echo {"v":1,"cmd":"state"} | xarke.exe --api -
 ```
 
 - `--api -` reads the request from standard input (cmd and most shells), which avoids quoting it
   on the command line.
 - The reply is printed to standard output as one line of UTF-8 JSON. The exit code is 0, or 1
   for an error reply.
-- When Arke is already running, the command asks it through Arke's single instance pipe.
-- When no Arke is running, `state` replies `{"v":1,"windows":[]}` and `commands` is answered
-  without starting Arke. `open` and `run` start Arke in the background first, and then do what
+- When Xarke is already running, the command asks it through Xarke's single instance pipe.
+- When no Xarke is running, `state` replies `{"v":1,"windows":[]}` and `commands` is answered
+  without starting Xarke. `open` and `run` start Xarke in the background first, and then do what
   was asked.
-- `open` and `run` act on the Arke window used last.
+- `open` and `run` act on the Xarke window used last.
 - A relative `path` is taken from the folder the command runs in.
-- `arke.exe "D:\Folder"` keeps working as before (in single window mode it opens a tab in the
+- `xarke.exe "D:\Folder"` keeps working as before (in single window mode it opens a tab in the
   window used last).
-- `arke.exe --search "text"` opens a new window that searches the whole computer for `text`
-  (the same as Ctrl+K and typing it). It starts Arke when none is running.
+- `xarke.exe --search "text"` opens a new window that searches the whole computer for `text`
+  (the same as Ctrl+K and typing it). It starts Xarke when none is running.
 
 ## Requests
 
@@ -77,7 +77,7 @@ ignored.
 `open` details:
 
 - `path` is a full path: a folder, a drive (`D:\`), a share (`\\server\share`) or a server
-  location Arke can open (`sftp://...`).
+  location Xarke can open (`sftp://...`).
 - A file's path opens its folder with the file selected.
 - `select` holds names of items in that folder (`"report.docx"`); a full path counts as its name.
 - With no window open (only the notification area icon), a window opens on `path`.
@@ -121,7 +121,7 @@ ignored.
 }
 ```
 
-- The structure is Arke's own: windows, their tabs, and each tab's panes (two in split view).
+- The structure is Xarke's own: windows, their tabs, and each tab's panes (two in split view).
 - Each level has exactly one `active: true`. `windows` are front to back (Z-order), so the first,
   active window is the one used last.
 - `hwnd` is the window's handle in hex, for sending it `WM_COPYDATA` or activating it.
@@ -129,7 +129,7 @@ ignored.
   result under the cursor, also as a full path.
 - With `"selection": false` in the request the panes have no `selection` field. A tool that only
   needs the folders (dialog jumps, a folder list) should ask this way: with thousands of items
-  selected the full reply runs to megabytes, built while Arke's window waits.
+  selected the full reply runs to megabytes, built while Xarke's window waits.
 - Keys may come in any order.
 
 `location.kind` (more kinds may be added):
@@ -154,7 +154,7 @@ its `kind` is `folder` and treats every other kind as no folder.
 
 `ok` means the request was accepted: the path exists (or couldn't be checked in time, a share
 that doesn't answer, say) and the command is known and allowed. Opening and running then happen
-right after the reply. A `run` of a command that moves keyboard focus into Arke (the command
+right after the reply. A `run` of a command that moves keyboard focus into Xarke (the command
 palette, the path bar, the search boxes, Settings...) also brings the window to the front; other
 commands leave the foreground alone.
 
@@ -164,7 +164,7 @@ commands leave the foreground alone.
 { "v": 1, "commands": [ { "id": "new_tab", "name": "New tab" }, { "id": "refresh", "name": "Refresh" } ] }
 ```
 
-`name` is in Arke's interface language.
+`name` is in Xarke's interface language.
 
 ### Errors
 
@@ -179,7 +179,7 @@ commands leave the foreground alone.
 | `unsupported_version` | `v` is not `1` |
 | `not_allowed` | `run` of a command that changes files |
 | `not_found` | `open` of a path that doesn't exist |
-| `unavailable` | Command line only: Arke is running but didn't answer in time |
+| `unavailable` | Command line only: Xarke is running but didn't answer in time |
 
 `message` is English text for people; tools should look at `code`.
 
@@ -193,7 +193,7 @@ them. Commands added later that change files are left out the same way.
 
 ### AutoHotkey v2
 
-The current folder of the Arke window used last (`JSON.Load` is from any JSON library for
+The current folder of the Xarke window used last (`JSON.Load` is from any JSON library for
 AutoHotkey v2):
 
 ```ahk
@@ -240,7 +240,7 @@ ArkeReply(wParam, lParam, msg, hwnd) {
 }
 ```
 
-Open a folder in Arke with two files selected:
+Open a folder in Xarke with two files selected:
 
 ```ahk
 ArkeAsk(WinExist("ahk_class ArkeWindow")
@@ -250,14 +250,14 @@ ArkeAsk(WinExist("ahk_class ArkeWindow")
 ### PowerShell
 
 Write the JSON as it is, in Windows PowerShell 5.1 and PowerShell 7 alike. (5.1 drops the
-quotes inside an argument it passes to a program; Arke then reads the request from its raw
+quotes inside an argument it passes to a program; Xarke then reads the request from its raw
 command line, where it is intact.)
 
 The folders of every tab:
 
 ```powershell
 [Console]::OutputEncoding = [Text.Encoding]::UTF8   # non-ASCII paths
-$state = arke.exe --api '{"v":1,"cmd":"state"}' | ConvertFrom-Json
+$state = xarke.exe --api '{"v":1,"cmd":"state"}' | ConvertFrom-Json
 $state.windows.tabs.panes.location | Where-Object kind -eq 'folder' | Select-Object -ExpandProperty path
 ```
 
@@ -265,5 +265,5 @@ Build requests with `ConvertTo-Json` to get paths escaped right:
 
 ```powershell
 $request = @{ v = 1; cmd = 'open'; path = 'D:\Work'; new_tab = $true } | ConvertTo-Json -Compress
-arke.exe --api $request
+xarke.exe --api $request
 ```

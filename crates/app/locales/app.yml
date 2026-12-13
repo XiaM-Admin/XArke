@@ -1405,13 +1405,13 @@ material.solid:
   pt-BR: Sólido
   ja: 単色
 accent.arke:
-  en: Arke orange
-  zh-TW: Arke 橘
-  zh-CN: Arke 橙
-  de: Arke-Orange
-  es: Naranja Arke
-  pt-BR: Laranja Arke
-  ja: Arke オレンジ
+  en: Xarke orange
+  zh-TW: Xarke 橘
+  zh-CN: Xarke 橙
+  de: Xarke-Orange
+  es: Naranja Xarke
+  pt-BR: Laranja Xarke
+  ja: Xarke オレンジ
 accent.blue:
   en: Blue
   zh-TW: "藍色"
@@ -1493,13 +1493,13 @@ settings.font:
   pt-BR: Fonte
   ja: フォント
 settings.font_sample:
-  en: "Arke File Explorer Aa 123"
-  zh-TW: "Arke 檔案總管 Aa 123"
-  zh-CN: "Arke 文件管理器 Aa 123"
-  de: Arke Datei-Explorer Aa 123
-  es: Arke Explorador de archivos Aa 123
-  pt-BR: Arke Explorador de Arquivos Aa 123
-  ja: Arke エクスプローラー Aa 123
+  en: "Xarke File Explorer Aa 123"
+  zh-TW: "Xarke 檔案總管 Aa 123"
+  zh-CN: "Xarke 文件管理器 Aa 123"
+  de: Xarke Datei-Explorer Aa 123
+  es: Xarke Explorador de archivos Aa 123
+  pt-BR: Xarke Explorador de Arquivos Aa 123
+  ja: Xarke エクスプローラー Aa 123
 settings.font_default:
   en: Default
   zh-TW: 預設
@@ -1597,29 +1597,29 @@ settings.background_preview:
   pt-BR: "Visualização à esquerda: a lista de arquivos sobre a imagem com esta opacidade"
   ja: "左のプレビュー: この不透明度で画像の上に重ねたファイル一覧"
 settings.background_hint:
-  en: "You can also right-click an image › Set as Arke background"
-  zh-TW: "也可以在圖片上按右鍵 →「設為 Arke 背景」"
-  zh-CN: "也可以右键单击图片 →“设为 Arke 背景”"
-  de: Sie können auch ein Bild mit der rechten Maustaste anklicken › Als Arke-Hintergrund festlegen
-  es: También puede hacer clic derecho en una imagen › Establecer como fondo de Arke
-  pt-BR: Você também pode clicar com o botão direito em uma imagem › Definir como plano de fundo do Arke
-  ja: 画像を右クリック › Arke の背景に設定 でも設定できます
+  en: "You can also right-click an image › Set as Xarke background"
+  zh-TW: "也可以在圖片上按右鍵 →「設為 Xarke 背景」"
+  zh-CN: "也可以右键单击图片 →“设为 Xarke 背景”"
+  de: Sie können auch ein Bild mit der rechten Maustaste anklicken › Als Xarke-Hintergrund festlegen
+  es: También puede hacer clic derecho en una imagen › Establecer como fondo de Xarke
+  pt-BR: Você também pode clicar com o botão direito em uma imagem › Definir como plano de fundo do Xarke
+  ja: 画像を右クリック › Xarke の背景に設定 でも設定できます
 menu.set_background:
-  en: Set as Arke background
-  zh-TW: "設為 Arke 背景"
-  zh-CN: 设为 Arke 背景
-  de: Als Arke-Hintergrund festlegen
-  es: Establecer como fondo de Arke
-  pt-BR: Definir como plano de fundo do Arke
-  ja: Arke の背景に設定
+  en: Set as Xarke background
+  zh-TW: "設為 Xarke 背景"
+  zh-CN: 设为 Xarke 背景
+  de: Als Xarke-Hintergrund festlegen
+  es: Establecer como fondo de Xarke
+  pt-BR: Definir como plano de fundo do Xarke
+  ja: Xarke の背景に設定
 menu.import_settings:
-  en: Import as Arke settings
-  zh-TW: 匯入 Arke 設定
-  zh-CN: 导入 Arke 设置
-  de: Als Arke-Einstellungen importieren
-  es: Importar como configuración de Arke
-  pt-BR: Importar como configurações do Arke
-  ja: Arke の設定としてインポート
+  en: Import as Xarke settings
+  zh-TW: 匯入 Xarke 設定
+  zh-CN: 导入 Xarke 设置
+  de: Als Xarke-Einstellungen importieren
+  es: Importar como configuración de Xarke
+  pt-BR: Importar como configurações do Xarke
+  ja: Xarke の設定としてインポート
 settings.checkboxes:
   en: Item check boxes
   zh-TW: 顯示核取方塊
@@ -2101,13 +2101,13 @@ report.saved:
   pt-BR: "Salvo: %{path}"
   ja: "保存しました: %{path}"
 report.file_stem:
-  en: Arke problem report
-  zh-TW: Arke 問題回報
-  zh-CN: Arke 问题反馈
-  de: Arke-Problembericht
-  es: Informe de problema de Arke
-  pt-BR: Relatório de problema do Arke
-  ja: Arke 問題レポート
+  en: Xarke problem report
+  zh-TW: Xarke 問題回報
+  zh-CN: Xarke 问题反馈
+  de: Xarke-Problembericht
+  es: Informe de problema de Xarke
+  pt-BR: Relatório de problema do Xarke
+  ja: Xarke 問題レポート
 report.environment:
   en: Environment
   zh-TW: 環境
@@ -2125,13 +2125,13 @@ report.settings:
   pt-BR: Configurações
   ja: 設定
 report.shell:
-  en: "Open folders in Arke and Win+E"
-  zh-TW: "用 Arke 開啟資料夾與 Win+E"
-  zh-CN: "用 Arke 打开文件夹与 Win+E"
-  de: Ordner in Arke öffnen und Win+E
-  es: Abrir carpetas en Arke y Win+E
-  pt-BR: Abrir pastas no Arke e Win+E
-  ja: Arke でフォルダーを開く / Win+E
+  en: "Open folders in Xarke and Win+E"
+  zh-TW: "用 Xarke 開啟資料夾與 Win+E"
+  zh-CN: "用 Xarke 打开文件夹与 Win+E"
+  de: Ordner in Xarke öffnen und Win+E
+  es: Abrir carpetas en Xarke y Win+E
+  pt-BR: Abrir pastas no Xarke e Win+E
+  ja: Xarke でフォルダーを開く / Win+E
 report.log:
   en: Recent log
   zh-TW: 最近的記錄
@@ -2173,13 +2173,13 @@ update.desc_short:
   pt-BR: Canal de versões, verificações automáticas e instalação de novas versões
   ja: リリース チャネル、自動チェック、新しいバージョンのインストール
 update.desc:
-  en: "Current version: Arke %{version}"
-  zh-TW: "目前版本：Arke %{version}"
-  zh-CN: "当前版本：Arke %{version}"
-  de: "Aktuelle Version: Arke %{version}"
-  es: "Versión actual: Arke %{version}"
-  pt-BR: "Versão atual: Arke %{version}"
-  ja: "現在のバージョン: Arke %{version}"
+  en: "Current version: Xarke %{version}"
+  zh-TW: "目前版本：Xarke %{version}"
+  zh-CN: "当前版本：Xarke %{version}"
+  de: "Aktuelle Version: Xarke %{version}"
+  es: "Versión actual: Xarke %{version}"
+  pt-BR: "Versão atual: Xarke %{version}"
+  ja: "現在のバージョン: Xarke %{version}"
 update.channel:
   en: Channel
   zh-TW: "更新通道"
@@ -2205,13 +2205,13 @@ update.auto:
   pt-BR: Atualizar automaticamente
   ja: 自動的に更新
 update.auto_desc:
-  en: "Checks once a day and downloads in the background; installs the next time Arke restarts"
-  zh-TW: "一天檢查一次並在背景下載，下次 Arke 重新啟動時安裝"
-  zh-CN: "每天检查一次并在后台下载，下次 Arke 重启时安装"
-  de: Sucht einmal täglich und lädt im Hintergrund herunter; installiert beim nächsten Neustart von Arke
-  es: Comprueba una vez al día y descarga en segundo plano; se instala al reiniciar Arke
-  pt-BR: Verifica uma vez por dia e baixa em segundo plano; instala na próxima vez que o Arke reiniciar
-  ja: 1 日 1 回確認してバックグラウンドでダウンロードし、次回 Arke の再起動時にインストールします
+  en: "Checks once a day and downloads in the background; installs the next time Xarke restarts"
+  zh-TW: "一天檢查一次並在背景下載，下次 Xarke 重新啟動時安裝"
+  zh-CN: "每天检查一次并在后台下载，下次 Xarke 重启时安装"
+  de: Sucht einmal täglich und lädt im Hintergrund herunter; installiert beim nächsten Neustart von Xarke
+  es: Comprueba una vez al día y descarga en segundo plano; se instala al reiniciar Xarke
+  pt-BR: Verifica uma vez por dia e baixa em segundo plano; instala na próxima vez que o Xarke reiniciar
+  ja: 1 日 1 回確認してバックグラウンドでダウンロードし、次回 Xarke の再起動時にインストールします
 update.check:
   en: Check now
   zh-TW: "立即檢查"
@@ -2245,13 +2245,13 @@ update.up_to_date:
   pt-BR: Você está atualizado
   ja: 最新の状態です
 update.available:
-  en: "Arke %{version} is available"
-  zh-TW: 有新版：Arke %{version}
-  zh-CN: 有新版本：Arke %{version}
-  de: Arke %{version} ist verfügbar
-  es: Arke %{version} está disponible
-  pt-BR: O Arke %{version} está disponível
-  ja: Arke %{version} が利用できます
+  en: "Xarke %{version} is available"
+  zh-TW: 有新版：Xarke %{version}
+  zh-CN: 有新版本：Xarke %{version}
+  de: Xarke %{version} ist verfügbar
+  es: Xarke %{version} está disponible
+  pt-BR: O Xarke %{version} está disponível
+  ja: Xarke %{version} が利用できます
 update.notes:
   en: What's new
   zh-TW: "查看更新內容"
@@ -2285,13 +2285,13 @@ update.downloading_short:
   pt-BR: Baixando…
   ja: ダウンロード中…
 update.ready:
-  en: "%{version} downloaded; restart Arke to update"
-  zh-TW: "%{version} 已下載，重新啟動 Arke 後套用"
-  zh-CN: "%{version} 已下载，重启 Arke 后生效"
-  de: "%{version} heruntergeladen; Arke neu starten, um zu aktualisieren"
-  es: "%{version} descargada; reinicie Arke para actualizar"
-  pt-BR: "%{version} baixada; reinicie o Arke para atualizar"
-  ja: "%{version} をダウンロードしました。更新するには Arke を再起動してください"
+  en: "%{version} downloaded; restart Xarke to update"
+  zh-TW: "%{version} 已下載，重新啟動 Xarke 後套用"
+  zh-CN: "%{version} 已下载，重启 Xarke 后生效"
+  de: "%{version} heruntergeladen; Xarke neu starten, um zu aktualisieren"
+  es: "%{version} descargada; reinicie Xarke para actualizar"
+  pt-BR: "%{version} baixada; reinicie o Xarke para atualizar"
+  ja: "%{version} をダウンロードしました。更新するには Xarke を再起動してください"
 update.ready_short:
   en: Restart to update
   zh-TW: "重新啟動以更新"
@@ -2325,21 +2325,21 @@ update.failed:
   pt-BR: "Não foi possível atualizar: %{error}"
   ja: "更新できませんでした: %{error}"
 update.rolled_back:
-  en: "the new version couldn't start (antivirus software may have blocked it), so Arke stays on this version. Allow arke.exe in your antivirus and update again. (%{error})"
-  zh-TW: 新版本無法啟動（可能被防毒軟體擋下），Arke 維持在目前版本。請在防毒軟體中允許 arke.exe 後再更新一次。（%{error}）
-  zh-CN: 新版本无法启动（可能被杀毒软件拦截），Arke 保持在当前版本。请在杀毒软件中允许 arke.exe 后再更新一次。（%{error}）
-  de: Die neue Version konnte nicht gestartet werden (möglicherweise von Antivirensoftware blockiert); Arke bleibt auf dieser Version. Erlauben Sie arke.exe in Ihrer Antivirensoftware und aktualisieren Sie erneut. (%{error})
-  es: la nueva versión no pudo iniciarse (puede que el antivirus la haya bloqueado), por lo que Arke se queda en esta versión. Permita arke.exe en su antivirus y actualice de nuevo. (%{error})
-  pt-BR: a nova versão não pôde iniciar (um antivírus pode tê-la bloqueado), então o Arke permanece nesta versão. Permita o arke.exe no seu antivírus e atualize novamente. (%{error})
-  ja: 新しいバージョンを起動できませんでした（ウイルス対策ソフトがブロックした可能性があります）。Arke はこのバージョンのままです。ウイルス対策ソフトで arke.exe を許可してから、もう一度更新してください。(%{error})
+  en: "the new version couldn't start (antivirus software may have blocked it), so Xarke stays on this version. Allow arke.exe in your antivirus and update again. (%{error})"
+  zh-TW: 新版本無法啟動（可能被防毒軟體擋下），Xarke 維持在目前版本。請在防毒軟體中允許 arke.exe 後再更新一次。（%{error}）
+  zh-CN: 新版本无法启动（可能被杀毒软件拦截），Xarke 保持在当前版本。请在杀毒软件中允许 arke.exe 后再更新一次。（%{error}）
+  de: Die neue Version konnte nicht gestartet werden (möglicherweise von Antivirensoftware blockiert); Xarke bleibt auf dieser Version. Erlauben Sie arke.exe in Ihrer Antivirensoftware und aktualisieren Sie erneut. (%{error})
+  es: la nueva versión no pudo iniciarse (puede que el antivirus la haya bloqueado), por lo que Xarke se queda en esta versión. Permita arke.exe en su antivirus y actualice de nuevo. (%{error})
+  pt-BR: a nova versão não pôde iniciar (um antivírus pode tê-la bloqueado), então o Xarke permanece nesta versão. Permita o arke.exe no seu antivírus e atualize novamente. (%{error})
+  ja: 新しいバージョンを起動できませんでした（ウイルス対策ソフトがブロックした可能性があります）。Xarke はこのバージョンのままです。ウイルス対策ソフトで arke.exe を許可してから、もう一度更新してください。(%{error})
 update.setup_canceled:
-  en: "the installer stopped before installing (for example, the Windows approval prompt was declined), so Arke stays on this version. Update again to retry."
-  zh-TW: 安裝程式在安裝前就結束了（例如在 Windows 的權限確認視窗按了「否」），Arke 維持在目前版本。再更新一次即可重試。
-  zh-CN: 安装程序在安装前就退出了（例如在 Windows 的权限确认窗口点了“否”），Arke 保持在当前版本。再更新一次即可重试。
-  de: Das Installationsprogramm wurde vor der Installation beendet (z. B. weil die Windows-Bestätigung abgelehnt wurde); Arke bleibt auf dieser Version. Aktualisieren Sie erneut, um es noch einmal zu versuchen.
-  es: el instalador se detuvo antes de instalar (por ejemplo, se rechazó el aviso de aprobación de Windows), por lo que Arke se queda en esta versión. Actualice de nuevo para reintentar.
-  pt-BR: o instalador parou antes de instalar (por exemplo, a solicitação de aprovação do Windows foi recusada), então o Arke permanece nesta versão. Atualize novamente para tentar de novo.
-  ja: インストールの前にインストーラーが停止しました（Windows の承認画面が拒否された場合など）。Arke はこのバージョンのままです。もう一度更新してください。
+  en: "the installer stopped before installing (for example, the Windows approval prompt was declined), so Xarke stays on this version. Update again to retry."
+  zh-TW: 安裝程式在安裝前就結束了（例如在 Windows 的權限確認視窗按了「否」），Xarke 維持在目前版本。再更新一次即可重試。
+  zh-CN: 安装程序在安装前就退出了（例如在 Windows 的权限确认窗口点了“否”），Xarke 保持在当前版本。再更新一次即可重试。
+  de: Das Installationsprogramm wurde vor der Installation beendet (z. B. weil die Windows-Bestätigung abgelehnt wurde); Xarke bleibt auf dieser Version. Aktualisieren Sie erneut, um es noch einmal zu versuchen.
+  es: el instalador se detuvo antes de instalar (por ejemplo, se rechazó el aviso de aprobación de Windows), por lo que Xarke se queda en esta versión. Actualice de nuevo para reintentar.
+  pt-BR: o instalador parou antes de instalar (por exemplo, a solicitação de aprovação do Windows foi recusada), então o Xarke permanece nesta versão. Atualize novamente para tentar de novo.
+  ja: インストールの前にインストーラーが停止しました（Windows の承認画面が拒否された場合など）。Xarke はこのバージョンのままです。もう一度更新してください。
 update.canceled_short:
   en: Not updated
   zh-TW: 未更新
@@ -2349,13 +2349,13 @@ update.canceled_short:
   pt-BR: Não atualizado
   ja: 未更新
 update.canceled:
-  en: "%{version} wasn't installed: the installer stopped before installing (for example, the Windows approval prompt was declined). Arke stays on this version."
-  zh-TW: 沒有安裝 %{version}：安裝程式在安裝前就結束了（例如在 Windows 的權限確認視窗按了「否」）。Arke 維持在目前版本。
-  zh-CN: 没有安装 %{version}：安装程序在安装前就退出了（例如在 Windows 的权限确认窗口点了“否”）。Arke 保持在当前版本。
-  de: "%{version} wurde nicht installiert: Das Installationsprogramm wurde vor der Installation beendet (z. B. weil die Windows-Bestätigung abgelehnt wurde). Arke bleibt auf dieser Version."
-  es: "%{version} no se instaló: el instalador se detuvo antes de instalar (por ejemplo, se rechazó el aviso de aprobación de Windows). Arke se queda en esta versión."
-  pt-BR: "%{version} não foi instalada: o instalador parou antes de instalar (por exemplo, a solicitação de aprovação do Windows foi recusada). O Arke permanece nesta versão."
-  ja: "%{version} はインストールされませんでした。インストールの前にインストーラーが停止しました（Windows の承認画面が拒否された場合など）。Arke はこのバージョンのままです。"
+  en: "%{version} wasn't installed: the installer stopped before installing (for example, the Windows approval prompt was declined). Xarke stays on this version."
+  zh-TW: 沒有安裝 %{version}：安裝程式在安裝前就結束了（例如在 Windows 的權限確認視窗按了「否」）。Xarke 維持在目前版本。
+  zh-CN: 没有安装 %{version}：安装程序在安装前就退出了（例如在 Windows 的权限确认窗口点了“否”）。Xarke 保持在当前版本。
+  de: "%{version} wurde nicht installiert: Das Installationsprogramm wurde vor der Installation beendet (z. B. weil die Windows-Bestätigung abgelehnt wurde). Xarke bleibt auf dieser Version."
+  es: "%{version} no se instaló: el instalador se detuvo antes de instalar (por ejemplo, se rechazó el aviso de aprobación de Windows). Xarke se queda en esta versión."
+  pt-BR: "%{version} não foi instalada: o instalador parou antes de instalar (por exemplo, a solicitação de aprovação do Windows foi recusada). O Xarke permanece nesta versão."
+  ja: "%{version} はインストールされませんでした。インストールの前にインストーラーが停止しました（Windows の承認画面が拒否された場合など）。Xarke はこのバージョンのままです。"
 update.retry:
   en: Try again
   zh-TW: 再試一次
@@ -2397,13 +2397,13 @@ update.bad_hash:
   pt-BR: o download não corresponde à soma de verificação
   ja: ダウンロードしたファイルがチェックサムと一致しません
 update.bad_signature:
-  en: the download isn't signed by Arke, so it wasn't installed
-  zh-TW: "下載的檔案沒有 Arke 的簽章，所以沒有安裝"
-  zh-CN: 下载的文件没有 Arke 的签名，所以没有安装
-  de: Der Download ist nicht von Arke signiert und wurde daher nicht installiert
-  es: la descarga no está firmada por Arke, así que no se instaló
-  pt-BR: o download não está assinado pelo Arke, por isso não foi instalado
-  ja: ダウンロードしたファイルに Arke の署名がないため、インストールしませんでした
+  en: the download isn't signed by Xarke, so it wasn't installed
+  zh-TW: "下載的檔案沒有 Xarke 的簽章，所以沒有安裝"
+  zh-CN: 下载的文件没有 Xarke 的签名，所以没有安装
+  de: Der Download ist nicht von Xarke signiert und wurde daher nicht installiert
+  es: la descarga no está firmada por Xarke, así que no se instaló
+  pt-BR: o download não está assinado pelo Xarke, por isso não foi instalado
+  ja: ダウンロードしたファイルに Xarke の署名がないため、インストールしませんでした
 update.route:
   en: Download route
   zh-TW: "下載線路"
@@ -2485,13 +2485,13 @@ update.badge:
   pt-BR: Atualizar
   ja: 更新
 update.notice_body:
-  en: "Nothing changes until you choose to update; the new version starts when Arke restarts"
-  zh-TW: "按下更新之前不會有任何變動；Arke 重新啟動後才會換成新版本"
-  zh-CN: "点击更新之前不会有任何变化；Arke 重启后才会换成新版本"
-  de: Es ändert sich nichts, bis Sie aktualisieren; die neue Version startet beim Neustart von Arke
-  es: No cambia nada hasta que decida actualizar; la nueva versión se inicia al reiniciar Arke
-  pt-BR: Nada muda até você escolher atualizar; a nova versão inicia quando o Arke reiniciar
-  ja: 更新を選ぶまで何も変わりません。新しいバージョンは Arke の再起動時に開始されます
+  en: "Nothing changes until you choose to update; the new version starts when Xarke restarts"
+  zh-TW: "按下更新之前不會有任何變動；Xarke 重新啟動後才會換成新版本"
+  zh-CN: "点击更新之前不会有任何变化；Xarke 重启后才会换成新版本"
+  de: Es ändert sich nichts, bis Sie aktualisieren; die neue Version startet beim Neustart von Xarke
+  es: No cambia nada hasta que decida actualizar; la nueva versión se inicia al reiniciar Xarke
+  pt-BR: Nada muda até você escolher atualizar; a nova versão inicia quando o Xarke reiniciar
+  ja: 更新を選ぶまで何も変わりません。新しいバージョンは Xarke の再起動時に開始されます
 whats_new.title:
   en: "What's new"
   zh-TW: "新功能"
@@ -2525,21 +2525,21 @@ whats_new.auto:
   pt-BR: Mostrar novidades após atualizar
   ja: 更新後に新機能を表示
 whats_new.auto_desc:
-  en: "Opens a tab once, the first time Arke runs after an update"
+  en: "Opens a tab once, the first time Xarke runs after an update"
   zh-TW: "更新後第一次啟動時開一個分頁，只開一次"
   zh-CN: "更新后第一次启动时打开一个标签页，只打开一次"
-  de: Öffnet einmalig eine Registerkarte, wenn Arke nach einem Update zum ersten Mal läuft
-  es: Abre una pestaña una sola vez, la primera vez que se ejecuta Arke tras una actualización
-  pt-BR: Abre uma guia uma vez, na primeira execução do Arke após uma atualização
+  de: Öffnet einmalig eine Registerkarte, wenn Xarke nach einem Update zum ersten Mal läuft
+  es: Abre una pestaña una sola vez, la primera vez que se ejecuta Xarke tras una actualización
+  pt-BR: Abre uma guia uma vez, na primeira execução do Xarke após uma atualização
   ja: 更新後の初回起動時に、タブを一度だけ開きます
 whats_new.updated:
-  en: "Arke is now %{version}"
-  zh-TW: "Arke 已更新到 %{version}"
-  zh-CN: "Arke 已更新到 %{version}"
-  de: Arke ist jetzt %{version}
-  es: Arke ahora es %{version}
-  pt-BR: O Arke agora é %{version}
-  ja: Arke は %{version} になりました
+  en: "Xarke is now %{version}"
+  zh-TW: "Xarke 已更新到 %{version}"
+  zh-CN: "Xarke 已更新到 %{version}"
+  de: Xarke ist jetzt %{version}
+  es: Xarke ahora es %{version}
+  pt-BR: O Xarke agora é %{version}
+  ja: Xarke は %{version} になりました
 whats_new.since:
   en: "What changed since %{version}"
   zh-TW: "自 %{version} 以來的改動"
@@ -2597,13 +2597,13 @@ whats_new.changelog:
   pt-BR: Histórico de alterações completo
   ja: 変更履歴の全文
 whats_new.star:
-  en: "If Arke is useful to you, a ⭐ on GitHub helps other people find it."
-  zh-TW: "覺得 Arke 好用的話，到 GitHub 點個 ⭐，能讓更多人找到它。"
-  zh-CN: "觉得 Arke 好用的话，到 GitHub 点个 ⭐，能让更多人找到它。"
-  de: "Wenn Arke Ihnen nützlich ist, hilft ein ⭐ auf GitHub anderen, es zu finden."
-  es: "Si Arke le resulta útil, una ⭐ en GitHub ayuda a que otras personas lo encuentren."
-  pt-BR: "Se o Arke for útil para você, uma ⭐ no GitHub ajuda outras pessoas a encontrá-lo."
-  ja: "Arke が役に立ったら、GitHub で ⭐ を付けると、ほかの人が見つけやすくなります。"
+  en: "If Xarke is useful to you, a ⭐ on GitHub helps other people find it."
+  zh-TW: "覺得 Xarke 好用的話，到 GitHub 點個 ⭐，能讓更多人找到它。"
+  zh-CN: "觉得 Xarke 好用的话，到 GitHub 点个 ⭐，能让更多人找到它。"
+  de: "Wenn Xarke Ihnen nützlich ist, hilft ein ⭐ auf GitHub anderen, es zu finden."
+  es: "Si Xarke le resulta útil, una ⭐ en GitHub ayuda a que otras personas lo encuentren."
+  pt-BR: "Se o Xarke for útil para você, uma ⭐ no GitHub ajuda outras pessoas a encontrá-lo."
+  ja: "Xarke が役に立ったら、GitHub で ⭐ を付けると、ほかの人が見つけやすくなります。"
 channel.stable:
   en: Stable
   zh-TW: 正式版
@@ -2693,29 +2693,29 @@ backup.import_title:
   pt-BR: Importar
   ja: インポート
 backup.import_desc:
-  en: "Browse for a .json file or paste its path and press Enter. You can also right-click the file › Import as Arke settings"
-  zh-TW: "瀏覽選擇 .json 檔，或貼上路徑後按 Enter；也可以在檔案上按右鍵 →「匯入 Arke 設定」"
-  zh-CN: "浏览选择 .json 文件，或粘贴路径后按 Enter；也可以右键单击该文件 →“导入 Arke 设置”"
-  de: Wählen Sie eine .json-Datei aus oder fügen Sie ihren Pfad ein und drücken Sie die Eingabetaste. Sie können auch mit der rechten Maustaste auf die Datei klicken › Als Arke-Einstellungen importieren
-  es: Busque un archivo .json o pegue su ruta y presione Intro. También puede hacer clic derecho en el archivo › Importar como configuración de Arke
-  pt-BR: Procure um arquivo .json ou cole o caminho e pressione Enter. Você também pode clicar com o botão direito no arquivo › Importar como configurações do Arke
-  ja: ".json ファイルを参照するか、パスを貼り付けて Enter を押してください。ファイルを右クリック › Arke の設定としてインポート でも可能です"
+  en: "Browse for a .json file or paste its path and press Enter. You can also right-click the file › Import as Xarke settings"
+  zh-TW: "瀏覽選擇 .json 檔，或貼上路徑後按 Enter；也可以在檔案上按右鍵 →「匯入 Xarke 設定」"
+  zh-CN: "浏览选择 .json 文件，或粘贴路径后按 Enter；也可以右键单击该文件 →“导入 Xarke 设置”"
+  de: Wählen Sie eine .json-Datei aus oder fügen Sie ihren Pfad ein und drücken Sie die Eingabetaste. Sie können auch mit der rechten Maustaste auf die Datei klicken › Als Xarke-Einstellungen importieren
+  es: Busque un archivo .json o pegue su ruta y presione Intro. También puede hacer clic derecho en el archivo › Importar como configuración de Xarke
+  pt-BR: Procure um arquivo .json ou cole o caminho e pressione Enter. Você também pode clicar com o botão direito no arquivo › Importar como configurações do Xarke
+  ja: ".json ファイルを参照するか、パスを貼り付けて Enter を押してください。ファイルを右クリック › Xarke の設定としてインポート でも可能です"
 backup.pick_title:
-  en: Choose an Arke settings file
-  zh-TW: 選擇 Arke 設定檔
-  zh-CN: 选择 Arke 设置文件
-  de: Arke-Einstellungsdatei auswählen
-  es: Elegir un archivo de configuración de Arke
-  pt-BR: Escolher um arquivo de configurações do Arke
-  ja: Arke の設定ファイルを選択
+  en: Choose an Xarke settings file
+  zh-TW: 選擇 Xarke 設定檔
+  zh-CN: 选择 Xarke 设置文件
+  de: Xarke-Einstellungsdatei auswählen
+  es: Elegir un archivo de configuración de Xarke
+  pt-BR: Escolher um arquivo de configurações do Xarke
+  ja: Xarke の設定ファイルを選択
 backup.filter:
-  en: Arke settings (JSON)
-  zh-TW: Arke 設定（JSON）
-  zh-CN: Arke 设置（JSON）
-  de: Arke-Einstellungen (JSON)
-  es: Configuración de Arke (JSON)
-  pt-BR: Configurações do Arke (JSON)
-  ja: Arke の設定 (JSON)
+  en: Xarke settings (JSON)
+  zh-TW: Xarke 設定（JSON）
+  zh-CN: Xarke 设置（JSON）
+  de: Xarke-Einstellungen (JSON)
+  es: Configuración de Xarke (JSON)
+  pt-BR: Configurações do Xarke (JSON)
+  ja: Xarke の設定 (JSON)
 backup.import_placeholder:
   en: Path to the .json file
   zh-TW: .json 檔的路徑
@@ -2725,21 +2725,21 @@ backup.import_placeholder:
   pt-BR: Caminho do arquivo .json
   ja: ".json ファイルのパス"
 backup.file_stem:
-  en: Arke settings
-  zh-TW: Arke 設定
-  zh-CN: Arke 设置
-  de: Arke-Einstellungen
-  es: Configuración de Arke
-  pt-BR: Configurações do Arke
-  ja: Arke の設定
+  en: Xarke settings
+  zh-TW: Xarke 設定
+  zh-CN: Xarke 设置
+  de: Xarke-Einstellungen
+  es: Configuración de Xarke
+  pt-BR: Configurações do Xarke
+  ja: Xarke の設定
 backup.file_stem_dated:
-  en: Arke settings %{date}
-  zh-TW: Arke 設定 %{date}
-  zh-CN: Arke 设置 %{date}
-  de: Arke-Einstellungen %{date}
-  es: Configuración de Arke %{date}
-  pt-BR: Configurações do Arke %{date}
-  ja: Arke の設定 %{date}
+  en: Xarke settings %{date}
+  zh-TW: Xarke 設定 %{date}
+  zh-CN: Xarke 设置 %{date}
+  de: Xarke-Einstellungen %{date}
+  es: Configuración de Xarke %{date}
+  pt-BR: Configurações do Xarke %{date}
+  ja: Xarke の設定 %{date}
 backup.exported:
   en: "Exported: %{path}"
   zh-TW: 已匯出：%{path}
@@ -2749,13 +2749,13 @@ backup.exported:
   pt-BR: "Exportado: %{path}"
   ja: "エクスポートしました: %{path}"
 backup.reveal:
-  en: Show in Arke
-  zh-TW: 在 Arke 裡顯示
-  zh-CN: 在 Arke 中显示
-  de: In Arke anzeigen
-  es: Mostrar en Arke
-  pt-BR: Mostrar no Arke
-  ja: Arke で表示
+  en: Show in Xarke
+  zh-TW: 在 Xarke 裡顯示
+  zh-CN: 在 Xarke 中显示
+  de: In Xarke anzeigen
+  es: Mostrar en Xarke
+  pt-BR: Mostrar no Xarke
+  ja: Xarke で表示
 backup.imported:
   en: Imported settings from “%{name}”
   zh-TW: 已從「%{name}」匯入設定
@@ -2821,13 +2821,13 @@ backup.not_json:
   pt-BR: isto não é um arquivo JSON
   ja: JSON ファイルではありません
 backup.not_arke:
-  en: this isn't an Arke settings backup
-  zh-TW: 這不是 Arke 的設定備份
-  zh-CN: 这不是 Arke 的设置备份
-  de: Dies ist keine Arke-Einstellungssicherung
-  es: no es una copia de seguridad de la configuración de Arke
-  pt-BR: isto não é um backup de configurações do Arke
-  ja: Arke の設定バックアップではありません
+  en: this isn't an Xarke settings backup
+  zh-TW: 這不是 Xarke 的設定備份
+  zh-CN: 这不是 Xarke 的设置备份
+  de: Dies ist keine Xarke-Einstellungssicherung
+  es: no es una copia de seguridad de la configuración de Xarke
+  pt-BR: isto não é um backup de configurações do Xarke
+  ja: Xarke の設定バックアップではありません
 backup.broken:
   en: "the backup is damaged (%{error})"
   zh-TW: 備份的內容有問題（%{error}）
@@ -3221,13 +3221,13 @@ settings.search_use_everything:
   pt-BR: Preferir o Everything na busca do computador
   ja: PC 全体の検索に Everything を優先
 settings.search_use_everything_desc:
-  en: "Search this PC with Everything's index when it is installed, instead of building Arke's own. Arke's index answers when Everything is missing."
-  zh-TW: "已安裝 Everything 時用它的索引搜尋整台電腦，不再建立 Arke 索引；未安裝時自動改用 Arke 索引"
-  zh-CN: "已安装 Everything 时用它的索引搜索整台电脑，不再建立 Arke 索引；未安装时自动改用 Arke 索引"
-  de: "Mit installiertem Everything dessen Index für die PC-Suche nutzen, statt Arkes eigenen zu erstellen. Fehlt Everything, antwortet Arkes Index."
-  es: "Con Everything instalado, buscar en el equipo con su índice en lugar de crear el de Arke. Sin Everything responde el índice de Arke."
-  pt-BR: "Com o Everything instalado, buscar no computador com o índice dele em vez de criar o do Arke. Sem o Everything, o índice do Arke responde."
-  ja: "Everything がインストールされている場合はそのインデックスで PC 全体を検索し、Arke 独自のインデックスは作成しません。未インストール時は Arke のインデックスが応答します。"
+  en: "Search this PC with Everything's index when it is installed, instead of building Xarke's own. Xarke's index answers when Everything is missing."
+  zh-TW: "已安裝 Everything 時用它的索引搜尋整台電腦，不再建立 Xarke 索引；未安裝時自動改用 Xarke 索引"
+  zh-CN: "已安装 Everything 时用它的索引搜索整台电脑，不再建立 Xarke 索引；未安装时自动改用 Xarke 索引"
+  de: "Mit installiertem Everything dessen Index für die PC-Suche nutzen, statt Xarkes eigenen zu erstellen. Fehlt Everything, antwortet Xarkes Index."
+  es: "Con Everything instalado, buscar en el equipo con su índice en lugar de crear el de Xarke. Sin Everything responde el índice de Xarke."
+  pt-BR: "Com o Everything instalado, buscar no computador com o índice dele em vez de criar o do Xarke. Sem o Everything, o índice do Xarke responde."
+  ja: "Everything がインストールされている場合はそのインデックスで PC 全体を検索し、Xarke 独自のインデックスは作成しません。未インストール時は Xarke のインデックスが応答します。"
 settings.files:
   en: "Files and folders"
   zh-TW: "檔案與資料夾"
@@ -3597,21 +3597,21 @@ settings.keep_running_desc:
   pt-BR: Abre mais rápido na próxima vez
   ja: 次回の起動が速くなります
 settings.takeover:
-  en: "Open folders in Arke"
-  zh-TW: "用 Arke 開啟資料夾"
-  zh-CN: "用 Arke 打开文件夹"
-  de: Ordner in Arke öffnen
-  es: Abrir carpetas en Arke
-  pt-BR: Abrir pastas no Arke
-  ja: フォルダーを Arke で開く
+  en: "Open folders in Xarke"
+  zh-TW: "用 Xarke 開啟資料夾"
+  zh-CN: "用 Xarke 打开文件夹"
+  de: Ordner in Xarke öffnen
+  es: Abrir carpetas en Xarke
+  pt-BR: Abrir pastas no Xarke
+  ja: フォルダーを Xarke で開く
 settings.takeover_desc:
-  en: "Registers Arke as the folder handler for this Windows account, so \"Show in folder\" in other apps opens Arke too. Turn it off to undo it"
-  zh-TW: "將 Arke 登錄為這個 Windows 帳戶的資料夾開啟程式，其他程式的「在資料夾中顯示」也會開 Arke，關閉即還原"
-  zh-CN: "将 Arke 注册为这个 Windows 账户的文件夹打开程序，其他程序的“在文件夹中显示”也会打开 Arke，关闭即还原"
-  de: Registriert Arke als Ordner-Handler für dieses Windows-Konto, sodass „Im Ordner anzeigen“ in anderen Apps ebenfalls Arke öffnet. Zum Rückgängigmachen ausschalten
-  es: Registra Arke como controlador de carpetas de esta cuenta de Windows, de modo que «Mostrar en carpeta» en otras aplicaciones también abra Arke. Desactívelo para deshacerlo
-  pt-BR: "Registra o Arke como manipulador de pastas desta conta do Windows, para que \"Mostrar na pasta\" em outros aplicativos também abra o Arke. Desative para desfazer"
-  ja: この Windows アカウントのフォルダー ハンドラーとして Arke を登録し、他のアプリの「フォルダーを開く」でも Arke を開きます。オフにすると元に戻ります
+  en: "Registers Xarke as the folder handler for this Windows account, so \"Show in folder\" in other apps opens Xarke too. Turn it off to undo it"
+  zh-TW: "將 Xarke 登錄為這個 Windows 帳戶的資料夾開啟程式，其他程式的「在資料夾中顯示」也會開 Xarke，關閉即還原"
+  zh-CN: "将 Xarke 注册为这个 Windows 账户的文件夹打开程序，其他程序的“在文件夹中显示”也会打开 Xarke，关闭即还原"
+  de: Registriert Xarke als Ordner-Handler für dieses Windows-Konto, sodass „Im Ordner anzeigen“ in anderen Apps ebenfalls Xarke öffnet. Zum Rückgängigmachen ausschalten
+  es: Registra Xarke como controlador de carpetas de esta cuenta de Windows, de modo que «Mostrar en carpeta» en otras aplicaciones también abra Xarke. Desactívelo para deshacerlo
+  pt-BR: "Registra o Xarke como manipulador de pastas desta conta do Windows, para que \"Mostrar na pasta\" em outros aplicativos também abra o Xarke. Desative para desfazer"
+  ja: この Windows アカウントのフォルダー ハンドラーとして Xarke を登録し、他のアプリの「フォルダーを開く」でも Xarke を開きます。オフにすると元に戻ります
 settings.single_window:
   en: "Single window"
   zh-TW: "單一視窗"
@@ -3621,21 +3621,21 @@ settings.single_window:
   pt-BR: Janela única
   ja: シングル ウィンドウ
 settings.single_window_desc:
-  en: "Folders from other apps, Win+E and starting Arke again add a tab to the window you used last. Off: each gets a new window"
-  zh-TW: "從其他程式開啟的資料夾、Win+E 和再次啟動 Arke 都加成最近使用視窗的分頁。關閉則每次都開新視窗"
-  zh-CN: "从其他程序打开的文件夹、Win+E 和再次启动 Arke 都加为最近使用窗口的标签页。关闭则每次都开新窗口"
-  de: "Ordner aus anderen Apps, Win+E und ein erneuter Start von Arke fügen dem zuletzt verwendeten Fenster eine Registerkarte hinzu. Aus: Jeweils ein neues Fenster"
-  es: "Las carpetas de otras aplicaciones, Win+E y volver a iniciar Arke añaden una pestaña a la última ventana usada. Desactivado: cada una abre una ventana nueva"
-  pt-BR: "Pastas de outros aplicativos, Win+E e iniciar o Arke novamente adicionam uma guia à última janela usada. Desativado: cada um abre uma nova janela"
-  ja: "他のアプリからのフォルダー、Win+E、Arke の再起動は、最後に使ったウィンドウにタブとして追加されます。オフ: それぞれ新しいウィンドウで開きます"
+  en: "Folders from other apps, Win+E and starting Xarke again add a tab to the window you used last. Off: each gets a new window"
+  zh-TW: "從其他程式開啟的資料夾、Win+E 和再次啟動 Xarke 都加成最近使用視窗的分頁。關閉則每次都開新視窗"
+  zh-CN: "从其他程序打开的文件夹、Win+E 和再次启动 Xarke 都加为最近使用窗口的标签页。关闭则每次都开新窗口"
+  de: "Ordner aus anderen Apps, Win+E und ein erneuter Start von Xarke fügen dem zuletzt verwendeten Fenster eine Registerkarte hinzu. Aus: Jeweils ein neues Fenster"
+  es: "Las carpetas de otras aplicaciones, Win+E y volver a iniciar Xarke añaden una pestaña a la última ventana usada. Desactivado: cada una abre una ventana nueva"
+  pt-BR: "Pastas de outros aplicativos, Win+E e iniciar o Xarke novamente adicionam uma guia à última janela usada. Desativado: cada um abre uma nova janela"
+  ja: "他のアプリからのフォルダー、Win+E、Xarke の再起動は、最後に使ったウィンドウにタブとして追加されます。オフ: それぞれ新しいウィンドウで開きます"
 settings.win_e:
-  en: "Win+E and the File Explorer icon open Arke too"
-  zh-TW: "Win+E 和檔案總管圖示也開 Arke"
-  zh-CN: "Win+E 和文件资源管理器图标也打开 Arke"
-  de: Win+E und das Datei-Explorer-Symbol öffnen ebenfalls Arke
-  es: Win+E y el icono del Explorador de archivos también abren Arke
-  pt-BR: Win+E e o ícone do Explorador de Arquivos também abrem o Arke
-  ja: Win+E とエクスプローラーのアイコンでも Arke を開く
+  en: "Win+E and the File Explorer icon open Xarke too"
+  zh-TW: "Win+E 和檔案總管圖示也開 Xarke"
+  zh-CN: "Win+E 和文件资源管理器图标也打开 Xarke"
+  de: Win+E und das Datei-Explorer-Symbol öffnen ebenfalls Xarke
+  es: Win+E y el icono del Explorador de archivos también abren Xarke
+  pt-BR: Win+E e o ícone do Explorador de Arquivos também abrem o Xarke
+  ja: Win+E とエクスプローラーのアイコンでも Xarke を開く
 settings.win_e_desc:
   en: "Off: File Explorer you start yourself stays File Explorer"
   zh-TW: "關閉時，自己開的檔案總管仍是檔案總管"
@@ -3997,13 +3997,13 @@ settings.shelf_idle_lock:
   pt-BR: "Bloquear a prateleira quando ociosa"
   ja: "アイドル時にシェルフをロック"
 settings.shelf_idle_lock_desc:
-  en: "Lock an unlocked shelf after this long with no keyboard, mouse or wheel input in Arke; activity in other apps does not count"
-  zh-TW: "在 Arke 中沒有鍵盤、滑鼠或滾輪輸入這麼久後，重新鎖定已解鎖的暫存架；其他程式的操作不算"
-  zh-CN: "在 Arke 中没有键盘、鼠标或滚轮输入这么久后，重新锁定已解锁的暂存架；其他程序的操作不算"
-  de: "Sperrt eine entsperrte Ablage, wenn so lange keine Tastatur-, Maus- oder Rad-Eingabe in Arke erfolgt; Eingaben in anderen Apps zählen nicht"
-  es: "Bloquea una bandeja desbloqueada tras este tiempo sin teclado, ratón ni rueda en Arke; la actividad en otras aplicaciones no cuenta"
-  pt-BR: "Bloqueia uma prateleira desbloqueada após este tempo sem teclado, mouse ou roda no Arke; atividades em outros aplicativos não contam"
-  ja: "Arke 内でキーボード・マウス・ホイール入力がこれだけないと、ロック解除中のシェルフを再ロックします（他のアプリの操作は数えません）"
+  en: "Lock an unlocked shelf after this long with no keyboard, mouse or wheel input in Xarke; activity in other apps does not count"
+  zh-TW: "在 Xarke 中沒有鍵盤、滑鼠或滾輪輸入這麼久後，重新鎖定已解鎖的暫存架；其他程式的操作不算"
+  zh-CN: "在 Xarke 中没有键盘、鼠标或滚轮输入这么久后，重新锁定已解锁的暂存架；其他程序的操作不算"
+  de: "Sperrt eine entsperrte Ablage, wenn so lange keine Tastatur-, Maus- oder Rad-Eingabe in Xarke erfolgt; Eingaben in anderen Apps zählen nicht"
+  es: "Bloquea una bandeja desbloqueada tras este tiempo sin teclado, ratón ni rueda en Xarke; la actividad en otras aplicaciones no cuenta"
+  pt-BR: "Bloqueia uma prateleira desbloqueada após este tempo sem teclado, mouse ou roda no Xarke; atividades em outros aplicativos não contam"
+  ja: "Xarke 内でキーボード・マウス・ホイール入力がこれだけないと、ロック解除中のシェルフを再ロックします（他のアプリの操作は数えません）"
 settings.shelf_idle_lock_off:
   en: "Off"
   zh-TW: "關閉"
@@ -4181,13 +4181,13 @@ settings.version_line:
   pt-BR: Versão %{version}
   ja: バージョン %{version}
 settings.about_legal:
-  en: "Arke is free software under the AGPL-3.0 and comes with no warranty."
-  zh-TW: "Arke 是採用 AGPL-3.0 授權的自由軟體，不提供任何擔保。"
-  zh-CN: "Arke 是采用 AGPL-3.0 许可证的自由软件，不提供任何担保。"
-  de: Arke ist freie Software unter der AGPL-3.0 und wird ohne Gewährleistung bereitgestellt.
-  es: Arke es software libre bajo la AGPL-3.0 y se ofrece sin garantía.
-  pt-BR: O Arke é software livre sob a AGPL-3.0 e não oferece nenhuma garantia.
-  ja: Arke は AGPL-3.0 に基づくフリーソフトウェアで、無保証です。
+  en: "Xarke is free software under the AGPL-3.0 and comes with no warranty."
+  zh-TW: "Xarke 是採用 AGPL-3.0 授權的自由軟體，不提供任何擔保。"
+  zh-CN: "Xarke 是采用 AGPL-3.0 许可证的自由软件，不提供任何担保。"
+  de: Xarke ist freie Software unter der AGPL-3.0 und wird ohne Gewährleistung bereitgestellt.
+  es: Xarke es software libre bajo la AGPL-3.0 y se ofrece sin garantía.
+  pt-BR: O Xarke é software livre sob a AGPL-3.0 e não oferece nenhuma garantia.
+  ja: Xarke は AGPL-3.0 に基づくフリーソフトウェアで、無保証です。
 settings.source_code:
   en: "Source code"
   zh-TW: "原始碼"
@@ -4205,13 +4205,13 @@ settings.licenses:
   pt-BR: Licenças
   ja: ライセンス
 settings.star_on_github:
-  en: "Star Arke on GitHub"
-  zh-TW: "到 GitHub 幫 Arke 點星"
-  zh-CN: "到 GitHub 给 Arke 点星"
-  de: Arke auf GitHub einen Stern geben
-  es: Dar una estrella a Arke en GitHub
-  pt-BR: Dar uma estrela ao Arke no GitHub
-  ja: GitHub で Arke にスターを付ける
+  en: "Star Xarke on GitHub"
+  zh-TW: "到 GitHub 幫 Xarke 點星"
+  zh-CN: "到 GitHub 给 Xarke 点星"
+  de: Xarke auf GitHub einen Stern geben
+  es: Dar una estrella a Xarke en GitHub
+  pt-BR: Dar uma estrela ao Xarke no GitHub
+  ja: GitHub で Xarke にスターを付ける
 settings.settings_file:
   en: Settings file
   zh-TW: 設定檔
@@ -4221,13 +4221,13 @@ settings.settings_file:
   pt-BR: Arquivo de configurações
   ja: 設定ファイル
 settings.version:
-  en: "Arke %{version}"
-  zh-TW: "Arke %{version}"
-  zh-CN: "Arke %{version}"
-  de: Arke %{version}
-  es: Arke %{version}
-  pt-BR: Arke %{version}
-  ja: Arke %{version}
+  en: "Xarke %{version}"
+  zh-TW: "Xarke %{version}"
+  zh-CN: "Xarke %{version}"
+  de: Xarke %{version}
+  es: Xarke %{version}
+  pt-BR: Xarke %{version}
+  ja: Xarke %{version}
 settings.open_folder:
   en: Show settings file
   zh-TW: 開啟設定檔位置
@@ -5099,21 +5099,21 @@ settings.service:
   pt-BR: Atualizações em tempo real (serviço em segundo plano)
   ja: ライブ更新 (バックグラウンド サービス)
 settings.service_desc:
-  en: Catches up on changes made while Arke is closed and builds the index faster. Needs administrator approval.
-  zh-TW: Arke 關閉期間的變更也能補上，建索引也更快。需要系統管理員同意。
-  zh-CN: Arke 关闭期间的更改也能补上，建立索引也更快。需要管理员批准。
-  de: Holt Änderungen nach, die bei geschlossenem Arke erfolgten, und erstellt den Index schneller. Erfordert Administratorgenehmigung.
-  es: Se pone al día con los cambios hechos mientras Arke está cerrado y crea el índice más rápido. Requiere aprobación de administrador.
-  pt-BR: Recupera as alterações feitas enquanto o Arke está fechado e cria o índice mais rápido. Requer aprovação de administrador.
-  ja: Arke を閉じている間の変更を反映し、インデックスをより速く作成します。管理者の承認が必要です。
+  en: Catches up on changes made while Xarke is closed and builds the index faster. Needs administrator approval.
+  zh-TW: Xarke 關閉期間的變更也能補上，建索引也更快。需要系統管理員同意。
+  zh-CN: Xarke 关闭期间的更改也能补上，建立索引也更快。需要管理员批准。
+  de: Holt Änderungen nach, die bei geschlossenem Xarke erfolgten, und erstellt den Index schneller. Erfordert Administratorgenehmigung.
+  es: Se pone al día con los cambios hechos mientras Xarke está cerrado y crea el índice más rápido. Requiere aprobación de administrador.
+  pt-BR: Recupera as alterações feitas enquanto o Xarke está fechado e cria o índice mais rápido. Requer aprovação de administrador.
+  ja: Xarke を閉じている間の変更を反映し、インデックスをより速く作成します。管理者の承認が必要です。
 settings.service_outdated:
-  en: "Installed with another version of Arke, so it misses this version's improvements. Update it to match; needs administrator approval."
-  zh-TW: "是用另一個版本的 Arke 安裝的，沒有這個版本的改進。請更新成相同版本；需要系統管理員同意。"
-  zh-CN: "是用另一个版本的 Arke 安装的，没有这个版本的改进。请更新成相同版本；需要管理员批准。"
-  de: Mit einer anderen Arke-Version installiert und deshalb ohne die Verbesserungen dieser Version. Aktualisieren Sie ihn; erfordert Administratorgenehmigung.
-  es: Instalado con otra versión de Arke, por lo que no tiene las mejoras de esta versión. Actualícelo para que coincida; requiere aprobación de administrador.
-  pt-BR: Instalado com outra versão do Arke, por isso não tem as melhorias desta versão. Atualize para corresponder; requer aprovação de administrador.
-  ja: 別のバージョンの Arke でインストールされているため、このバージョンの改善が反映されません。更新して合わせてください。管理者の承認が必要です。
+  en: "Installed with another version of Xarke, so it misses this version's improvements. Update it to match; needs administrator approval."
+  zh-TW: "是用另一個版本的 Xarke 安裝的，沒有這個版本的改進。請更新成相同版本；需要系統管理員同意。"
+  zh-CN: "是用另一个版本的 Xarke 安装的，没有这个版本的改进。请更新成相同版本；需要管理员批准。"
+  de: Mit einer anderen Xarke-Version installiert und deshalb ohne die Verbesserungen dieser Version. Aktualisieren Sie ihn; erfordert Administratorgenehmigung.
+  es: Instalado con otra versión de Xarke, por lo que no tiene las mejoras de esta versión. Actualícelo para que coincida; requiere aprobación de administrador.
+  pt-BR: Instalado com outra versão do Xarke, por isso não tem as melhorias desta versão. Atualize para corresponder; requer aprovação de administrador.
+  ja: 別のバージョンの Xarke でインストールされているため、このバージョンの改善が反映されません。更新して合わせてください。管理者の承認が必要です。
 settings.service_update:
   en: Update
   zh-TW: 更新
@@ -5779,13 +5779,13 @@ net.key_changed_title:
   pt-BR: "Aviso: a chave do servidor mudou"
   ja: "警告: サーバーのキーが変更されました"
 net.key_changed_body:
-  en: "%{host} no longer has the key Arke saw before. Someone may be intercepting the connection. Only continue if you know the server was reinstalled or its key replaced."
-  zh-TW: "%{host} 的金鑰和 Arke 先前看到的不同，可能有人在攔截連線。只有確定伺服器重灌或換過金鑰時才繼續。"
-  zh-CN: "%{host} 的密钥与 Arke 之前看到的不同，可能有人在拦截连接。只有确定服务器重装或更换过密钥时才继续。"
-  de: "%{host} hat nicht mehr den Schlüssel, den Arke zuvor gesehen hat. Möglicherweise fängt jemand die Verbindung ab. Fahren Sie nur fort, wenn Sie wissen, dass der Server neu installiert oder sein Schlüssel ersetzt wurde."
-  es: "%{host} ya no tiene la clave que Arke vio antes. Es posible que alguien esté interceptando la conexión. Continúe solo si sabe que el servidor se reinstaló o que su clave se reemplazó."
-  pt-BR: "%{host} não tem mais a chave que o Arke viu antes. Alguém pode estar interceptando a conexão. Continue somente se souber que o servidor foi reinstalado ou que a chave foi substituída."
-  ja: "%{host} は、Arke が以前確認したキーを使っていません。接続が傍受されている可能性があります。サーバーを再インストールした、またはキーを入れ替えたと分かっている場合のみ続行してください。"
+  en: "%{host} no longer has the key Xarke saw before. Someone may be intercepting the connection. Only continue if you know the server was reinstalled or its key replaced."
+  zh-TW: "%{host} 的金鑰和 Xarke 先前看到的不同，可能有人在攔截連線。只有確定伺服器重灌或換過金鑰時才繼續。"
+  zh-CN: "%{host} 的密钥与 Xarke 之前看到的不同，可能有人在拦截连接。只有确定服务器重装或更换过密钥时才继续。"
+  de: "%{host} hat nicht mehr den Schlüssel, den Xarke zuvor gesehen hat. Möglicherweise fängt jemand die Verbindung ab. Fahren Sie nur fort, wenn Sie wissen, dass der Server neu installiert oder sein Schlüssel ersetzt wurde."
+  es: "%{host} ya no tiene la clave que Xarke vio antes. Es posible que alguien esté interceptando la conexión. Continúe solo si sabe que el servidor se reinstaló o que su clave se reemplazó."
+  pt-BR: "%{host} não tem mais a chave que o Xarke viu antes. Alguém pode estar interceptando a conexão. Continue somente se souber que o servidor foi reinstalado ou que a chave foi substituída."
+  ja: "%{host} は、Xarke が以前確認したキーを使っていません。接続が傍受されている可能性があります。サーバーを再インストールした、またはキーを入れ替えたと分かっている場合のみ続行してください。"
 net.key_replace:
   en: Replace key and connect
   zh-TW: 取代金鑰並連線
@@ -5859,29 +5859,29 @@ tray.open:
   pt-BR: Nova janela
   ja: 新しいウィンドウ
 tray.takeover:
-  en: Open folders in Arke
-  zh-TW: 用 Arke 開啟資料夾
-  zh-CN: 用 Arke 打开文件夹
-  de: Ordner in Arke öffnen
-  es: Abrir carpetas en Arke
-  pt-BR: Abrir pastas no Arke
-  ja: フォルダーを Arke で開く
+  en: Open folders in Xarke
+  zh-TW: 用 Xarke 開啟資料夾
+  zh-CN: 用 Xarke 打开文件夹
+  de: Ordner in Xarke öffnen
+  es: Abrir carpetas en Xarke
+  pt-BR: Abrir pastas no Xarke
+  ja: フォルダーを Xarke で開く
 tray.quit:
-  en: Quit Arke
-  zh-TW: 結束 Arke
-  zh-CN: 退出 Arke
-  de: Arke beenden
-  es: Salir de Arke
-  pt-BR: Sair do Arke
-  ja: Arke を終了
+  en: Quit Xarke
+  zh-TW: 結束 Xarke
+  zh-CN: 退出 Xarke
+  de: Xarke beenden
+  es: Salir de Xarke
+  pt-BR: Sair do Xarke
+  ja: Xarke を終了
 tray.update:
-  en: "Update to Arke %{version}"
-  zh-TW: "更新到 Arke %{version}"
-  zh-CN: "更新到 Arke %{version}"
-  de: Auf Arke %{version} aktualisieren
-  es: Actualizar a Arke %{version}
-  pt-BR: Atualizar para o Arke %{version}
-  ja: Arke %{version} に更新
+  en: "Update to Xarke %{version}"
+  zh-TW: "更新到 Xarke %{version}"
+  zh-CN: "更新到 Xarke %{version}"
+  de: Auf Xarke %{version} aktualisieren
+  es: Actualizar a Xarke %{version}
+  pt-BR: Atualizar para o Xarke %{version}
+  ja: Xarke %{version} に更新
 menu.host_blocked:
   en: "The Windows menu was blocked (usually by antivirus)"
   zh-TW: "Windows 選單遭到封鎖（通常是防毒軟體）"
@@ -6229,13 +6229,13 @@ ops.virtual_failed:
   pt-BR: "Não foi possível obter “%{name}” do programa de origem: %{error}"
   ja: "取得元のプログラムから「%{name}」を取得できませんでした: %{error}"
 ops.crashed:
-  en: "Something went wrong inside Arke; nothing more was done"
-  zh-TW: "Arke 內部發生錯誤，已停止這項作業"
-  zh-CN: "Arke 内部出错，已停止此操作"
-  de: In Arke ist etwas schiefgelaufen; es wurde nichts weiter getan
-  es: Algo falló dentro de Arke; no se hizo nada más
-  pt-BR: Algo deu errado dentro do Arke; nada mais foi feito
-  ja: Arke 内部で問題が発生しました。それ以降の処理は行われていません
+  en: "Something went wrong inside Xarke; nothing more was done"
+  zh-TW: "Xarke 內部發生錯誤，已停止這項作業"
+  zh-CN: "Xarke 内部出错，已停止此操作"
+  de: In Xarke ist etwas schiefgelaufen; es wurde nichts weiter getan
+  es: Algo falló dentro de Xarke; no se hizo nada más
+  pt-BR: Algo deu errado dentro do Xarke; nada mais foi feito
+  ja: Xarke 内部で問題が発生しました。それ以降の処理は行われていません
 error.command_failed:
   en: "Couldn't run “%{name}”: %{error}"
   zh-TW: 無法執行「%{name}」：%{error}
@@ -6455,13 +6455,13 @@ clip.empty:
   pt-BR: Não há arquivos na área de transferência
   ja: クリップボードにファイルがありません
 clip.remote_too_large:
-  en: More than 512 MB can't be downloaded for the clipboard. Drag the items into a folder in Arke instead
-  zh-TW: 超過 512 MB 無法下載到剪貼簿，請改成把項目拖曳到 Arke 裡的資料夾
-  zh-CN: 超过 512 MB 无法下载到剪贴板，请改为把项目拖动到 Arke 中的文件夹
-  de: Mehr als 512 MB können nicht für die Zwischenablage heruntergeladen werden. Ziehen Sie die Elemente stattdessen in einen Ordner in Arke
-  es: No se pueden descargar más de 512 MB para el Portapapeles. Arrastre los elementos a una carpeta de Arke
-  pt-BR: Não é possível baixar mais de 512 MB para a área de transferência. Arraste os itens para uma pasta no Arke
-  ja: 512 MB を超えるとクリップボード用にダウンロードできません。項目を Arke のフォルダーにドラッグしてください
+  en: More than 512 MB can't be downloaded for the clipboard. Drag the items into a folder in Xarke instead
+  zh-TW: 超過 512 MB 無法下載到剪貼簿，請改成把項目拖曳到 Xarke 裡的資料夾
+  zh-CN: 超过 512 MB 无法下载到剪贴板，请改为把项目拖动到 Xarke 中的文件夹
+  de: Mehr als 512 MB können nicht für die Zwischenablage heruntergeladen werden. Ziehen Sie die Elemente stattdessen in einen Ordner in Xarke
+  es: No se pueden descargar más de 512 MB para el Portapapeles. Arrastre los elementos a una carpeta de Xarke
+  pt-BR: Não é possível baixar mais de 512 MB para a área de transferência. Arraste os itens para uma pasta no Xarke
+  ja: 512 MB を超えるとクリップボード用にダウンロードできません。項目を Xarke のフォルダーにドラッグしてください
 clip.busy:
   en: The clipboard is being used by another program
   zh-TW: 剪貼簿正被其他程式使用
@@ -8348,13 +8348,13 @@ search.everything_standby:
   pt-BR: O Everything inicia na primeira pesquisa
   ja: 最初の検索で Everything を起動します
 search.service_install:
-  en: "Live updates: install a background service so changes made while Arke is closed are picked up too (needs administrator approval)"
-  zh-TW: "即時更新：安裝背景服務，Arke 關閉期間的變更也能補上（需要系統管理員同意）"
-  zh-CN: "实时更新：安装后台服务，Arke 关闭期间的更改也能补上（需要管理员批准）"
-  de: "Live-Updates: Installieren Sie einen Hintergrunddienst, damit auch Änderungen bei geschlossenem Arke erfasst werden (erfordert Administratorgenehmigung)"
-  es: "Actualizaciones en vivo: instale un servicio en segundo plano para detectar también los cambios hechos con Arke cerrado (requiere aprobación de administrador)"
-  pt-BR: "Atualizações em tempo real: instale um serviço em segundo plano para captar também as alterações feitas com o Arke fechado (requer aprovação de administrador)"
-  ja: "ライブ更新: バックグラウンド サービスをインストールすると、Arke を閉じている間の変更も反映されます（管理者の承認が必要）"
+  en: "Live updates: install a background service so changes made while Xarke is closed are picked up too (needs administrator approval)"
+  zh-TW: "即時更新：安裝背景服務，Xarke 關閉期間的變更也能補上（需要系統管理員同意）"
+  zh-CN: "实时更新：安装后台服务，Xarke 关闭期间的更改也能补上（需要管理员批准）"
+  de: "Live-Updates: Installieren Sie einen Hintergrunddienst, damit auch Änderungen bei geschlossenem Xarke erfasst werden (erfordert Administratorgenehmigung)"
+  es: "Actualizaciones en vivo: instale un servicio en segundo plano para detectar también los cambios hechos con Xarke cerrado (requiere aprobación de administrador)"
+  pt-BR: "Atualizações em tempo real: instale um serviço em segundo plano para captar também as alterações feitas com o Xarke fechado (requer aprovação de administrador)"
+  ja: "ライブ更新: バックグラウンド サービスをインストールすると、Xarke を閉じている間の変更も反映されます（管理者の承認が必要）"
 search.service_live:
   en: "Updating live. Click to remove the background service."
   zh-TW: "即時更新中。按一下移除背景服務。"
@@ -9982,21 +9982,21 @@ shelf_lock.intro_unlock:
   pt-BR: Digite a senha da prateleira para mostrar seus itens.
   ja: シェルフのパスワードを入力すると項目が表示されます。
 shelf_lock.intro_set:
-  en: "The shelf stays locked, in every window, until this password is entered. The password only hides the items in Arke: their paths stay readable in shelf.json."
-  zh-TW: "在所有視窗中，暫存架會保持鎖定，直到輸入這個密碼。密碼只會在 Arke 中隱藏項目：檔案路徑仍可在 shelf.json 中讀取。"
-  zh-CN: "在所有窗口中，暂存架会保持锁定，直到输入此密码。密码只会在 Arke 中隐藏项目：其路径仍可在 shelf.json 中读取。"
-  de: "Die Ablage bleibt in jedem Fenster gesperrt, bis dieses Kennwort eingegeben wird. Das Kennwort verbirgt die Elemente nur in Arke: ihre Pfade bleiben in shelf.json lesbar."
-  es: "La bandeja permanece bloqueada, en todas las ventanas, hasta que se escriba esta contraseña. La contraseña solo oculta los elementos en Arke: sus rutas siguen siendo legibles en shelf.json."
-  pt-BR: "A prateleira fica bloqueada, em todas as janelas, até que esta senha seja digitada. A senha apenas oculta os itens no Arke: os caminhos continuam legíveis em shelf.json."
-  ja: "このパスワードを入力するまで、すべてのウィンドウでシェルフはロックされたままです。パスワードは Arke 上で項目を隠すだけで、パスは shelf.json にそのまま残ります。"
+  en: "The shelf stays locked, in every window, until this password is entered. The password only hides the items in Xarke: their paths stay readable in shelf.json."
+  zh-TW: "在所有視窗中，暫存架會保持鎖定，直到輸入這個密碼。密碼只會在 Xarke 中隱藏項目：檔案路徑仍可在 shelf.json 中讀取。"
+  zh-CN: "在所有窗口中，暂存架会保持锁定，直到输入此密码。密码只会在 Xarke 中隐藏项目：其路径仍可在 shelf.json 中读取。"
+  de: "Die Ablage bleibt in jedem Fenster gesperrt, bis dieses Kennwort eingegeben wird. Das Kennwort verbirgt die Elemente nur in Xarke: ihre Pfade bleiben in shelf.json lesbar."
+  es: "La bandeja permanece bloqueada, en todas las ventanas, hasta que se escriba esta contraseña. La contraseña solo oculta los elementos en Xarke: sus rutas siguen siendo legibles en shelf.json."
+  pt-BR: "A prateleira fica bloqueada, em todas as janelas, até que esta senha seja digitada. A senha apenas oculta os itens no Xarke: os caminhos continuam legíveis em shelf.json."
+  ja: "このパスワードを入力するまで、すべてのウィンドウでシェルフはロックされたままです。パスワードは Xarke 上で項目を隠すだけで、パスは shelf.json にそのまま残ります。"
 shelf_lock.intro_change:
-  en: "The shelf stays open here; Arke asks for the new password the next time it starts."
-  zh-TW: "暫存架在此保持開啟；下次啟動 Arke 時會要求輸入新密碼。"
-  zh-CN: "暂存架在此保持打开；下次启动 Arke 时会要求输入新密码。"
-  de: "Die Ablage bleibt hier offen; beim nächsten Start fragt Arke nach dem neuen Kennwort."
-  es: "La bandeja sigue abierta aquí; Arke pedirá la nueva contraseña la próxima vez que se inicie."
-  pt-BR: "A prateleira continua aberta aqui; o Arke pedirá a nova senha na próxima vez que iniciar."
-  ja: "ここではシェルフは開いたままです。次回 Arke の起動時に新しいパスワードを求めます。"
+  en: "The shelf stays open here; Xarke asks for the new password the next time it starts."
+  zh-TW: "暫存架在此保持開啟；下次啟動 Xarke 時會要求輸入新密碼。"
+  zh-CN: "暂存架在此保持打开；下次启动 Xarke 时会要求输入新密码。"
+  de: "Die Ablage bleibt hier offen; beim nächsten Start fragt Xarke nach dem neuen Kennwort."
+  es: "La bandeja sigue abierta aquí; Xarke pedirá la nueva contraseña la próxima vez que se inicie."
+  pt-BR: "A prateleira continua aberta aqui; o Xarke pedirá a nova senha na próxima vez que iniciar."
+  ja: "ここではシェルフは開いたままです。次回 Xarke の起動時に新しいパスワードを求めます。"
 shelf_lock.confirm_label:
   en: Confirm password
   zh-TW: 確認密碼
@@ -10022,13 +10022,13 @@ shelf_lock.wrong:
   pt-BR: Senha incorreta
   ja: パスワードが正しくありません
 shelf_lock.remove_body:
-  en: "Everyone who opens Arke will see the shelf's items again. The items and the files they point to stay."
-  zh-TW: "開啟 Arke 的每個人都會再次看到暫存架上的項目。項目及其指向的檔案都會保留。"
-  zh-CN: "打开 Arke 的每个人都会再次看到暂存架上的项目。项目及其指向的文件都会保留。"
-  de: "Jeder, der Arke öffnet, sieht die Elemente der Ablage wieder. Die Elemente und die Dateien, auf die sie zeigen, bleiben."
-  es: "Cualquiera que abra Arke volverá a ver los elementos de la bandeja. Los elementos y los archivos a los que apuntan se conservan."
-  pt-BR: "Qualquer pessoa que abrir o Arke verá os itens da prateleira novamente. Os itens e os arquivos para os quais apontam permanecem."
-  ja: "Arke を開いた人は誰でもシェルフの項目を再び見られるようになります。項目とその対象ファイルはそのまま残ります。"
+  en: "Everyone who opens Xarke will see the shelf's items again. The items and the files they point to stay."
+  zh-TW: "開啟 Xarke 的每個人都會再次看到暫存架上的項目。項目及其指向的檔案都會保留。"
+  zh-CN: "打开 Xarke 的每个人都会再次看到暂存架上的项目。项目及其指向的文件都会保留。"
+  de: "Jeder, der Xarke öffnet, sieht die Elemente der Ablage wieder. Die Elemente und die Dateien, auf die sie zeigen, bleiben."
+  es: "Cualquiera que abra Xarke volverá a ver los elementos de la bandeja. Los elementos y los archivos a los que apuntan se conservan."
+  pt-BR: "Qualquer pessoa que abrir o Xarke verá os itens da prateleira novamente. Os itens e os arquivos para os quais apontam permanecem."
+  ja: "Xarke を開いた人は誰でもシェルフの項目を再び見られるようになります。項目とその対象ファイルはそのまま残ります。"
 shelf_lock.reset_body:
   en: "The shelf's items and the password are removed. The files and folders they point to are not touched."
   zh-TW: "暫存架上的項目與密碼都會移除。它們指向的檔案與資料夾不受影響。"
@@ -10298,8 +10298,8 @@ preview.video_unmute:
   ja: ミュート解除
 preview.video_unsupported:
   en: Cannot play this video format internally
-  zh-TW: 無法在 Arke 內播放此影片格式
-  zh-CN: 无法在 Arke 内播放此视频格式
+  zh-TW: 無法在 Xarke 內播放此影片格式
+  zh-CN: 无法在 Xarke 内播放此视频格式
   de: Dieses Videoformat kann intern nicht abgespielt werden
   es: Este formato de vídeo no se puede reproducir internamente
   pt-BR: Este formato de vídeo não pode ser reproduzido internamente
@@ -10555,21 +10555,21 @@ preview.sheets_n_other:
 
 # ─── Start menu (Settings > Startup, first-run card)
 settings.start_menu:
-  en: "Show Arke in the Start menu"
-  zh-TW: "在開始功能表顯示 Arke"
-  zh-CN: "在开始菜单中显示 Arke"
-  de: Arke im Startmenü anzeigen
-  es: Mostrar Arke en el menú Inicio
-  pt-BR: Mostrar o Arke no menu Iniciar
-  ja: スタート メニューに Arke を表示
+  en: "Show Xarke in the Start menu"
+  zh-TW: "在開始功能表顯示 Xarke"
+  zh-CN: "在开始菜单中显示 Xarke"
+  de: Xarke im Startmenü anzeigen
+  es: Mostrar Xarke en el menú Inicio
+  pt-BR: Mostrar o Xarke no menu Iniciar
+  ja: スタート メニューに Xarke を表示
 settings.start_menu_desc:
-  en: "A shortcut in your Start menu folder; follows Arke if you move it"
-  zh-TW: "在開始功能表資料夾放一個捷徑；搬動 Arke 時會跟著更新"
-  zh-CN: "在开始菜单文件夹放一个快捷方式；移动 Arke 后会自动更新"
-  de: Eine Verknüpfung in Ihrem Startmenüordner; folgt Arke, wenn Sie es verschieben
-  es: Un acceso directo en la carpeta del menú Inicio; sigue a Arke si lo mueve
-  pt-BR: Um atalho na pasta do menu Iniciar; acompanha o Arke se você o mover
-  ja: スタート メニュー フォルダーにショートカットを作成します。Arke を移動しても追従します
+  en: "A shortcut in your Start menu folder; follows Xarke if you move it"
+  zh-TW: "在開始功能表資料夾放一個捷徑；搬動 Xarke 時會跟著更新"
+  zh-CN: "在开始菜单文件夹放一个快捷方式；移动 Xarke 后会自动更新"
+  de: Eine Verknüpfung in Ihrem Startmenüordner; folgt Xarke, wenn Sie es verschieben
+  es: Un acceso directo en la carpeta del menú Inicio; sigue a Xarke si lo mueve
+  pt-BR: Um atalho na pasta do menu Iniciar; acompanha o Xarke se você o mover
+  ja: スタート メニュー フォルダーにショートカットを作成します。Xarke を移動しても追従します
 welcome.later_hint:
   en: "You can change this later in Settings › Startup"
   zh-TW: "之後可以在 設定 › 啟動 更改"
@@ -10581,13 +10581,13 @@ welcome.later_hint:
 
 # ─── Setup guide (first run, Settings > About, command palette)
 onboarding.welcome:
-  en: "Welcome to Arke"
-  zh-TW: "歡迎使用 Arke"
-  zh-CN: "欢迎使用 Arke"
-  de: "Willkommen bei Arke"
-  es: "Le damos la bienvenida a Arke"
-  pt-BR: "Boas-vindas ao Arke"
-  ja: "Arke へようこそ"
+  en: "Welcome to Xarke"
+  zh-TW: "歡迎使用 Xarke"
+  zh-CN: "欢迎使用 Xarke"
+  de: "Willkommen bei Xarke"
+  es: "Le damos la bienvenida a Xarke"
+  pt-BR: "Boas-vindas ao Xarke"
+  ja: "Xarke へようこそ"
 onboarding.step:
   en: "Step %{n} of %{total}"
   zh-TW: "第 %{n} 步，共 %{total} 步"
@@ -10605,12 +10605,12 @@ onboarding.source_title:
   pt-BR: "Qual gerenciador de arquivos você usava?"
   ja: "これまで使っていたファイル マネージャーは?"
 onboarding.source_desc:
-  en: "Arke can work the way you're used to. Everything can be changed later in Settings."
-  zh-TW: "Arke 可以照你習慣的方式運作。之後都能在設定裡更改。"
-  zh-CN: "Arke 可以按你习惯的方式工作。之后都能在设置中更改。"
-  de: "Arke kann so arbeiten, wie Sie es gewohnt sind. Alles lässt sich später in den Einstellungen ändern."
-  es: "Arke puede funcionar como está acostumbrado. Puede cambiarlo todo más tarde en Configuración."
-  pt-BR: "O Arke pode funcionar do jeito que você está acostumado. Tudo pode ser mudado depois em Configurações."
+  en: "Xarke can work the way you're used to. Everything can be changed later in Settings."
+  zh-TW: "Xarke 可以照你習慣的方式運作。之後都能在設定裡更改。"
+  zh-CN: "Xarke 可以按你习惯的方式工作。之后都能在设置中更改。"
+  de: "Xarke kann so arbeiten, wie Sie es gewohnt sind. Alles lässt sich später in den Einstellungen ändern."
+  es: "Xarke puede funcionar como está acostumbrado. Puede cambiarlo todo más tarde en Configuración."
+  pt-BR: "O Xarke pode funcionar do jeito que você está acostumado. Tudo pode ser mudado depois em Configurações."
   ja: "使い慣れた動作に合わせられます。あとから [設定] ですべて変更できます。"
 onboarding.from_explorer:
   en: "Windows File Explorer"
@@ -10621,13 +10621,13 @@ onboarding.from_explorer:
   pt-BR: "Explorador de Arquivos"
   ja: "Windows エクスプローラー"
 onboarding.pick_hint:
-  en: "Or go on with Arke's own defaults."
-  zh-TW: "也可以直接用 Arke 的預設值繼續。"
-  zh-CN: "也可以直接使用 Arke 的默认设置继续。"
-  de: "Oder fahren Sie mit den Standardeinstellungen von Arke fort."
-  es: "O continúe con los valores predeterminados de Arke."
-  pt-BR: "Ou continue com os padrões do próprio Arke."
-  ja: "Arke の既定の設定のまま進むこともできます。"
+  en: "Or go on with Xarke's own defaults."
+  zh-TW: "也可以直接用 Xarke 的預設值繼續。"
+  zh-CN: "也可以直接使用 Xarke 的默认设置继续。"
+  de: "Oder fahren Sie mit den Standardeinstellungen von Xarke fort."
+  es: "O continúe con los valores predeterminados de Xarke."
+  pt-BR: "Ou continue com os padrões do próprio Xarke."
+  ja: "Xarke の既定の設定のまま進むこともできます。"
 onboarding.changes:
   en: "Next changes:"
   zh-TW: "按「下一步」後會變更："
@@ -10637,13 +10637,13 @@ onboarding.changes:
   pt-BR: "Ao clicar em Avançar, muda:"
   ja: "[次へ] で変わる設定:"
 onboarding.no_changes:
-  en: "Arke already works this way."
-  zh-TW: "Arke 已經是這樣設定了。"
-  zh-CN: "Arke 已经是这样设置的。"
-  de: "Arke ist bereits so eingestellt."
-  es: "Arke ya funciona así."
-  pt-BR: "O Arke já funciona assim."
-  ja: "Arke はすでにこの設定です。"
+  en: "Xarke already works this way."
+  zh-TW: "Xarke 已經是這樣設定了。"
+  zh-CN: "Xarke 已经是这样设置的。"
+  de: "Xarke ist bereits so eingestellt."
+  es: "Xarke ya funciona así."
+  pt-BR: "O Xarke já funciona assim."
+  ja: "Xarke はすでにこの設定です。"
 onboarding.column:
   en: "%{name} column"
   zh-TW: "「%{name}」欄"
@@ -10685,21 +10685,21 @@ onboarding.look_desc:
   pt-BR: "As mudanças aparecem na hora."
   ja: "選ぶとすぐに反映されます。"
 onboarding.connect_title:
-  en: "Open folders in Arke?"
-  zh-TW: "要用 Arke 開啟資料夾嗎？"
-  zh-CN: "要用 Arke 打开文件夹吗？"
-  de: "Ordner in Arke öffnen?"
-  es: "¿Abrir carpetas en Arke?"
-  pt-BR: "Abrir pastas no Arke?"
-  ja: "フォルダーを Arke で開きますか?"
+  en: "Open folders in Xarke?"
+  zh-TW: "要用 Xarke 開啟資料夾嗎？"
+  zh-CN: "要用 Xarke 打开文件夹吗？"
+  de: "Ordner in Xarke öffnen?"
+  es: "¿Abrir carpetas en Xarke?"
+  pt-BR: "Abrir pastas no Xarke?"
+  ja: "フォルダーを Xarke で開きますか?"
 onboarding.connect_desc:
-  en: "Choose how much of File Explorer's work Arke takes on."
-  zh-TW: "選擇要讓 Arke 接手多少檔案總管的工作。"
-  zh-CN: "选择让 Arke 接手多少文件资源管理器的工作。"
-  de: "Wählen Sie, wie viel Arke vom Datei-Explorer übernimmt."
-  es: "Elija cuánto del trabajo del Explorador de archivos asume Arke."
-  pt-BR: "Escolha quanto do trabalho do Explorador de Arquivos o Arke assume."
-  ja: "エクスプローラーの役割をどこまで Arke に任せるかを選びます。"
+  en: "Choose how much of File Explorer's work Xarke takes on."
+  zh-TW: "選擇要讓 Xarke 接手多少檔案總管的工作。"
+  zh-CN: "选择让 Xarke 接手多少文件资源管理器的工作。"
+  de: "Wählen Sie, wie viel Xarke vom Datei-Explorer übernimmt."
+  es: "Elija cuánto del trabajo del Explorador de archivos asume Xarke."
+  pt-BR: "Escolha quanto do trabalho do Explorador de Arquivos o Xarke assume."
+  ja: "エクスプローラーの役割をどこまで Xarke に任せるかを選びます。"
 onboarding.takeover_off:
   en: "Keep File Explorer"
   zh-TW: "繼續用檔案總管"
@@ -10709,21 +10709,21 @@ onboarding.takeover_off:
   pt-BR: "Manter o Explorador de Arquivos"
   ja: "エクスプローラーのまま"
 onboarding.takeover_off_desc:
-  en: "Arke opens only when you start it"
-  zh-TW: "只有你自己啟動時才開 Arke"
-  zh-CN: "只有你自己启动时才打开 Arke"
-  de: "Arke öffnet sich nur, wenn Sie es starten"
-  es: "Arke solo se abre cuando usted lo inicia"
-  pt-BR: "O Arke só abre quando você o inicia"
-  ja: "Arke は自分で起動したときだけ開きます"
+  en: "Xarke opens only when you start it"
+  zh-TW: "只有你自己啟動時才開 Xarke"
+  zh-CN: "只有你自己启动时才打开 Xarke"
+  de: "Xarke öffnet sich nur, wenn Sie es starten"
+  es: "Xarke solo se abre cuando usted lo inicia"
+  pt-BR: "O Xarke só abre quando você o inicia"
+  ja: "Xarke は自分で起動したときだけ開きます"
 onboarding.takeover_folders_desc:
-  en: "Folders from other apps open in Arke"
-  zh-TW: "其他程式開的資料夾改用 Arke 開啟"
-  zh-CN: "其他程序打开的文件夹改用 Arke 打开"
-  de: "Ordner aus anderen Apps öffnen sich in Arke"
-  es: "Las carpetas de otras aplicaciones se abren en Arke"
-  pt-BR: "Pastas de outros apps abrem no Arke"
-  ja: "ほかのアプリのフォルダーを Arke で開きます"
+  en: "Folders from other apps open in Xarke"
+  zh-TW: "其他程式開的資料夾改用 Xarke 開啟"
+  zh-CN: "其他程序打开的文件夹改用 Xarke 打开"
+  de: "Ordner aus anderen Apps öffnen sich in Xarke"
+  es: "Las carpetas de otras aplicaciones se abren en Xarke"
+  pt-BR: "Pastas de outros apps abrem no Xarke"
+  ja: "ほかのアプリのフォルダーを Xarke で開きます"
 onboarding.takeover_all:
   en: "Also Win+E"
   zh-TW: "連 Win+E 也是"
@@ -10733,21 +10733,21 @@ onboarding.takeover_all:
   pt-BR: "Também Win+E"
   ja: "Win+E も"
 onboarding.takeover_all_desc:
-  en: "Win+E and the File Explorer icon open Arke too"
-  zh-TW: "Win+E 和檔案總管圖示也開 Arke"
-  zh-CN: "Win+E 和文件资源管理器图标也打开 Arke"
-  de: "Win+E und das Datei-Explorer-Symbol öffnen ebenfalls Arke"
-  es: "Win+E y el icono del Explorador también abren Arke"
-  pt-BR: "Win+E e o ícone do Explorador também abrem o Arke"
-  ja: "Win+E とエクスプローラーのアイコンでも Arke を開きます"
+  en: "Win+E and the File Explorer icon open Xarke too"
+  zh-TW: "Win+E 和檔案總管圖示也開 Xarke"
+  zh-CN: "Win+E 和文件资源管理器图标也打开 Xarke"
+  de: "Win+E und das Datei-Explorer-Symbol öffnen ebenfalls Xarke"
+  es: "Win+E y el icono del Explorador también abren Xarke"
+  pt-BR: "Win+E e o ícone do Explorador também abrem o Xarke"
+  ja: "Win+E とエクスプローラーのアイコンでも Xarke を開きます"
 onboarding.registry_note:
-  en: "Arke registers itself for your account only, under HKEY_CURRENT_USER\\Software\\Classes. Turning it off puts back exactly what was there."
-  zh-TW: "Arke 只為你的帳戶登錄，位置在 HKEY_CURRENT_USER\\Software\\Classes。關閉時會原樣還原。"
-  zh-CN: "Arke 只为你的账户注册，位置在 HKEY_CURRENT_USER\\Software\\Classes。关闭时会原样还原。"
-  de: "Arke registriert sich nur für Ihr Konto unter HKEY_CURRENT_USER\\Software\\Classes. Beim Ausschalten wird genau der vorherige Zustand wiederhergestellt."
-  es: "Arke se registra solo para su cuenta, en HKEY_CURRENT_USER\\Software\\Classes. Al desactivarlo se restaura exactamente lo que había."
-  pt-BR: "O Arke se registra só para a sua conta, em HKEY_CURRENT_USER\\Software\\Classes. Ao desativar, tudo volta exatamente como estava."
-  ja: "Arke は HKEY_CURRENT_USER\\Software\\Classes に、このアカウントだけを対象に登録します。オフにすると元の状態にそのまま戻ります。"
+  en: "Xarke registers itself for your account only, under HKEY_CURRENT_USER\\Software\\Classes. Turning it off puts back exactly what was there."
+  zh-TW: "Xarke 只為你的帳戶登錄，位置在 HKEY_CURRENT_USER\\Software\\Classes。關閉時會原樣還原。"
+  zh-CN: "Xarke 只为你的账户注册，位置在 HKEY_CURRENT_USER\\Software\\Classes。关闭时会原样还原。"
+  de: "Xarke registriert sich nur für Ihr Konto unter HKEY_CURRENT_USER\\Software\\Classes. Beim Ausschalten wird genau der vorherige Zustand wiederhergestellt."
+  es: "Xarke se registra solo para su cuenta, en HKEY_CURRENT_USER\\Software\\Classes. Al desactivarlo se restaura exactamente lo que había."
+  pt-BR: "O Xarke se registra só para a sua conta, em HKEY_CURRENT_USER\\Software\\Classes. Ao desativar, tudo volta exatamente como estava."
+  ja: "Xarke は HKEY_CURRENT_USER\\Software\\Classes に、このアカウントだけを対象に登録します。オフにすると元の状態にそのまま戻ります。"
 onboarding.registry_none:
   en: "Nothing changes in Windows."
   zh-TW: "不會變更 Windows 的任何設定。"
@@ -10757,13 +10757,13 @@ onboarding.registry_none:
   pt-BR: "Nada muda no Windows."
   ja: "Windows の設定は何も変わりません。"
 onboarding.background_needed:
-  en: "Needed to open folders in Arke"
-  zh-TW: "用 Arke 開啟資料夾時必須開著"
-  zh-CN: "用 Arke 打开文件夹时必须开启"
-  de: "Nötig, um Ordner in Arke zu öffnen"
-  es: "Necesario para abrir carpetas en Arke"
-  pt-BR: "Necessário para abrir pastas no Arke"
-  ja: "フォルダーを Arke で開くには必要です"
+  en: "Needed to open folders in Xarke"
+  zh-TW: "用 Xarke 開啟資料夾時必須開著"
+  zh-CN: "用 Xarke 打开文件夹时必须开启"
+  de: "Nötig, um Ordner in Xarke zu öffnen"
+  es: "Necesario para abrir carpetas en Xarke"
+  pt-BR: "Necessário para abrir pastas no Xarke"
+  ja: "フォルダーを Xarke で開くには必要です"
 onboarding.pins_title:
   en: "Bring your Quick access folders"
   zh-TW: "帶入快速存取的資料夾"
@@ -10845,13 +10845,13 @@ onboarding.whats_new_title:
   pt-BR: "Novo: um guia de configuração"
   ja: "新機能: セットアップ ガイド"
 onboarding.whats_new_body:
-  en: "Tell Arke which file manager you used before, pick a look, and choose whether Arke opens your folders."
-  zh-TW: "告訴 Arke 你之前用的檔案管理工具、選擇外觀，並決定是否用 Arke 開啟資料夾。"
-  zh-CN: "告诉 Arke 你之前用的文件管理器、选择外观，并决定是否用 Arke 打开文件夹。"
-  de: "Sagen Sie Arke, welchen Dateimanager Sie bisher benutzt haben, wählen Sie das Aussehen und ob Arke Ihre Ordner öffnet."
-  es: "Indique a Arke qué administrador de archivos usaba, elija una apariencia y decida si Arke abre sus carpetas."
-  pt-BR: "Diga ao Arke qual gerenciador de arquivos você usava, escolha a aparência e decida se o Arke abre suas pastas."
-  ja: "これまでのファイル マネージャーを選び、外観を決めて、フォルダーを Arke で開くかどうかを選べます。"
+  en: "Tell Xarke which file manager you used before, pick a look, and choose whether Xarke opens your folders."
+  zh-TW: "告訴 Xarke 你之前用的檔案管理工具、選擇外觀，並決定是否用 Xarke 開啟資料夾。"
+  zh-CN: "告诉 Xarke 你之前用的文件管理器、选择外观，并决定是否用 Xarke 打开文件夹。"
+  de: "Sagen Sie Xarke, welchen Dateimanager Sie bisher benutzt haben, wählen Sie das Aussehen und ob Xarke Ihre Ordner öffnet."
+  es: "Indique a Xarke qué administrador de archivos usaba, elija una apariencia y decida si Xarke abre sus carpetas."
+  pt-BR: "Diga ao Xarke qual gerenciador de arquivos você usava, escolha a aparência e decida se o Xarke abre suas pastas."
+  ja: "これまでのファイル マネージャーを選び、外観を決めて、フォルダーを Xarke で開くかどうかを選べます。"
 onboarding.whats_new_open:
   en: "Open the guide"
   zh-TW: "開啟導覽"
@@ -10869,13 +10869,13 @@ onboarding.settings_title:
   pt-BR: "Guia de configuração"
   ja: "セットアップ ガイド"
 onboarding.settings_desc:
-  en: "Where you're coming from, the look, and how Arke opens folders"
-  zh-TW: "之前用的工具、外觀，以及 Arke 如何開啟資料夾"
-  zh-CN: "之前用的工具、外观，以及 Arke 如何打开文件夹"
-  de: "Bisheriger Dateimanager, Aussehen und wie Arke Ordner öffnet"
-  es: "De dónde viene, la apariencia y cómo abre Arke las carpetas"
-  pt-BR: "De onde você vem, a aparência e como o Arke abre pastas"
-  ja: "以前のツール、外観、Arke でフォルダーを開く方法"
+  en: "Where you're coming from, the look, and how Xarke opens folders"
+  zh-TW: "之前用的工具、外觀，以及 Xarke 如何開啟資料夾"
+  zh-CN: "之前用的工具、外观，以及 Xarke 如何打开文件夹"
+  de: "Bisheriger Dateimanager, Aussehen und wie Xarke Ordner öffnet"
+  es: "De dónde viene, la apariencia y cómo abre Xarke las carpetas"
+  pt-BR: "De onde você vem, a aparência e como o Xarke abre pastas"
+  ja: "以前のツール、外観、Xarke でフォルダーを開く方法"
 onboarding.settings_open:
   en: "Open"
   zh-TW: "開啟"
@@ -10887,13 +10887,13 @@ onboarding.settings_open:
 
 # ─── Uninstall (Settings > About, arke --uninstall)
 uninstall.title:
-  en: "Remove Arke from this PC"
-  zh-TW: "從這台電腦移除 Arke"
-  zh-CN: "从这台电脑卸载 Arke"
-  de: Arke von diesem PC entfernen
-  es: Quitar Arke de este equipo
-  pt-BR: Remover o Arke deste computador
-  ja: この PC から Arke を削除
+  en: "Remove Xarke from this PC"
+  zh-TW: "從這台電腦移除 Xarke"
+  zh-CN: "从这台电脑卸载 Xarke"
+  de: Xarke von diesem PC entfernen
+  es: Quitar Xarke de este equipo
+  pt-BR: Remover o Xarke deste computador
+  ja: この PC から Xarke を削除
 uninstall.desc:
   en: "Removes the program, its shortcuts and everything it saved"
   zh-TW: "移除程式、捷徑和它存下的所有資料"
@@ -10911,13 +10911,13 @@ uninstall.button:
   pt-BR: Remover…
   ja: 削除…
 uninstall.confirm_title:
-  en: "Remove Arke from this PC?"
-  zh-TW: "要從這台電腦移除 Arke 嗎？"
-  zh-CN: "要从这台电脑卸载 Arke 吗？"
-  de: Arke von diesem PC entfernen?
-  es: "¿Quitar Arke de este equipo?"
-  pt-BR: Remover o Arke deste computador?
-  ja: この PC から Arke を削除しますか?
+  en: "Remove Xarke from this PC?"
+  zh-TW: "要從這台電腦移除 Xarke 嗎？"
+  zh-CN: "要从这台电脑卸载 Xarke 吗？"
+  de: Xarke von diesem PC entfernen?
+  es: "¿Quitar Xarke de este equipo?"
+  pt-BR: Remover o Xarke deste computador?
+  ja: この PC から Xarke を削除しますか?
 uninstall.intro:
   en: "This removes:"
   zh-TW: "會移除："
@@ -10951,21 +10951,21 @@ uninstall.uac_note:
   pt-BR: O Windows pedirá aprovação de administrador para remover o serviço de pesquisa.
   ja: 検索サービスを削除するため、Windows が管理者の承認を求めます。
 uninstall.closes_note:
-  en: "Arke closes now, finishes in the background and then shows what was removed."
-  zh-TW: "Arke 會先關閉，在背景完成後顯示移除了哪些項目。"
-  zh-CN: "Arke 会先关闭，在后台完成后显示删除了哪些内容。"
-  de: Arke wird jetzt geschlossen, beendet den Vorgang im Hintergrund und zeigt dann an, was entfernt wurde.
-  es: Arke se cierra ahora, termina en segundo plano y luego muestra lo que se quitó.
-  pt-BR: O Arke fecha agora, termina em segundo plano e depois mostra o que foi removido.
-  ja: Arke は今すぐ閉じ、バックグラウンドで処理を完了してから、削除した内容を表示します。
+  en: "Xarke closes now, finishes in the background and then shows what was removed."
+  zh-TW: "Xarke 會先關閉，在背景完成後顯示移除了哪些項目。"
+  zh-CN: "Xarke 会先关闭，在后台完成后显示删除了哪些内容。"
+  de: Xarke wird jetzt geschlossen, beendet den Vorgang im Hintergrund und zeigt dann an, was entfernt wurde.
+  es: Xarke se cierra ahora, termina en segundo plano y luego muestra lo que se quitó.
+  pt-BR: O Xarke fecha agora, termina em segundo plano e depois mostra o que foi removido.
+  ja: Xarke は今すぐ閉じ、バックグラウンドで処理を完了してから、削除した内容を表示します。
 uninstall.ok:
-  en: "Remove Arke"
-  zh-TW: "移除 Arke"
-  zh-CN: "卸载 Arke"
-  de: Arke entfernen
-  es: Quitar Arke
-  pt-BR: Remover o Arke
-  ja: Arke を削除
+  en: "Remove Xarke"
+  zh-TW: "移除 Xarke"
+  zh-CN: "卸载 Xarke"
+  de: Xarke entfernen
+  es: Quitar Xarke
+  pt-BR: Remover o Xarke
+  ja: Xarke を削除
 uninstall.start_failed:
   en: "Couldn't start the removal: %{error}"
   zh-TW: "無法開始移除：%{error}"
@@ -10975,13 +10975,13 @@ uninstall.start_failed:
   pt-BR: "Não foi possível iniciar a remoção: %{error}"
   ja: "削除を開始できませんでした: %{error}"
 uninstall.step_quit:
-  en: "Close Arke"
-  zh-TW: "關閉 Arke"
-  zh-CN: "关闭 Arke"
-  de: Arke schließen
-  es: Cerrar Arke
-  pt-BR: Fechar o Arke
-  ja: Arke を閉じる
+  en: "Close Xarke"
+  zh-TW: "關閉 Xarke"
+  zh-CN: "关闭 Xarke"
+  de: Xarke schließen
+  es: Cerrar Xarke
+  pt-BR: Fechar o Xarke
+  ja: Xarke を閉じる
 uninstall.step_service:
   en: "The search service"
   zh-TW: "搜尋服務"
@@ -10991,13 +10991,13 @@ uninstall.step_service:
   pt-BR: O serviço de pesquisa
   ja: 検索サービス
 uninstall.step_takeover:
-  en: "\"Open folders in Arke\" (folders open in File Explorer again)"
-  zh-TW: "「在 Arke 開啟資料夾」（資料夾改回由檔案總管開啟）"
-  zh-CN: "“在 Arke 中打开文件夹”（文件夹改回由文件资源管理器打开）"
-  de: "„Ordner in Arke öffnen“ (Ordner öffnen sich wieder im Datei-Explorer)"
-  es: "«Abrir carpetas en Arke» (las carpetas vuelven a abrirse en el Explorador de archivos)"
-  pt-BR: "\"Abrir pastas no Arke\" (as pastas voltam a abrir no Explorador de Arquivos)"
-  ja: "「フォルダーを Arke で開く」（フォルダーは再びエクスプローラーで開きます）"
+  en: "\"Open folders in Xarke\" (folders open in File Explorer again)"
+  zh-TW: "「在 Xarke 開啟資料夾」（資料夾改回由檔案總管開啟）"
+  zh-CN: "“在 Xarke 中打开文件夹”（文件夹改回由文件资源管理器打开）"
+  de: "„Ordner in Xarke öffnen“ (Ordner öffnen sich wieder im Datei-Explorer)"
+  es: "«Abrir carpetas en Xarke» (las carpetas vuelven a abrirse en el Explorador de archivos)"
+  pt-BR: "\"Abrir pastas no Xarke\" (as pastas voltam a abrir no Explorador de Arquivos)"
+  ja: "「フォルダーを Xarke で開く」（フォルダーは再びエクスプローラーで開きます）"
 uninstall.step_start_menu:
   en: "The Start menu shortcut"
   zh-TW: "開始功能表的捷徑"
@@ -11007,13 +11007,13 @@ uninstall.step_start_menu:
   pt-BR: O atalho do menu Iniciar
   ja: スタート メニューのショートカット
 uninstall.step_startup:
-  en: "The shortcut that starts Arke when you sign in"
-  zh-TW: "登入時啟動 Arke 的捷徑"
-  zh-CN: "登录时启动 Arke 的快捷方式"
-  de: Die Verknüpfung, die Arke bei der Anmeldung startet
-  es: El acceso directo que inicia Arke al iniciar sesión
-  pt-BR: O atalho que inicia o Arke ao entrar no Windows
-  ja: サインイン時に Arke を起動するショートカット
+  en: "The shortcut that starts Xarke when you sign in"
+  zh-TW: "登入時啟動 Xarke 的捷徑"
+  zh-CN: "登录时启动 Xarke 的快捷方式"
+  de: Die Verknüpfung, die Xarke bei der Anmeldung startet
+  es: El acceso directo que inicia Xarke al iniciar sesión
+  pt-BR: O atalho que inicia o Xarke ao entrar no Windows
+  ja: サインイン時に Xarke を起動するショートカット
 uninstall.step_passwords:
   en: "Saved SFTP and WebDAV passwords"
   zh-TW: "記住的 SFTP 與 WebDAV 密碼"
@@ -11087,29 +11087,29 @@ uninstall.step_keep_exe:
   pt-BR: "O programa permanece, pois foi instalado pelo %{manager}: remova-o com %{command}"
   ja: "%{manager} でインストールされたため、プログラムは残ります。%{command} で削除してください"
 uninstall.step_leave_to_setup:
-  en: "The program files, Start menu shortcut and entry in Settings › Apps go with Arke's uninstaller"
-  zh-TW: "程式檔案、開始功能表捷徑和「設定 › 應用程式」裡的項目，由 Arke 的解除安裝程式移除"
-  zh-CN: "程序文件、开始菜单快捷方式和“设置 › 应用”中的条目，由 Arke 的卸载程序移除"
-  de: Die Programmdateien, die Startmenü-Verknüpfung und der Eintrag unter Einstellungen › Apps werden vom Deinstallationsprogramm von Arke entfernt
-  es: Los archivos del programa, el acceso directo del menú Inicio y la entrada en Configuración › Aplicaciones se quitan con el desinstalador de Arke
-  pt-BR: Os arquivos do programa, o atalho do menu Iniciar e a entrada em Configurações › Aplicativos saem com o desinstalador do Arke
-  ja: プログラム ファイル、スタート メニューのショートカット、[設定] › [アプリ] の項目は、Arke のアンインストーラーで削除されます
+  en: "The program files, Start menu shortcut and entry in Settings › Apps go with Xarke's uninstaller"
+  zh-TW: "程式檔案、開始功能表捷徑和「設定 › 應用程式」裡的項目，由 Xarke 的解除安裝程式移除"
+  zh-CN: "程序文件、开始菜单快捷方式和“设置 › 应用”中的条目，由 Xarke 的卸载程序移除"
+  de: Die Programmdateien, die Startmenü-Verknüpfung und der Eintrag unter Einstellungen › Apps werden vom Deinstallationsprogramm von Xarke entfernt
+  es: Los archivos del programa, el acceso directo del menú Inicio y la entrada en Configuración › Aplicaciones se quitan con el desinstalador de Xarke
+  pt-BR: Os arquivos do programa, o atalho do menu Iniciar e a entrada em Configurações › Aplicativos saem com o desinstalador do Xarke
+  ja: プログラム ファイル、スタート メニューのショートカット、[設定] › [アプリ] の項目は、Xarke のアンインストーラーで削除されます
 uninstall.step_keep_shared:
-  en: "Another Arke stays at %{path}, so the search service, settings, saved passwords and index are kept for it"
-  zh-TW: "另一份 Arke 還在（%{path}），所以搜尋服務、設定、儲存的密碼和索引都留給它"
-  zh-CN: "另一份 Arke 还在（%{path}），所以搜索服务、设置、保存的密码和索引都留给它"
-  de: Ein anderes Arke bleibt unter %{path}, daher werden Suchdienst, Einstellungen, gespeicherte Kennwörter und Index dafür beibehalten
-  es: Otro Arke permanece en %{path}, por lo que se conservan para él el servicio de búsqueda, la configuración, las contraseñas guardadas y el índice
-  pt-BR: Outro Arke permanece em %{path}, então o serviço de pesquisa, as configurações, as senhas salvas e o índice são mantidos para ele
-  ja: 別の Arke が %{path} に残っているため、検索サービス、設定、保存したパスワード、インデックスはそちら用に残します
+  en: "Another Xarke stays at %{path}, so the search service, settings, saved passwords and index are kept for it"
+  zh-TW: "另一份 Xarke 還在（%{path}），所以搜尋服務、設定、儲存的密碼和索引都留給它"
+  zh-CN: "另一份 Xarke 还在（%{path}），所以搜索服务、设置、保存的密码和索引都留给它"
+  de: Ein anderes Xarke bleibt unter %{path}, daher werden Suchdienst, Einstellungen, gespeicherte Kennwörter und Index dafür beibehalten
+  es: Otro Xarke permanece en %{path}, por lo que se conservan para él el servicio de búsqueda, la configuración, las contraseñas guardadas y el índice
+  pt-BR: Outro Xarke permanece em %{path}, então o serviço de pesquisa, as configurações, as senhas salvas e o índice são mantidos para ele
+  ja: 別の Xarke が %{path} に残っているため、検索サービス、設定、保存したパスワード、インデックスはそちら用に残します
 uninstall.other_running:
-  en: "the Arke running now is another copy (%{path}), left open"
-  zh-TW: "正在執行的是另一份 Arke（%{path}），保持開著"
-  zh-CN: "正在运行的是另一份 Arke（%{path}），保持打开"
-  de: Das jetzt laufende Arke ist eine andere Kopie (%{path}) und bleibt geöffnet
-  es: el Arke en ejecución es otra copia (%{path}), se deja abierto
-  pt-BR: o Arke em execução agora é outra cópia (%{path}), deixada aberta
-  ja: 現在実行中の Arke は別のコピー (%{path}) のため、開いたままにします
+  en: "the Xarke running now is another copy (%{path}), left open"
+  zh-TW: "正在執行的是另一份 Xarke（%{path}），保持開著"
+  zh-CN: "正在运行的是另一份 Xarke（%{path}），保持打开"
+  de: Das jetzt laufende Xarke ist eine andere Kopie (%{path}) und bleibt geöffnet
+  es: el Xarke en ejecución es otra copia (%{path}), se deja abierto
+  pt-BR: o Xarke em execução agora é outra cópia (%{path}), deixada aberta
+  ja: 現在実行中の Xarke は別のコピー (%{path}) のため、開いたままにします
 uninstall.none:
   en: "nothing to remove"
   zh-TW: "沒有需要移除的"
@@ -11135,21 +11135,21 @@ uninstall.passwords_removed_other:
   pt-BR: "%{count} removidas"
   ja: "%{count} 件削除"
 uninstall.exe_later:
-  en: "deleted as soon as Arke has closed"
-  zh-TW: "Arke 關閉後就會刪除"
-  zh-CN: "Arke 关闭后即删除"
-  de: wird gelöscht, sobald Arke geschlossen ist
-  es: se elimina en cuanto Arke se cierre
-  pt-BR: excluído assim que o Arke fechar
-  ja: Arke を閉じた後すぐに削除されます
+  en: "deleted as soon as Xarke has closed"
+  zh-TW: "Xarke 關閉後就會刪除"
+  zh-CN: "Xarke 关闭后即删除"
+  de: wird gelöscht, sobald Xarke geschlossen ist
+  es: se elimina en cuanto Xarke se cierre
+  pt-BR: excluído assim que o Xarke fechar
+  ja: Xarke を閉じた後すぐに削除されます
 uninstall.still_running:
-  en: "Arke is still running; close it and try again"
-  zh-TW: "Arke 還在執行，請關閉後再試一次"
-  zh-CN: "Arke 仍在运行，请关闭后再试一次"
-  de: Arke läuft noch; schließen Sie es und versuchen Sie es erneut
-  es: Arke sigue en ejecución; ciérrelo y vuelva a intentarlo
-  pt-BR: O Arke ainda está em execução; feche-o e tente novamente
-  ja: Arke がまだ実行中です。閉じてからもう一度お試しください
+  en: "Xarke is still running; close it and try again"
+  zh-TW: "Xarke 還在執行，請關閉後再試一次"
+  zh-CN: "Xarke 仍在运行，请关闭后再试一次"
+  de: Xarke läuft noch; schließen Sie es und versuchen Sie es erneut
+  es: Xarke sigue en ejecución; ciérrelo y vuelva a intentarlo
+  pt-BR: O Xarke ainda está em execução; feche-o e tente novamente
+  ja: Xarke がまだ実行中です。閉じてからもう一度お試しください
 uninstall.exit_code:
   en: "not removed (exit code %{code})"
   zh-TW: "沒有移除（結束代碼 %{code}）"
@@ -11167,29 +11167,29 @@ uninstall.settings_unreadable:
   pt-BR: não foi possível ler o arquivo de configurações, então a opção foi deixada como estava
   ja: 設定ファイルを読み取れなかったため、設定はそのままにしました
 uninstall.refused:
-  en: "not deleted, %{path} is not Arke's own folder"
-  zh-TW: "沒有刪除，%{path} 不是 Arke 自己的資料夾"
-  zh-CN: "未删除，%{path} 不是 Arke 自己的文件夹"
-  de: nicht gelöscht, %{path} ist nicht der eigene Ordner von Arke
-  es: no se eliminó, %{path} no es la carpeta propia de Arke
-  pt-BR: não excluído, %{path} não é a pasta própria do Arke
-  ja: "%{path} は Arke 自身のフォルダーではないため、削除しませんでした"
+  en: "not deleted, %{path} is not Xarke's own folder"
+  zh-TW: "沒有刪除，%{path} 不是 Xarke 自己的資料夾"
+  zh-CN: "未删除，%{path} 不是 Xarke 自己的文件夹"
+  de: nicht gelöscht, %{path} ist nicht der eigene Ordner von Xarke
+  es: no se eliminó, %{path} no es la carpeta propia de Xarke
+  pt-BR: não excluído, %{path} não é a pasta própria do Xarke
+  ja: "%{path} は Xarke 自身のフォルダーではないため、削除しませんでした"
 uninstall.summary_ok:
-  en: "Arke was removed from this PC."
-  zh-TW: "已從這台電腦移除 Arke。"
-  zh-CN: "已从这台电脑卸载 Arke。"
-  de: Arke wurde von diesem PC entfernt.
-  es: Arke se quitó de este equipo.
-  pt-BR: O Arke foi removido deste computador.
-  ja: この PC から Arke を削除しました。
+  en: "Xarke was removed from this PC."
+  zh-TW: "已從這台電腦移除 Xarke。"
+  zh-CN: "已从这台电脑卸载 Xarke。"
+  de: Xarke wurde von diesem PC entfernt.
+  es: Xarke se quitó de este equipo.
+  pt-BR: O Xarke foi removido deste computador.
+  ja: この PC から Xarke を削除しました。
 uninstall.summary_failed:
-  en: "Arke was removed, but some steps didn't go through:"
-  zh-TW: "Arke 已移除，但有些步驟沒有完成："
-  zh-CN: "Arke 已卸载，但有些步骤没有完成："
-  de: "Arke wurde entfernt, aber einige Schritte sind fehlgeschlagen:"
-  es: "Arke se quitó, pero algunos pasos no se completaron:"
-  pt-BR: "O Arke foi removido, mas algumas etapas não foram concluídas:"
-  ja: "Arke を削除しましたが、完了しなかった手順があります:"
+  en: "Xarke was removed, but some steps didn't go through:"
+  zh-TW: "Xarke 已移除，但有些步驟沒有完成："
+  zh-CN: "Xarke 已卸载，但有些步骤没有完成："
+  de: "Xarke wurde entfernt, aber einige Schritte sind fehlgeschlagen:"
+  es: "Xarke se quitó, pero algunos pasos no se completaron:"
+  pt-BR: "O Xarke foi removido, mas algumas etapas não foram concluídas:"
+  ja: "Xarke を削除しましたが、完了しなかった手順があります:"
 
 # ─── Report a problem: privacy
 report.mask_names:
@@ -11755,7 +11755,7 @@ tabs.drop_into_window:
   pt-BR: Solte para mover para esta janela
   ja: 離すとこのウィンドウに移動します
 
-# ─── Access keys of Arke's own context menus: the letter only, in every language. The key is the
+# ─── Access keys of Xarke's own context menus: the letter only, in every language. The key is the
 # first such letter in the matching menu.* label (the key names are in the access_tests of
 # explorer_menu.rs); Chinese and Japanese write it after the text, as "(C)". "-" is no key.
 # Within one menu level every letter must differ (a unit test checks it for each language).

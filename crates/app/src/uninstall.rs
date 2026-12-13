@@ -9,8 +9,8 @@
 //! 4. Delete the Start menu and "Start with Windows" shortcuts.
 //! 5. Delete saved SFTP/WebDAV passwords (Credential Manager, `Arke:<host>`).
 //! 6. Clear the taskbar jump list.
-//! 7. Delete `%LOCALAPPDATA%\Arke` (index, log, downloaded updates) and, unless settings are
-//!    kept, `%APPDATA%\Arke` (settings, workspaces, trusted host keys).
+//! 7. Delete `%LOCALAPPDATA%\Xarke` (index, log, downloaded updates) and, unless settings are
+//!    kept, `%APPDATA%\Xarke` (settings, workspaces, trusted host keys).
 //! 8. Delete the exe once this process has exited (a hidden `cmd` that retries until the file is
 //!    free), unless Scoop or winget installed it: then the package manager owns it. A copy the
 //!    installer put in place is left to its uninstaller, which runs this with `--quiet` first and
@@ -265,12 +265,12 @@ pub(crate) enum Step {
     DeleteShortcut(Shortcut, PathBuf),
     ForgetPasswords,
     ClearJumpList,
-    /// `%LOCALAPPDATA%\Arke`: rebuilt by Arke, nothing of the user's.
+    /// `%LOCALAPPDATA%\Xarke`: rebuilt by Arke, nothing of the user's.
     DeleteData(PathBuf),
-    /// `%APPDATA%\Arke`: settings, workspaces, trusted host keys.
+    /// `%APPDATA%\Xarke`: settings, workspaces, trusted host keys.
     DeleteSettings(PathBuf),
     KeepSettings(PathBuf),
-    /// `%APPDATA%\Arke` kept although it was to be deleted: handing folders back failed, and the
+    /// `%APPDATA%\Xarke` kept although it was to be deleted: handing folders back failed, and the
     /// backup of what to put back is in it. Running the removal again can then finish (#360).
     KeepForRetry(PathBuf),
     DeleteExe(PathBuf),
@@ -286,7 +286,7 @@ pub(crate) fn plan(m: &Machine, keep_settings: bool) -> Vec<Step> {
     if let Some(other) = m.others.first() {
         return plan_with_other_copy(m, other);
     }
-    let arke = |base: &PathBuf| base.join("Arke");
+    let arke = |base: &PathBuf| base.join(crate::paths::APP_DIR);
     let mut steps = vec![Step::QuitArke];
     if m.service {
         steps.push(Step::RemoveService);
@@ -343,7 +343,7 @@ fn plan_with_other_copy(m: &Machine, other: &Path) -> Vec<Step> {
             settings: m
                 .appdata
                 .as_ref()
-                .map(|a| a.join("Arke").join("settings.json")),
+                .map(|a| a.join(crate::brand::DIR).join("settings.json")),
         });
     }
     if let Some(appdata) = &m.appdata {
@@ -377,14 +377,18 @@ pub(crate) enum Refused {
     NotArke(PathBuf),
 }
 
-/// Checks that `folder` is Arke's own: `<base>\Arke`, where `base` is an absolute folder below a
-/// drive root and not the folder holding user profiles (`C:\Users`).
+/// Checks that `folder` is Xarke's own: `<base>\Xarke` (or the pre-rename `<base>\Arke`), where
+/// `base` is an absolute folder below a drive root and not the folder holding user profiles
+/// (`C:\Users`).
 pub(crate) fn check_folder(folder: &Path) -> Result<(), Refused> {
     let refuse = || Refused::NotArke(folder.to_path_buf());
     let named_arke = folder
         .file_name()
         .and_then(|n| n.to_str())
-        .is_some_and(|n| n.eq_ignore_ascii_case("Arke"));
+        .is_some_and(|n| {
+            n.eq_ignore_ascii_case(crate::brand::DIR)
+                || n.eq_ignore_ascii_case(crate::brand::LEGACY_DIR)
+        });
     let base = folder.parent().ok_or_else(refuse)?;
     let base_is_root = base.parent().is_none();
     let base_holds_profiles = base
@@ -687,7 +691,10 @@ fn message_box(text: &str, ask: bool, warning: bool) -> bool {
     };
     use windows::core::PCWSTR;
     let text: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
-    let title: Vec<u16> = "Arke".encode_utf16().chain(std::iter::once(0)).collect();
+    let title: Vec<u16> = crate::brand::NAME
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
     let mut style = MB_SETFOREGROUND;
     style |= if ask { MB_YESNO | MB_DEFBUTTON2 } else { MB_OK };
     style |= if ask || warning {
@@ -854,19 +861,19 @@ mod tests {
                 Step::DeleteShortcut(
                     Shortcut::StartMenu,
                     PathBuf::from(
-                        r"C:\Users\me\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Arke.lnk"
+                        r"C:\Users\me\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Xarke.lnk"
                     )
                 ),
                 Step::DeleteShortcut(
                     Shortcut::Startup,
                     PathBuf::from(
-                        r"C:\Users\me\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Arke.lnk"
+                        r"C:\Users\me\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Xarke.lnk"
                     )
                 ),
                 Step::ForgetPasswords,
                 Step::ClearJumpList,
-                Step::DeleteData(PathBuf::from(r"C:\Users\me\AppData\Local\Arke")),
-                Step::DeleteSettings(PathBuf::from(r"C:\Users\me\AppData\Roaming\Arke")),
+                Step::DeleteData(PathBuf::from(r"C:\Users\me\AppData\Local\Xarke")),
+                Step::DeleteSettings(PathBuf::from(r"C:\Users\me\AppData\Roaming\Xarke")),
                 Step::DeleteExe(PathBuf::from(r"C:\Users\me\AppData\Tools\arke.exe")),
             ]
         );
@@ -890,19 +897,19 @@ mod tests {
                     Step::KeepShared(other.clone()),
                     Step::RestoreFolderHandler {
                         settings: Some(PathBuf::from(
-                            r"C:\Users\me\AppData\Roaming\Arke\settings.json"
+                            r"C:\Users\me\AppData\Roaming\Xarke\settings.json"
                         )),
                     },
                     Step::DeleteShortcut(
                         Shortcut::StartMenu,
                         PathBuf::from(
-                            r"C:\Users\me\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Arke.lnk"
+                            r"C:\Users\me\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Xarke.lnk"
                         )
                     ),
                     Step::DeleteShortcut(
                         Shortcut::Startup,
                         PathBuf::from(
-                            r"C:\Users\me\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Arke.lnk"
+                            r"C:\Users\me\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Xarke.lnk"
                         )
                     ),
                     Step::DeleteExe(PathBuf::from(r"C:\Users\me\AppData\Tools\arke.exe")),
@@ -972,7 +979,7 @@ mod tests {
                 .any(|s| matches!(s, Step::DeleteShortcut(Shortcut::StartMenu, _))),
             "the installer's shortcut goes with its uninstaller"
         );
-        assert!(steps.contains(&Step::DeleteSettings(root.join("Roaming").join("Arke"))));
+        assert!(steps.contains(&Step::DeleteSettings(root.join("Roaming").join("Xarke"))));
         assert!(
             steps
                 .iter()
@@ -993,11 +1000,11 @@ mod tests {
         );
         assert!(steps.contains(&Step::RestoreFolderHandler {
             settings: Some(PathBuf::from(
-                r"C:\Users\me\AppData\Roaming\Arke\settings.json"
+                r"C:\Users\me\AppData\Roaming\Xarke\settings.json"
             ))
         }));
         assert!(steps.contains(&Step::KeepSettings(PathBuf::from(
-            r"C:\Users\me\AppData\Roaming\Arke"
+            r"C:\Users\me\AppData\Roaming\Xarke"
         ))));
         assert!(
             !steps.iter().any(|s| matches!(s, Step::DeleteSettings(_))),
@@ -1037,7 +1044,7 @@ mod tests {
                 .any(|s| matches!(s, Step::DeleteShortcut(..) | Step::DeleteSettings(_)))
         );
         assert!(steps.contains(&Step::DeleteData(PathBuf::from(
-            r"C:\Temp\arke-test\Local\Arke"
+            r"C:\Temp\arke-test\Local\Xarke"
         ))));
     }
 

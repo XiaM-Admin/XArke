@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/arke-app/backend/index.md", "reason": "App backend spec index and pre-development checklist"}
+{"file": ".trellis/spec/arke-app/backend/directory-structure.md", "reason": "Where startup, paths and installer code live"}
+{"file": ".trellis/spec/arke-app/backend/error-handling.md", "reason": "Error and logging conventions for migration and update code"}
+{"file": ".trellis/spec/arke-app/backend/startup-relaunch.md", "reason": "Startup order, resident handoff and update relaunch rules"}
+{"file": ".trellis/spec/arke-app/backend/folder-open-routing.md", "reason": "Folder association registration and sync behavior"}

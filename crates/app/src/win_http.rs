@@ -200,7 +200,7 @@ fn fetch(
     }
     // Resolve 10 s, connect 15 s, send and receive 30 s each.
     let session = Session::open(
-        &format!("Arke/{}", crate::build_info::VERSION),
+        &format!("{}/{}", crate::brand::NAME, crate::build_info::VERSION),
         proxy,
         15_000,
     )?;

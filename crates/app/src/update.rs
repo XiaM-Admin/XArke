@@ -3,7 +3,7 @@
 //!
 //! - Channels: stable sees stable only; RC sees RC and stable; nightly sees everything. Versions
 //!   compare by SemVer (`0.2.0-nightly.20261110` < `0.2.0-rc.1` < `0.2.0`).
-//! - Downloads go to `%LOCALAPPDATA%\Arke\updates` and are installed only with a valid signature
+//! - Downloads go to `%LOCALAPPDATA%\Xarke\updates` and are installed only with a valid signature
 //!   from Arke's update key (`update_sig.rs`); the notes shown about an update are signed too.
 //! - Swap: a running exe can be renamed on Windows, so `arke.exe` -> `arke.exe.old` and the new one
 //!   becomes `arke.exe`, rolled back on failure. Then start the new one
@@ -159,13 +159,19 @@ pub(crate) const ARCH_SUFFIX: &str = if cfg!(target_arch = "aarch64") {
     ""
 };
 
-/// Whether `name` is the exe for `version` built for the architecture with `suffix`.
+/// Whether `name` is the exe for `version` built for the architecture with `suffix`. The
+/// pre-rename `arke-` name stays readable for the one release that publishes both.
 fn is_exe_for(name: &str, version: &str, suffix: &str) -> bool {
-    name.eq_ignore_ascii_case(&format!("arke-{version}{suffix}.exe"))
+    let current = format!("{}-{version}{suffix}.exe", crate::brand::ASSET_PREFIX);
+    let legacy = format!(
+        "{}-{version}{suffix}.exe",
+        crate::brand::LEGACY_ASSET_PREFIX
+    );
+    name.eq_ignore_ascii_case(&current) || name.eq_ignore_ascii_case(&legacy)
 }
 
-/// Added to the asset name for the installer (`installer/arke.iss`): `arke-<version>-setup.exe`,
-/// `arke-<version>-arm64-setup.exe`.
+/// Added to the asset name for the installer (`installer/arke.iss`): `xarke-<version>-setup.exe`,
+/// `xarke-<version>-arm64-setup.exe`.
 const SETUP_SUFFIX: &str = "-setup";
 
 /// Pick from the GitHub releases list the newest one visible on this channel, newer than `current`,
@@ -279,7 +285,7 @@ pub(crate) fn check(channel: Channel) -> Result<Option<Release>, UpdateError> {
 
 /// Release asset name of the notes Arke shows about `version` (`cargo xtask publish` signs it).
 fn notes_asset(version: &str) -> String {
-    format!("arke-{version}-notes.md")
+    format!("{}-{version}-notes.md", crate::brand::ASSET_PREFIX)
 }
 
 /// `release` with the notes from the signed notes file instead of the release's text, which
@@ -370,7 +376,7 @@ fn pick_from_feed_for(
             continue;
         }
         let number = tag.strip_prefix('v').unwrap_or(tag);
-        let exe_name = format!("arke-{number}{suffix}.exe");
+        let exe_name = format!("{}-{number}{suffix}.exe", crate::brand::ASSET_PREFIX);
         let exe_url = format!("https://github.com/{repo}/releases/download/{tag}/{exe_name}");
         let content = entry
             .split_once("<content type=\"html\">")
@@ -639,10 +645,12 @@ pub(crate) fn downloaded_version(name: &str, suffix: &str) -> Option<Version> {
 /// [`downloaded_version`] as written in the name (`0.4.0-rc.2`).
 pub(crate) fn downloaded_number<'a>(name: &'a str, suffix: &str) -> Option<&'a str> {
     let version = name
-        .strip_prefix("arke-")?
+        .strip_prefix(crate::brand::ASSET_PREFIX)
+        .or_else(|| name.strip_prefix(crate::brand::LEGACY_ASSET_PREFIX))?
+        .strip_prefix('-')?
         .strip_suffix(".exe")?
         .strip_suffix(suffix)?;
-    // `arke-0.4.0-setup.exe` is no single exe of a version `0.4.0-setup`.
+    // `xarke-0.4.0-setup.exe` is no single exe of a version `0.4.0-setup`.
     if version.ends_with(SETUP_SUFFIX) || version.ends_with("-arm64") {
         return None;
     }
@@ -1329,14 +1337,14 @@ mod tests {
 
         let stable = pick_from_feed_for(&feed, "o/r", Channel::Stable, &current, "").unwrap();
         assert_eq!(stable.version, "0.6.1");
-        assert_eq!(stable.exe_name, "arke-0.6.1.exe");
+        assert_eq!(stable.exe_name, "xarke-0.6.1.exe");
         assert_eq!(
             stable.exe_url,
-            "https://github.com/o/r/releases/download/v0.6.1/arke-0.6.1.exe"
+            "https://github.com/o/r/releases/download/v0.6.1/xarke-0.6.1.exe"
         );
         assert_eq!(
             stable.sha_url.as_deref(),
-            Some("https://github.com/o/r/releases/download/v0.6.1/arke-0.6.1.exe.sha256")
+            Some("https://github.com/o/r/releases/download/v0.6.1/xarke-0.6.1.exe.sha256")
         );
         assert_eq!(stable.page, "https://github.com/o/r/releases/tag/v0.6.1");
         assert_eq!(
@@ -1348,7 +1356,7 @@ mod tests {
         assert_eq!(rc.version, "0.6.2-rc.1");
         assert_eq!(
             rc.exe_url,
-            "https://github.com/o/r/releases/download/v0.6.2-rc.1/arke-0.6.2-rc.1-arm64-setup.exe"
+            "https://github.com/o/r/releases/download/v0.6.2-rc.1/xarke-0.6.2-rc.1-arm64-setup.exe"
         );
         assert!(pick_from_feed_for(&feed, "o/r", Channel::Stable, &v("0.6.1"), "").is_none());
         assert!(pick_from_feed_for("<html>", "o/r", Channel::Stable, &current, "").is_none());
@@ -1438,7 +1446,8 @@ mod tests {
         }
         assert!(pick(&json, Channel::Stable, &v("0.3.0")).is_none_or(|r| !r.version.contains('-')));
         let latest =
-            pick_from_feed_for(&feed, "XiaM-Admin/XArke", Channel::Stable, &v("0.5.2"), "").unwrap();
+            pick_from_feed_for(&feed, "XiaM-Admin/XArke", Channel::Stable, &v("0.5.2"), "")
+                .unwrap();
         let sha = crate::win_http::get_text(latest.sha_url.as_deref().unwrap(), &[]).unwrap();
         assert_eq!(sha.split_whitespace().next().map(str::len), Some(64));
         assert!(latest.notes.starts_with("### ") && latest.notes.contains("\n\n### "));
@@ -1452,7 +1461,8 @@ mod tests {
     fn live_download_through_a_proxy() {
         let proxy = std::env::var("ARKE_TEST_PROXY").expect("ARKE_TEST_PROXY=host:port");
         crate::update_route::set(&proxy);
-        let url = "https://github.com/XiaM-Admin/XArke/releases/download/v0.8.1/arke-0.8.1-setup.exe";
+        let url =
+            "https://github.com/XiaM-Admin/XArke/releases/download/v0.8.1/arke-0.8.1-setup.exe";
         let tmp_dir = tempfile::tempdir().unwrap();
         let path = tmp_dir.path().join("arke-live-route.exe");
         let mut file = std::fs::OpenOptions::new()

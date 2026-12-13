@@ -137,7 +137,7 @@ fn choosing_this_pc_opens_the_search_tab_beside_the_folder(cx: &mut TestAppConte
     );
     assert_eq!(
         ws.update(cx, |ws, cx| ws.window_title(cx)),
-        format!("{} - Arke", t!("tab.computer_search")),
+        format!("{} - Xarke", t!("tab.computer_search")),
         "the window title names the search"
     );
     assert!(box_focused(&search, cx), "the search box has the cursor");

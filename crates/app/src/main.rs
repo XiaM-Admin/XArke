@@ -355,7 +355,7 @@ fn main() -> std::process::ExitCode {
     if args.get(1).map(String::as_str) == Some(INDEXD_ARG) {
         return arke_indexd::cli::run(args[2..].to_vec(), Some(INDEXD_ARG));
     }
-    // Before app_main: no log file (it would hold %LOCALAPPDATA%\Arke open), residency or window.
+    // Before app_main: no log file (it would hold %LOCALAPPDATA%\Xarke open), residency or window.
     if args.get(1).map(String::as_str) == Some(uninstall::ARG) {
         rust_i18n::set_locale(&win::ui_locale());
         return uninstall::run_cli(&args[2..]);
@@ -400,6 +400,12 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::SUCCESS;
     }
     let mut args = parse_args();
+    // Before anything resolves a profile path: move `%APPDATA%\Arke` and `%LOCALAPPDATA%\Arke`
+    // to their Xarke names. `--bench index` promises not to touch the real profile.
+    if args.bench != Some(BenchArg::Index) {
+        paths::migrate_legacy_profile();
+        win::remove_legacy_shortcuts();
+    }
     // As the folder handler the shell hands over every folder, virtual ones included: what Arke
     // can't show goes to Explorer right away, before anything is initialized.
     if let Some(target) = args.path.as_deref().and_then(Path::to_str) {
@@ -463,6 +469,9 @@ fn app_main(mut args: Args) {
     }
     let launched_unix_ms = unix_ms_now();
     crashlog::init();
+    for note in paths::take_migration_notes() {
+        log::info!("profile migration: {note}");
+    }
     motion::refresh_system_setting();
     scrollbar::refresh_system_setting();
     rust_i18n::set_locale(&win::ui_locale());
@@ -2132,7 +2141,7 @@ fn api_cli_reply(json: &str) -> Vec<u8> {
 fn api_unavailable() -> Vec<u8> {
     api::error_reply(&api::ApiError::new(
         api::ErrorCode::Unavailable,
-        "Arke did not answer in time",
+        format!("{} did not answer in time", crate::brand::NAME),
     ))
 }
 
@@ -2527,7 +2536,7 @@ fn open_workspace_window(
             // The title bar is drawn by us (the frame's top bar); the system keeps only the border
             // and snap layouts.
             titlebar: Some(TitlebarOptions {
-                title: Some("Arke".into()),
+                title: Some(crate::brand::NAME.into()),
                 appears_transparent: true,
                 ..Default::default()
             }),

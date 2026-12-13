@@ -5,7 +5,7 @@
 //! - Items that no longer exist stay listed as missing until removed. Existence is rechecked on a
 //!   background thread (on activation, after file operations, when the shelf opens).
 //! - Items moved out of the shelf leave it once the move is done; copies stay.
-//! - Kept across restarts in `%APPDATA%\Arke\shelf.json`, read and written on background threads
+//! - Kept across restarts in `%APPDATA%\Xarke\shelf.json`, read and written on background threads
 //!   only (like the folder views; see `folder_views.rs` for why it isn't in `settings.json`).
 //! - The shelf can hold a password (a salted, iterated SHA-256 hash in the same file). With one,
 //!   the items are sealed in every window until it is entered, and every start begins sealed. This
@@ -325,7 +325,7 @@ fn save(path: &Path, items: Vec<ShelfItem>, lock: Option<LockConfig>) -> Result<
     arke_core::fs::replace_file(path, &tmp, json).map_err(write_err)
 }
 
-/// `%APPDATA%\Arke\shelf.json`, next to the settings.
+/// `%APPDATA%\Xarke\shelf.json`, next to the settings.
 pub(crate) fn default_path() -> Option<PathBuf> {
     crate::paths::roaming_file("shelf.json")
 }

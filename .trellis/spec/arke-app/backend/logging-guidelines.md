@@ -6,7 +6,7 @@
 
 ## 2. Destination
 
-- Release builds: `%LOCALAPPDATA%\Arke\arke.log`, written by a background thread; the file restarts at 512 KB.
+- Release builds: `%LOCALAPPDATA%\Xarke\arke.log`, written by a background thread; the file restarts at 512 KB.
 - Debug builds: stderr. `ARKE_LOG_STDERR` forces stderr in release too.
 - Panics log the thread name; hard crashes log exception code, address and faulting module before Windows handles them.
 - Before a panic or hard crash, the writer thread is flushed (`crashlog::flush` with a short timeout) so the last lines survive.

@@ -41,8 +41,8 @@ jobs:
       - name: test
         run: cargo nextest run --locked --workspace --profile ci
 
-  # The release has arke-<version>.exe (x64) and arke-<version>-arm64.exe, their installers
-  # arke-<version>[-arm64]-setup.exe, each with a .sha256, and THIRD_PARTY_LICENSES.md. Each architecture builds in its own job, at the same time (fat
+  # The release has xarke-<version>.exe (x64) and xarke-<version>-arm64.exe, their installers
+  # xarke-<version>[-arm64]-setup.exe, each with a .sha256, and THIRD_PARTY_LICENSES.md. Each architecture builds in its own job, at the same time (fat
   # LTO makes each one long); ARM64 is cross-compiled (the runner image has the MSVC ARM64 build
   # tools). Tests run on x64 only.
   build:
@@ -83,7 +83,9 @@ jobs:
           ARCH: ${{ matrix.arch }}
           ARKE_REQUIRE_SETUP: "1"
         run: |
-          args=("$CHANNEL" --arch "$ARCH")
+          # --legacy-assets publishes the pre-rename arke-* names for the 0.43 bridge;
+          # drop it once 0.43 is out.
+          args=("$CHANNEL" --arch "$ARCH" --legacy-assets)
           if [ -n "$NUMBER" ]; then args+=(--number "$NUMBER"); fi
           cargo xtask build "${args[@]}"
           ls -l dist
@@ -94,7 +96,7 @@ jobs:
         shell: bash
         run: |
           budget=$(grep -E '^[0-9]+$' .github/perf/exe-size-budget | head -n 1)
-          for exe in dist/arke-*.exe; do
+          for exe in dist/xarke-*.exe; do
             case "$exe" in *-setup.exe) continue ;; esac
             size=$(stat -c %s "$exe")
             echo "$exe: $size bytes, budget $budget"
@@ -154,6 +156,7 @@ jobs:
           CHANNEL: ${{ needs.test.outputs.channel }}
           NUMBER: ${{ needs.test.outputs.number }}
         run: |
-          args=("$CHANNEL")
+          # The same 0.43 bridge: upload arke-* aliases next to xarke-*.
+          args=("$CHANNEL" --legacy-assets)
           if [ -n "$NUMBER" ]; then args+=(--number "$NUMBER"); fi
           xtask-bin/xtask.exe publish "${args[@]}" --prebuilt

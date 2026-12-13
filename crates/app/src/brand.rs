@@ -1,4 +1,4 @@
-//! Arke's mark in the UI: 16 px at the top of the sidebar and a larger one on the About page.
+//! Xarke's mark in the UI: 16 px at the top of the sidebar and a larger one on the About page.
 //!
 //! The mark is multi-color, so it is a PNG (`cargo run -p genicon` renders it from the SVGs at 2x)
 //! rather than an SVG drawn as a one-color mask like the UI icons.
@@ -8,6 +8,20 @@ use std::sync::{Arc, LazyLock};
 use gpui::{AnyElement, Image, ImageFormat, IntoElement, ParentElement, Styled, div, img};
 
 use crate::theme;
+
+/// The product name users see (window title, tray, About, diagnostics).
+pub(crate) const NAME: &str = "Xarke";
+/// The profile folder under `%APPDATA%` / `%LOCALAPPDATA%` / `%TEMP%`.
+pub(crate) const DIR: &str = "Xarke";
+/// Release asset prefix (`xarke-<version>.exe`).
+pub(crate) const ASSET_PREFIX: &str = "xarke";
+/// The folder in `%TEMP%` that holds drops while they are taken.
+pub(crate) const DROP_DIR: &str = "Xarke drops";
+/// The names used before the rename; only migration and the bridge release read them.
+pub(crate) const LEGACY_NAME: &str = "Arke";
+pub(crate) const LEGACY_DIR: &str = "Arke";
+pub(crate) const LEGACY_ASSET_PREFIX: &str = "arke";
+pub(crate) const LEGACY_DROP_DIR: &str = "Arke drops";
 
 static SMALL: LazyLock<Arc<Image>> =
     LazyLock::new(|| png(include_bytes!("../assets/brand/arke-32.png")));

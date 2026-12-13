@@ -2579,7 +2579,7 @@ fn about_header() -> AnyElement {
                     div()
                         .text_size(theme::fs_20())
                         .font_weight(theme::FW_STRONG)
-                        .child("Arke"),
+                        .child(crate::brand::NAME),
                 )
                 .child(
                     div()
@@ -2662,7 +2662,7 @@ fn about_link(
         .into_any_element()
 }
 
-/// "Licenses": writes the embedded license texts to `%LOCALAPPDATA%\Arke` as a `.txt`, which every
+/// "Licenses": writes the embedded license texts to `%LOCALAPPDATA%\Xarke` as a `.txt`, which every
 /// PC can open (Notepad by default), and opens it. The native components Arke ships (the video
 /// engine's libVLC and its plugins) are not Rust crates, so the notices' summary is written after
 /// the generated crate texts. On a background thread.

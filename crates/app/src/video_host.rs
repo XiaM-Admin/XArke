@@ -653,9 +653,10 @@ pub(crate) fn open(
     // The exe may be mid-swap for an update: a host launched from it could run mixed bytes.
     // Playback starts again after the restart.
     if crate::update::is_replacing() {
-        return Err(ShellError::Host(
-            "Arke is updating; video plays again after the restart".into(),
-        ));
+        return Err(ShellError::Host(format!(
+            "{} is updating; video plays again after the restart",
+            crate::brand::NAME
+        )));
     }
     // First use unpacks the bundled runtime; on every later start this is a verified directory
     // lookup. Called here, on the background thread that opens the player, so the wait never

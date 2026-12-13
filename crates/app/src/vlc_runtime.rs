@@ -547,12 +547,7 @@ fn manifest_hash(manifest: &Manifest) -> String {
 }
 
 fn cache_root() -> Option<PathBuf> {
-    Some(
-        PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
-            .join("Arke")
-            .join("runtimes")
-            .join("vlc"),
-    )
+    Some(crate::paths::local_dir()?.join("runtimes").join("vlc"))
 }
 
 fn plain_metadata(file: &File, directory: bool) -> Result<std::fs::Metadata, String> {

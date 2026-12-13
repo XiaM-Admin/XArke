@@ -24,12 +24,12 @@
   credentials and no second signing key.
 - Only after that does the runtime module unpack, verify every file (VLC) or the DLL hash
   (PDFium), and publish atomically into the existing cache layout:
-  - `%LOCALAPPDATA%\Arke\runtimes\vlc\<version>\<arch>\<manifest-hash>\`
-  - `%LOCALAPPDATA%\Arke\pdfium\<version>-<arch>\`
+  - `%LOCALAPPDATA%\Xarke\runtimes\vlc\<version>\<arch>\<manifest-hash>\`
+  - `%LOCALAPPDATA%\Xarke\pdfium\<version>-<arch>\`
 - The cache identity is derived from the catalog manifest, so a user upgrading from an embedded
   build with the same payload hits the existing directory; a changed payload gets a new directory
   and the old one is never loaded by the new exe.
-- `%LOCALAPPDATA%\Arke\packs\<id>-<slot>-<arch>-<hash>.zip` holds the verified archive while it is
+- `%LOCALAPPDATA%\Xarke\packs\<id>-<slot>-<arch>-<hash>.zip` holds the verified archive while it is
   needed; the runtime deletes it after publishing (the unpacked tree is what playback uses).
 - A tampered or mismatched object can never become a loaded DLL; `packs::import_file` (offline
   pack) goes through the same check.
@@ -58,5 +58,5 @@
 
 - `packs::tests` cover archive hash/length/catalog parsing.
 - `vlc_runtime` keeps its publish/lock/identity tests unchanged; the download path reuses them.
-- Manual: clean `%LOCALAPPDATA%\Arke`, open a video (progress → plays), open a PDF, go offline
+- Manual: clean `%LOCALAPPDATA%\Xarke`, open a video (progress → plays), open a PDF, go offline
   (clear error + import), tamper an object (refused), two windows at once (one publish).

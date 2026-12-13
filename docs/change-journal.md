@@ -1,32 +1,32 @@
-# The NTFS change journal and Arke
+# The NTFS change journal and Xarke
 
 Every NTFS drive keeps a change journal (the USN journal): a running list of the files and folders
-that were created, renamed, changed or deleted on it. Windows keeps it, not Arke, and one journal is
+that were created, renamed, changed or deleted on it. Windows keeps it, not Xarke, and one journal is
 shared by every program that reads it, such as Windows Search, backup tools and Everything.
 
-## How Arke uses it
+## How Xarke uses it
 
-Only with the optional search service (Settings › Search › Live updates (background service)). Arke stores how far it
+Only with the optional search service (Settings › Search › Live updates (background service)). Xarke stores how far it
 had read along with its index; when it starts again, it reads what changed while it was closed and
-the index is current at once. Without the service, Arke doesn't read the journal at all and keeps
+the index is current at once. Without the service, Xarke doesn't read the journal at all and keeps
 the index current with folder watching instead.
 
-Arke only reads the journal. It never changes its size and never deletes it.
+Xarke only reads the journal. It never changes its size and never deletes it.
 
 ## When the journal doesn't reach back far enough
 
 The journal has a maximum size, 32 MB by default on most drives: roughly a day of normal use, a few
-hours on a very busy drive. Once it is full, the oldest entries are dropped. If Arke was closed
-longer than that, or the journal was deleted or replaced, Arke can't tell what changed and rebuilds
+hours on a very busy drive. Once it is full, the oldest entries are dropped. If Xarke was closed
+longer than that, or the journal was deleted or replaced, Xarke can't tell what changed and rebuilds
 that index instead: with the search service it reads the drive's file table directly, which takes
 about 10 to 40 seconds for a few million files. The previous index keeps answering searches
 meanwhile. This is expected and not an error; the log says why it happened
 (`global search: rebuilding C:\: ...`).
 
-Leaving Arke running in the tray (Settings › Startup › Keep running after closing windows) means it
+Leaving Xarke running in the tray (Settings › Startup › Keep running after closing windows) means it
 keeps reading as changes happen, so this rarely comes up.
 
-## Why Arke no longer offers to make the journal larger
+## Why Xarke no longer offers to make the journal larger
 
 Earlier versions let you raise the journal size in Settings. Windows can make an existing journal
 larger, but it never makes one smaller again: asked for a smaller size, it keeps the current one
@@ -35,7 +35,7 @@ waiting, filling the journal until Windows trimmed it, and remounting the drive;
 at its larger size every time (see [#150](https://github.com/XiaM-Admin/XArke/issues/150)).
 
 Since the journal is shared, a larger one is a change to your system that other programs see too,
-and since rebuilding Arke's index takes seconds, Arke doesn't need it.
+and since rebuilding Xarke's index takes seconds, Xarke doesn't need it.
 
 ## Going back to the default size
 
@@ -58,5 +58,5 @@ fsutil usn createjournal m=0 a=0 D:
 What this does to other programs: every program that reads the journal sees a new one and has to
 look through the drive again to know what changed. Windows Search re-indexes the folders it
 covers, backup tools that use the journal may compare files on their next run instead of using the
-journal, and Everything and Arke rebuild their indexes. Your files and settings are not touched.
+journal, and Everything and Xarke rebuild their indexes. Your files and settings are not touched.
 Don't do this on a server that uses DFS Replication: it resynchronizes the replicated folders.
