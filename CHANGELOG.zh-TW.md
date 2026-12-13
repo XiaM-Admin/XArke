@@ -2,6 +2,12 @@
 
 由 `cargo xtask version` 從 `.changeset/` 的檔案產生；英文版是 [CHANGELOG.md](CHANGELOG.md)。
 
+## 0.43.3 (2026-12-13)
+
+### 修正
+
+- 首次安裝 PDF 引擎時，同時開啟多個預覽不再互相干擾
+
 ## 0.43.2 (2026-12-13)
 
 ### 修正
