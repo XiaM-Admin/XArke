@@ -146,6 +146,8 @@ pub(crate) struct Release {
     pub(crate) sha_url: Option<String>,
     /// `.minisig` download URL: the signature the download must have (`update_sig.rs`)
     pub(crate) sig_url: String,
+    /// The same asset on the official mirror (`update_mirror.rs`), tried before GitHub
+    pub(crate) mirror: Option<crate::update_mirror::Mirror>,
     /// Release notes (Markdown) and web page
     pub(crate) notes: String,
     pub(crate) page: String,
@@ -204,6 +206,17 @@ pub(crate) fn is_setup(path: &Path) -> bool {
 
 /// [`pick`] for the architecture whose assets end in `suffix`.
 fn pick_for(json: &str, channel: Channel, current: &Version, suffix: &str) -> Option<Release> {
+    pick_for_at(json, channel, current, suffix, build_info::RELEASES_MIRROR)
+}
+
+/// [`pick_for`] against the mirror `base` (empty: GitHub only), so tests cover the URLs.
+fn pick_for_at(
+    json: &str,
+    channel: Channel,
+    current: &Version,
+    suffix: &str,
+    mirror_base: &str,
+) -> Option<Release> {
     let list: serde_json::Value = serde_json::from_str(json).ok()?;
     let mut best: Option<(Version, Release)> = None;
     for item in list.as_array()? {
@@ -240,17 +253,25 @@ fn pick_for(json: &str, channel: Channel, current: &Version, suffix: &str) -> Op
             .as_str()
             .unwrap_or_default()
             .to_string();
+        let version_text = item["tag_name"]
+            .as_str()
+            .unwrap_or_default()
+            .trim_start_matches('v')
+            .to_string();
+        let mirror = crate::update_mirror::Mirror::at(
+            mirror_base,
+            &version_text,
+            &exe_name,
+            sha_url.is_some(),
+        );
         let release = Release {
-            version: item["tag_name"]
-                .as_str()
-                .unwrap_or_default()
-                .trim_start_matches('v')
-                .to_string(),
+            version: version_text,
             sig_url: format!("{exe_url}.minisig"),
             exe_url,
             exe_name,
             size: exe["size"].as_u64().unwrap_or(0),
             sha_url,
+            mirror,
             notes: item["body"].as_str().unwrap_or_default().to_string(),
             page: item["html_url"].as_str().unwrap_or_default().to_string(),
         };
@@ -382,10 +403,12 @@ fn pick_from_feed_for(
             .split_once("<content type=\"html\">")
             .and_then(|(_, rest)| rest.split_once("</content>"))
             .map_or("", |(content, _)| content);
+        let mirror = crate::update_mirror::Mirror::for_version(number, &exe_name, true);
         let release = Release {
             version: number.to_owned(),
             sha_url: Some(format!("{exe_url}.sha256")),
             sig_url: format!("{exe_url}.minisig"),
+            mirror,
             exe_url,
             exe_name,
             // Not in the feed: the download tells it.
@@ -470,6 +493,8 @@ pub(crate) fn download(
 
 /// [`download`] into `dir`, continuing the partial download (`.part`) an earlier try left;
 /// partial downloads of other versions are stale and go. `progress` returns `false` to stop.
+/// The official mirror (`update_mirror.rs`) is tried first; any failure there falls back to the
+/// route/GitHub path, but a caller stop never does.
 pub(crate) fn download_to(
     dir: &Path,
     release: &Release,
@@ -484,8 +509,39 @@ pub(crate) fn download_to(
             let _ = std::fs::remove_file(path);
         }
     }
-    // Through the route first; a route that hands out something else (a mirror's error page
-    // with status 200) gets one more try straight from GitHub.
+    match &release.mirror {
+        Some(mirror) => match crate::update_mirror::download(release, mirror, &part, progress) {
+            Ok(()) => {
+                log::info!("update {}: downloaded from the mirror", release.version);
+            }
+            Err(crate::update_mirror::Stop::Caller) => {
+                return Err(crate::win_http::HttpError::Stopped.into());
+            }
+            Err(crate::update_mirror::Stop::Failed(reason)) => {
+                log::info!(
+                    "update {}: mirror unusable ({reason}), using GitHub",
+                    release.version
+                );
+                // An error page served as 200 has already written bytes; resuming GitHub from
+                // them would splice two different files. Start GitHub from zero instead.
+                let _ = std::fs::remove_file(&part);
+                download_from_github(release, &part, progress)?;
+            }
+        },
+        None => download_from_github(release, &part, progress)?,
+    }
+    let _ = std::fs::remove_file(&target);
+    std::fs::rename(&part, &target)?;
+    Ok(target)
+}
+
+/// The GitHub half of [`download_to`]: through the route first; a route that hands out something
+/// else (a mirror's error page with status 200) gets one more try straight from GitHub.
+fn download_from_github(
+    release: &Release,
+    part: &Path,
+    progress: &mut dyn FnMut(u64, Option<u64>) -> bool,
+) -> Result<(), UpdateError> {
     let mut direct = false;
     let bytes = loop {
         {
@@ -494,7 +550,7 @@ pub(crate) fn download_to(
                 .truncate(false)
                 .read(true)
                 .write(true)
-                .open(&part)?;
+                .open(part)?;
             if direct {
                 crate::win_http::get_resumed_via(&release.exe_url, &mut file, progress, None)?;
             } else {
@@ -509,15 +565,15 @@ pub(crate) fn download_to(
         } else {
             signature_at(&release.sig_url)?
         };
-        let bytes = std::fs::read(&part)?;
-        match crate::update_sig::verify(&bytes, &signature, &release.exe_name, &release.version) {
+        let bytes = std::fs::read(part)?;
+        match verify_signature(&bytes, &signature, &release.exe_name, &release.version) {
             Ok(()) => break bytes,
             Err(err) => {
                 log::warn!("{}: {err}", release.exe_name);
-                let _ = std::fs::remove_file(&part);
+                let _ = std::fs::remove_file(part);
                 match crate::update_route::last() {
                     Some(crate::update_route::Used::Route(host)) if !direct => {
-                        crate::update_route::fell_back(&host, &err.to_string());
+                        crate::update_route::fell_back(&host, &err);
                         direct = true;
                     }
                     _ => return Err(UpdateError::BadSignature),
@@ -526,27 +582,42 @@ pub(crate) fn download_to(
         }
     };
     if let Some(sha_url) = &release.sha_url {
-        let expected = routed_text(sha_url, &[])?;
-        let expected = expected
-            .split_whitespace()
-            .next()
-            .unwrap_or_default()
-            .to_lowercase();
-        let actual = Sha256::digest(&bytes)
-            .iter()
-            .fold(String::new(), |mut s, b| {
-                use std::fmt::Write as _;
-                let _ = write!(s, "{b:02x}");
-                s
-            });
-        if actual != expected {
-            let _ = std::fs::remove_file(&part);
+        let expected = expected_sha256(&routed_text(sha_url, &[])?);
+        if sha256_hex(&bytes) != expected {
+            let _ = std::fs::remove_file(part);
             return Err(UpdateError::BadHash);
         }
     }
-    let _ = std::fs::remove_file(&target);
-    std::fs::rename(&part, &target)?;
-    Ok(target)
+    Ok(())
+}
+
+/// Arke's update signature for `bytes` as `asset` at `version`; the signer's error for the log.
+pub(crate) fn verify_signature(
+    bytes: &[u8],
+    signature: &str,
+    asset: &str,
+    version: &str,
+) -> Result<(), String> {
+    crate::update_sig::verify(bytes, signature, asset, version).map_err(|err| err.to_string())
+}
+
+/// The hex SHA-256 of `bytes`.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .fold(String::new(), |mut s, b| {
+            use std::fmt::Write as _;
+            let _ = write!(s, "{b:02x}");
+            s
+        })
+}
+
+/// The digest a `.sha256` file holds: its first word, lowercased.
+pub(crate) fn expected_sha256(text: &str) -> String {
+    text.split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_lowercase()
 }
 
 /// Set while the running exe is being replaced: a video host must not launch from an exe that is
@@ -1310,6 +1381,41 @@ mod tests {
         assert!(pick("not json", Channel::Stable, &current).is_none());
     }
 
+    /// The mirror URLs follow the asset the release would download, and a build without a mirror
+    /// keeps the release on GitHub only.
+    #[test]
+    fn picks_the_mirror_urls_for_the_chosen_asset() {
+        let json = r#"[
+          {"tag_name":"v0.2.0","draft":false,"body":"n","html_url":"p",
+           "assets":[{"name":"xarke-0.2.0.exe","browser_download_url":"https://github.com/o/r/releases/download/v0.2.0/xarke-0.2.0.exe","size":2},
+                     {"name":"xarke-0.2.0.exe.sha256","browser_download_url":"https://github.com/o/r/releases/download/v0.2.0/xarke-0.2.0.exe.sha256"}]}
+        ]"#;
+        let release = pick_for_at(
+            json,
+            Channel::Stable,
+            &v("0.1.0"),
+            "",
+            "https://mirror.example.com/releases/",
+        )
+        .unwrap();
+        let mirror = release.mirror.unwrap();
+        assert_eq!(
+            mirror.exe_url,
+            "https://mirror.example.com/releases/v0.2.0/xarke-0.2.0.exe"
+        );
+        assert_eq!(
+            mirror.sig_url,
+            "https://mirror.example.com/releases/v0.2.0/xarke-0.2.0.exe.minisig"
+        );
+        assert_eq!(
+            mirror.sha_url.as_deref(),
+            Some("https://mirror.example.com/releases/v0.2.0/xarke-0.2.0.exe.sha256")
+        );
+
+        let github_only = pick_for_at(json, Channel::Stable, &v("0.1.0"), "", "").unwrap();
+        assert_eq!(github_only.mirror, None);
+    }
+
     /// With the API's hourly limit used up, the releases feed gives the same choice; the files'
     /// addresses come from the tag, the notes from the feed's HTML (#183).
     #[test]
@@ -1371,6 +1477,7 @@ mod tests {
             size: 0,
             sha_url: None,
             sig_url: String::new(),
+            mirror: None,
             notes: String::new(),
             page: String::new(),
         };

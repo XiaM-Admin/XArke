@@ -21,6 +21,11 @@
 //!                                                 release.toml; needs GITHUB_TOKEN; curl), each
 //!                                                 file Arke downloads signed with
 //!                                                 MINISIGN_SECRET_KEY (.minisig)
+//! cargo xtask mirror <version> [--from-github] [--bucket <name>] [--dry-run]
+//!                                                 upload the update assets to the R2 update
+//!                                                 mirror (needs the local cf CLI; from dist/
+//!                                                 after a local publish, or --from-github after
+//!                                                 the release workflow signed and published them)
 //! cargo xtask sign-check                          check that MINISIGN_SECRET_KEY is the key whose
 //!                                                 public half Arke has, without releasing
 //! ```
@@ -199,6 +204,20 @@ fn releases_repo() -> String {
             (k.trim() == "repo").then(|| v.trim().trim_matches('"').to_string())
         })
         .unwrap_or_default()
+}
+
+/// Where release builds look for the update mirror (`update_mirror.rs`): the public base of the
+/// R2 bucket `xarke`, which `cargo xtask mirror` fills under `releases/v<version>/`.
+const RELEASES_MIRROR: &str = "https://xarke.180402.xyz/releases";
+
+/// The mirror base baked into release builds; `ARKE_RELEASES_MIRROR` overrides it.
+fn releases_mirror() -> String {
+    std::env::var("ARKE_RELEASES_MIRROR")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| RELEASES_MIRROR.to_string())
+        .trim()
+        .to_string()
 }
 
 fn value_of(args: &[String], name: &str) -> Option<String> {
@@ -557,12 +576,7 @@ fn iscc() -> Option<PathBuf> {
 /// Writes `<file>.sha256` next to `file` and returns the hash.
 fn write_sha256(file: &Path) -> Result<(String, u64)> {
     let bytes = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;
-    let hash = Sha256::digest(&bytes)
-        .iter()
-        .fold(String::new(), |mut s, b| {
-            let _ = write!(s, "{b:02x}");
-            s
-        });
+    let hash = sha256_hex(&bytes);
     let name = file
         .file_name()
         .map_or_default(|n| n.to_string_lossy().into_owned());
@@ -744,6 +758,7 @@ fn cmd_build(args: &[String]) -> Result<(String, Vec<PathBuf>)> {
         .env("ARKE_CHANNEL", channel)
         .env("ARKE_COMMIT", &commit)
         .env("ARKE_RELEASES_REPO", &repo)
+        .env("ARKE_RELEASES_MIRROR", releases_mirror())
         .current_dir(root())
         .status()
         .with_context(|| format!("running {cargo} build"))?;
@@ -937,6 +952,7 @@ fn cmd_publish(args: &[String]) -> Result<()> {
         "published: {}",
         release["html_url"].as_str().unwrap_or_default()
     );
+    println!("next: cargo xtask mirror {version} --from-github  (update assets to the R2 mirror)");
     Ok(())
 }
 
@@ -971,9 +987,10 @@ fn main() -> ExitCode {
         Some("packs-publish") => cmd_packs_publish(rest),
         Some("build") => cmd_build(rest).map(|_| ()),
         Some("publish") => cmd_publish(rest),
+        Some("mirror") => cmd_mirror(rest),
         Some("sign-check") => cmd_sign_check(),
         _ => Err(anyhow!(
-            "usage: cargo xtask <change|status|version|release-version|i18n|licenses|vlc-payload|packs|packs-publish|build|publish|sign-check> ..."
+            "usage: cargo xtask <change|status|version|release-version|i18n|licenses|vlc-payload|packs|packs-publish|build|publish|mirror|sign-check> ..."
         )),
     };
     match result {
@@ -1083,6 +1100,48 @@ mod tests {
         let targets: Vec<&str> = arm.iter().map(|a| a.target).collect();
         assert_eq!(targets, ["aarch64-pc-windows-msvc"]);
         assert!(arches(&args(&["stable", "--arch", "x86"])).is_err());
+    }
+
+    /// The mirror takes the chosen version's exe/installer with its hash and signature, both
+    /// brands, and nothing from a neighbouring version or the notes.
+    #[test]
+    fn mirror_takes_only_the_versions_update_assets() {
+        for name in [
+            "xarke-0.43.4.exe",
+            "xarke-0.43.4-setup.exe",
+            "xarke-0.43.4-arm64-setup.exe",
+            "xarke-0.43.4-arm64.exe.sha256",
+            "xarke-0.43.4.exe.sha256",
+            "xarke-0.43.4-setup.exe.minisig",
+            "arke-0.43.4.exe",
+            "arke-0.43.4-setup.exe.sha256",
+        ] {
+            assert!(is_update_asset(name, "0.43.4"), "{name}");
+        }
+        for name in [
+            "xarke-0.43.40.exe",
+            "xarke-0.43.4.md",
+            "xarke-0.43.4-rc.1.exe",
+            "xarke-0.43.4-rc.1.exe.sha256",
+            "THIRD_PARTY_LICENSES.md",
+            "xarke-0.43.0.exe",
+            "arke-0.43.0.exe.sha256",
+            "catalog-x64.json",
+        ] {
+            assert!(!is_update_asset(name, "0.43.4"), "{name}");
+        }
+        assert_eq!(
+            mirror_key("0.43.4", "xarke-0.43.4-setup.exe"),
+            "releases/v0.43.4/xarke-0.43.4-setup.exe"
+        );
+
+        let candidates = candidate_update_exes("0.43.4");
+        assert_eq!(candidates.len(), 8);
+        assert!(candidates.contains(&"xarke-0.43.4-arm64-setup.exe".to_string()));
+        assert!(candidates.contains(&"arke-0.43.4.exe".to_string()));
+
+        assert_eq!(expected_sha("ABC123  xarke.exe\n"), "abc123");
+        assert_eq!(expected_sha(""), "");
     }
 
     #[test]
@@ -1538,6 +1597,267 @@ fn cmd_packs_publish(args: &[String]) -> Result<()> {
         println!("uploaded: {key}");
     }
     Ok(())
+}
+
+/// Uploads the update assets of `version` to the R2 update mirror,
+/// `releases/v<version>/<asset>`, where `update_mirror.rs` asks for them. The files come from
+/// `dist/` (after a local `cargo xtask publish`, which writes the `.minisig` files) or, with
+/// `--from-github`, from the signed release the workflow published. `--dry-run` prints the `cf`
+/// commands and uploads nothing.
+fn cmd_mirror(args: &[String]) -> Result<()> {
+    const USAGE: &str =
+        "usage: cargo xtask mirror <version> [--from-github] [--bucket <name>] [--dry-run]";
+    let version = args
+        .first()
+        .filter(|arg| !arg.starts_with("--"))
+        .context(USAGE)?;
+    let dry_run = args.iter().any(|arg| arg == "--dry-run");
+    let from_github = args.iter().any(|arg| arg == "--from-github");
+    let bucket = value_of(args, "--bucket").unwrap_or_else(|| "xarke".to_string());
+    let (source, mut names) = if from_github {
+        fetch_update_assets(version, dry_run)?
+    } else {
+        let dist = root().join("dist");
+        ensure!(
+            dist.is_dir(),
+            "{} is missing: run `cargo xtask build` first",
+            dist.display()
+        );
+        let mut names = Vec::new();
+        for entry in std::fs::read_dir(&dist)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if entry.file_type()?.is_file() && is_update_asset(&name, version) {
+                names.push(name);
+            }
+        }
+        (dist, names)
+    };
+    names.sort();
+    ensure!(
+        !names.is_empty(),
+        "no update assets for {version} in {}: run `cargo xtask build` first",
+        source.display()
+    );
+    ensure!(
+        names.iter().any(|name| has_exe_extension(name)),
+        "no update exe for {version} in {}: run `cargo xtask build` first",
+        source.display()
+    );
+    // A mirror object is useless without its signature and hash: the app asks for the three
+    // together and won't install the exe alone. A `--from-github` run checked this with its HEAD
+    // requests already.
+    if !from_github {
+        for name in &names {
+            if !has_exe_extension(name) {
+                continue;
+            }
+            for suffix in [".sha256", ".minisig"] {
+                let signed = source.join(format!("{name}{suffix}"));
+                if signed.is_file() {
+                    continue;
+                }
+                ensure!(
+                    dry_run,
+                    "{} is missing: run `cargo xtask publish` or pass --from-github",
+                    signed.display()
+                );
+                println!("missing (not uploaded): {}", signed.display());
+            }
+        }
+    }
+    for name in names {
+        let path = source.join(&name);
+        let key = mirror_key(version, &name);
+        let mime = if has_exe_extension(&name) {
+            "application/octet-stream"
+        } else {
+            "text/plain"
+        };
+        if dry_run {
+            println!(
+                "cf r2 objects put {key} --bucket-name {bucket} --file {} --content-type {mime}",
+                path.display()
+            );
+            continue;
+        }
+        let status = Command::new("cmd")
+            .args([
+                "/C",
+                "cf",
+                "r2",
+                "objects",
+                "put",
+                &key,
+                "--bucket-name",
+                &bucket,
+                "--file",
+            ])
+            .arg(&path)
+            .args(["--content-type", mime])
+            .status()
+            .context("running cf (Cloudflare CLI): is it installed and logged in?")?;
+        ensure!(status.success(), "cf failed for {key}");
+        println!("uploaded: {key}");
+    }
+    Ok(())
+}
+
+/// Resolves the update assets of the signed GitHub release `v<version>` and, unless `dry_run`,
+/// downloads them (exe/installer, `.sha256`, `.minisig`) into `dist/mirror-v<version>/`, checking
+/// each exe against its `.sha256`. This is how a release the workflow published gets its R2 mirror
+/// objects without a local `cargo xtask publish` run.
+fn fetch_update_assets(version: &str, dry_run: bool) -> Result<(PathBuf, Vec<String>)> {
+    let repo = releases_repo();
+    ensure!(
+        !repo.is_empty(),
+        "release.toml has no repo set (owner/name)"
+    );
+    let dir = root().join("dist").join(format!("mirror-v{version}"));
+    let mut names = Vec::new();
+    for exe in candidate_update_exes(version) {
+        if !url_exists(&github_asset(&repo, version, &exe))? {
+            continue;
+        }
+        // Signing happens in the publish job: an exe without either file can't go to the mirror.
+        for suffix in ["", ".sha256", ".minisig"] {
+            let name = format!("{exe}{suffix}");
+            ensure!(
+                url_exists(&github_asset(&repo, version, &name))?,
+                "release v{version} on {repo} has {exe} without {suffix}: was it published signed?"
+            );
+            names.push(name);
+        }
+    }
+    ensure!(
+        !names.is_empty(),
+        "no update assets for v{version} on {repo}"
+    );
+    if !dry_run {
+        std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+        for name in &names {
+            let path = dir.join(name);
+            curl_download(&github_asset(&repo, version, name), &path)?;
+        }
+        for name in names.iter().filter(|name| has_exe_extension(name)) {
+            let expected = std::fs::read_to_string(dir.join(format!("{name}.sha256")))
+                .with_context(|| format!("reading {name}.sha256"))?;
+            let bytes = std::fs::read(dir.join(name)).with_context(|| format!("reading {name}"))?;
+            ensure!(
+                sha256_hex(&bytes) == expected_sha(&expected),
+                "{name}: SHA-256 differs from its .sha256 on the release"
+            );
+        }
+    }
+    Ok((dir, names))
+}
+
+/// The exe/installer names a release can carry, current and legacy brands, both architectures.
+fn candidate_update_exes(version: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for prefix in ["xarke", "arke"] {
+        for suffix in ["", "-arm64", "-setup", "-arm64-setup"] {
+            names.push(format!("{prefix}-{version}{suffix}.exe"));
+        }
+    }
+    names
+}
+
+/// The GitHub download address of one release asset.
+fn github_asset(repo: &str, version: &str, name: &str) -> String {
+    format!("https://github.com/{repo}/releases/download/v{version}/{name}")
+}
+
+/// Whether a GitHub asset exists (a HEAD request after its redirect). GitHub's asset host drops
+/// TLS handshakes now and then; a release has two dozen URLs, so one clean pass without retries is
+/// rare on a flaky link. A 404 is an answer and isn't retried.
+fn url_exists(url: &str) -> Result<bool> {
+    let mut last = None;
+    for attempt in 1..=3 {
+        match curl(&["-sS", "-L", "-I", "-o", "NUL", "-w", "%{http_code}", url]) {
+            Ok(code) => return Ok(code.trim() == "200"),
+            Err(err) => {
+                last = Some(err);
+                if attempt < 3 {
+                    std::thread::sleep(std::time::Duration::from_millis(700));
+                }
+            }
+        }
+    }
+    Err(last.expect("a failed attempt"))
+}
+
+/// Downloads `url` to `path`; `--fail` makes an HTTP error a failure instead of a saved page.
+/// The TLS retry is the one [`url_exists`] has, restarted from zero and without the half file.
+fn curl_download(url: &str, path: &Path) -> Result<()> {
+    let mut last = None;
+    for attempt in 1..=3 {
+        let _ = std::fs::remove_file(path);
+        match Command::new("curl.exe")
+            .args(["-sS", "-L", "--fail", "-o"])
+            .arg(path)
+            .arg(url)
+            .status()
+        {
+            Ok(status) if status.success() => return Ok(()),
+            Ok(status) => last = Some(anyhow!("curl failed for {url} ({status})")),
+            Err(err) => last = Some(err.into()),
+        }
+        if attempt < 3 {
+            std::thread::sleep(std::time::Duration::from_millis(700));
+        }
+    }
+    Err(last.expect("a failed attempt"))
+}
+
+/// The hash a `.sha256` file holds: its first word, lowercased.
+fn expected_sha(text: &str) -> String {
+    text.split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_lowercase()
+}
+
+/// The hex SHA-256 of `bytes`.
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .fold(String::new(), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
+}
+
+/// Whether `name` is one of `version`'s update assets: the exe or installer, its `.sha256` and
+/// `.minisig`, under the current `xarke-` name or the one release's legacy `arke-` name. The
+/// character after the version must start an asset suffix, and the name after it must be exactly
+/// an exe/installer (plus hash or signature), so `0.43.4` doesn't take `0.43.40`'s or `-rc.1`'s.
+fn is_update_asset(name: &str, version: &str) -> bool {
+    ["xarke", "arke"].iter().any(|prefix| {
+        let start = format!("{prefix}-{version}");
+        name.strip_prefix(&start).is_some_and(|rest| {
+            let asset = rest
+                .strip_suffix(".sha256")
+                .or_else(|| rest.strip_suffix(".minisig"))
+                .unwrap_or(rest);
+            matches!(
+                asset,
+                ".exe" | "-arm64.exe" | "-setup.exe" | "-arm64-setup.exe"
+            )
+        })
+    })
+}
+
+/// Whether `name` ends in `.exe`, case-insensitively (the mirror puts the installer's MIME).
+fn has_exe_extension(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+}
+
+/// The R2 key of one update asset.
+fn mirror_key(version: &str, name: &str) -> String {
+    format!("releases/v{version}/{name}")
 }
 
 fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {

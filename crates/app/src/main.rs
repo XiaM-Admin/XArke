@@ -120,6 +120,7 @@ mod thumb_host;
 mod tray;
 mod uninstall;
 mod update;
+mod update_mirror;
 mod update_quiet;
 mod update_route;
 mod update_sig;

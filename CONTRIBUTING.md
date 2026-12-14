@@ -117,3 +117,13 @@ that step; commit the file when dependencies change.
 ARM64 needs the MSVC ARM64 build tools; `--arch x64` builds only x64. `cargo xtask publish <channel>` uploads to the repo in
 `release.toml` and needs `GITHUB_TOKEN`; with `--prebuilt` it uploads what is already in `dist/`
 instead of building.
+
+`cargo xtask mirror <version>` uploads those update assets — the exe/installer with its `.sha256`
+and `.minisig`, under both release names — to the R2 bucket `xarke` at `releases/v<version>/`,
+which Arke's updater tries before GitHub (`update_mirror.rs`). It uses the local Cloudflare `cf`
+CLI, as `packs-publish` does. The release workflow signs in its publish job, so after a tag run
+`cargo xtask mirror <version> --from-github` anywhere with `cf`: it downloads the signed release
+assets, checks each exe against its `.sha256`, then uploads. A local `cargo xtask publish` leaves
+them in `dist/`, where plain `cargo xtask mirror <version>` picks them up. `--dry-run` prints the
+`cf` commands without uploading; until the objects exist, the updater falls back to GitHub.
+`--from-github` uses `curl`, which honors `HTTPS_PROXY` when GitHub is only reachable through one.

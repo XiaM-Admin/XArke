@@ -95,6 +95,7 @@ fn release(version: &str) -> Release {
         size: 100,
         sha_url: None,
         sig_url: String::new(),
+        mirror: None,
         notes: "### Features\n\n- Something new\n".into(),
         page: String::new(),
     }

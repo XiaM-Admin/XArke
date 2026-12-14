@@ -7,12 +7,13 @@
 //!   mixed port. WinHTTP has no SOCKS, so a SOCKS address is refused with that said.
 //!
 //! Only checking for and downloading updates use it; remote places, the API and everything else
-//! connect as before. Arke ships no route of its own and never picks one (`arke-network-principles`):
-//! it's empty until the user types one. Nothing is trusted because of the route: downloads and
-//! notes are installed or shown only with Arke's signature (`update_sig.rs`).
+//! connect as before. It's empty until the user types one and is not replaced by the official
+//! update mirror (`update_mirror.rs`, the project's own R2 distribution, tried first): the route
+//! applies to the GitHub addresses that follow the mirror. Nothing is trusted because of either:
+//! downloads and notes are installed or shown only with Arke's signature (`update_sig.rs`).
 //!
-//! The route goes first; when it fails, the same request goes to GitHub directly, and Settings
-//! says so ([`last`]), never silently.
+//! On GitHub the route goes first; when it fails, the same request goes to GitHub directly, and
+//! Settings says so ([`last`]), never silently.
 
 use std::sync::LazyLock;
 

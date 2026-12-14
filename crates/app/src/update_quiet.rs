@@ -453,6 +453,7 @@ pub(crate) fn restore(file: PathBuf, cx: &mut App) {
         size: 0,
         sha_url: None,
         sig_url: String::new(),
+        mirror: None,
         notes: String::new(),
         page: String::new(),
     };
