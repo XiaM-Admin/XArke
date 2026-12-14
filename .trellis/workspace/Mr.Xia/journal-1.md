@@ -1080,3 +1080,41 @@ Folded the shelf's sidebar group when the idle auto-lock seals it: ShelfStore::i
 ### Status
 
 [OK] **Completed**
+
+
+## Session 39: Update downloads go through the R2 mirror first
+<!-- trellis-session: v=2 fp=23aebf78922d0fbe -->
+
+**Date**: 2026-12-14
+**Task**: Update downloads go through the R2 mirror first
+**Package**: arke-app
+**Branch**: `main`
+
+### Summary
+
+Measured why update downloads crawl for some users: GitHub is unreachable or ~13 KB/s on those networks, while the project's own R2 bucket serves the same file at 236-540 KB/s. Added update_mirror.rs so download_to tries https://xarke.180402.xyz/releases/v<version>/<asset> first (Range resume, 32 KB/s floor after a 15 s warm-up, release-size check, mirror .minisig and .sha256), falling back to the unchanged route/GitHub path; a caller stop never falls back and a failed mirror's .part is deleted. Publishing via cargo xtask mirror <version> [--from-github|--bucket|--dry-run] with 3 retries on GitHub's flaky asset TLS; ARKE_RELEASES_MIRROR baked in by cargo xtask build only. Verified: 56 update tests, 28 xtask tests, fmt clean, mirror dry-runs (8 local keys, 24 GitHub keys), missing-.minisig exits with a clear error. Not done: cf is not on this machine, so nothing is uploaded yet.
+
+### Main Changes
+
+- 新增 update_mirror.rs：镜像 URL、续传下载、慢速/大小判定、镜像 minisig + sha256 校验；download_to 先镜像后回退
+- 新增 cargo xtask mirror，把 exe/安装包与 .sha256/.minisig 传到 R2 releases/v<version>/，--from-github 从已发布 Release 拉取并校验
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9c62f65e` | feat(update): download from the R2 mirror first |
+| `251147ef` | chore(task): archive 12-14-update-r2-mirror |
+
+### Testing
+
+- [OK] cargo nextest run -p arke-app -- update 56/56；-p xtask 28/28；cargo fmt --check 通过
+- [OK] cargo xtask mirror 0.43.4 --dry-run 与 --from-github --dry-run（24 个键）通过；本机无 cf，未真正上传
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 在有 cf 的机器上跑 cargo xtask mirror 0.43.4 --from-github 上传 24 个对象；P1 多路分段下载作为下一个任务
