@@ -99,16 +99,18 @@ Stable release:
 cargo xtask version            # consume changesets, bump Cargo.toml, update CHANGELOG.md
 cargo xtask licenses           # refresh THIRD_PARTY_LICENSES.md (git add it if it is new)
 git commit -am "chore(release): 0.2.0"
-git tag v0.2.0
-git push --follow-tags         # the release workflow tests, builds and publishes
+git tag -a v0.2.0 -m "Xarke 0.2.0"
+git push origin main v0.2.0    # the release workflow tests, builds and publishes
 ```
 
 The release workflow fails if the tag isn't the version xtask would publish (the `Cargo.toml`
 version for stable, the next version plus `-rc.N` for an RC). Tests and the build run with a
 read-only token; only the final job, which uploads what was built, can write to the repo.
+The full step-by-step procedure — packaging with the capability packs, the R2 mirror upload with
+the `cf` CLI, and failure recovery — is in [docs/release-sop.md](docs/release-sop.md).
 
-`cargo xtask build <nightly|rc|stable>` packages locally into `dist/` (`arke-<version>.exe` for
-x64 and `arke-<version>-arm64.exe`, each with a `.sha256` used by the updater, release notes and
+`cargo xtask build <nightly|rc|stable>` packages locally into `dist/` (`xarke-<version>.exe` for
+x64 and `xarke-<version>-arm64.exe`, each with a `.sha256` used by the updater, release notes and
 `THIRD_PARTY_LICENSES.md`). It first regenerates `THIRD_PARTY_LICENSES.md`, the full license texts
 of everything in the exe, with [cargo-about](https://github.com/EmbarkStudios/cargo-about)
 (`cargo install cargo-about --locked --features cli`; `about.toml` mirrors the `deny.toml`
