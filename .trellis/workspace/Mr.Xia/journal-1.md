@@ -1118,3 +1118,43 @@ Measured why update downloads crawl for some users: GitHub is unreachable or ~13
 ### Next Steps
 
 - 在有 cf 的机器上跑 cargo xtask mirror 0.43.4 --from-github 上传 24 个对象；P1 多路分段下载作为下一个任务
+
+
+## Session 40: Update downloads run in parallel pieces with a speed readout
+<!-- trellis-session: v=2 fp=468cd5a98acf9441 -->
+
+**Date**: 2026-12-14
+**Task**: Update downloads run in parallel pieces with a speed readout
+**Package**: arke-core
+**Branch**: `main`
+
+### Summary
+
+Segmented update downloads: update_fetch.rs probes Range support, splits big assets into 8/4/2 pieces written at their own offsets, resumes from a .part.map, and falls back to one connection on any failure; the About page shows the speed and the time left.
+
+### Main Changes
+
+- update_fetch.rs: Range probe, parts_for (16/8/4 MB -> 8/4/2), .part.map resume, write_at segments, first error stops the rest, single-connection retry; Download { done, total, rate }
+- update.rs, update_mirror.rs, update_quiet.rs: progress carries Download; Stop::Caller never falls back; keep_pending keeps a partial download's .part.map with it
+- UI: update.downloading_speed in seven languages, format_speed/eta_of in workspace_update.rs (m:ss, h:mm:ss, none past a day)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9322f3a2` | feat(update): download in parallel pieces with a speed and ETA readout |
+
+### Testing
+
+- [OK] nextest -p arke-app -- update 64/64; -p xtask 28/28; fmt clean; xtask i18n status 1663 keys in all seven
+- [OK] live comparison (ignored test, GitHub asset through the local proxy, 60,052,480 bytes): one connection 199.6 s (294 KB/s), 8 pieces 60.4 s (971 KB/s), 3.30x, byte-identical
+- [OK] full suite 2060/2082; the three failures (Windows collation, win_inuse x2) and the timeouts are pre-existing on this machine
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Upload the mirror objects with 'cargo xtask mirror <version> --from-github' on a machine with cf — R2 still holds nothing
+- Ship 0.43.5 so installed copies get both the mirror and the parallel downloader
