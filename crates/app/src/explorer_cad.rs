@@ -1,8 +1,9 @@
 //! CAD drawings (DWG/DXF) as raster previews.
 //!
 //! `arke_core::cad` parses the drawing into flat geometry; here it is written out as one SVG
-//! (paper white, near-white entities inked dark so they read in both themes) and handed to
-//! GPUI's own renderer (the same resvg that draws SVG files), bitmap side of [`CAD_IMAGE_SIDE`].
+//! (white paper, with CAD's black-model-space colours remapped to read on it: default ink goes
+//! dark and light layer colours are darkened with their hue kept) and handed to GPUI's own
+//! renderer (the same resvg that draws SVG files), bitmap side of [`CAD_IMAGE_SIDE`].
 //! The result is a [`PreviewData::Image`], so Quick Look's zoom, pan and rotation work unchanged.
 //! Zoomed past fitting, [`render_window`] cuts the part on screen out of the same pixel frame
 //! (one `<svg viewBox>`) and renders it at the zoom's own scale, so lines and text stay crisp
@@ -29,11 +30,23 @@ const CAD_WINDOW_SIDE: f32 = 8192.;
 const CAD_WINDOW_PIXELS: f32 = 24. * 1024. * 1024.;
 /// Blank margin around the drawing so strokes on the bounds aren't clipped in half.
 const CAD_PAD: f64 = 8.;
-/// Entity colours at least this light (near white, including colour 7) are drawn as dark ink:
-/// the sheet is white, and a white-on-white drawing would be invisible.
+/// Entity colours that are near white with no real tint (colour 7 and the like) are the drawing's
+/// default ink. They are drawn as [`DARK_INK`], since white on the white sheet would be invisible.
 const NEAR_WHITE: u8 = 0xE0;
-/// Ink near-white entities become.
+/// How far a default-ink colour's channels may spread and still count as the default ink; past
+/// this it is a tinted colour and keeps its hue.
+const INK_TINT: u8 = 0x10;
+/// Ink the default ink becomes.
 const DARK_INK: &str = "#23262b";
+/// Drawings are authored on a black model space, so their light layer colours (yellow, green,
+/// cyan, white) vanish on the white sheet. Those are darkened until they read: relative luminance
+/// is pulled down to 4.5:1 contrast for strokes and 3:1 for fills — WCAG's levels for thin and
+/// large graphics.
+const STROKE_MAX_L: f32 = 0.183;
+const FILL_MAX_L: f32 = 0.30;
+/// Colours already this dark (3.5:1 and up) are drawn as authored, so ordinary ink keeps its
+/// exact colour.
+const KEEP_INK_L: f32 = 0.25;
 /// Line width in bitmap pixels. A little over one keeps lines visible when the bitmap is shown
 /// smaller than 100%.
 const STROKE_WIDTH: &str = "1.2";
@@ -224,7 +237,7 @@ fn write_items(items: &[Item], out: &mut String, to_px: [f64; 6], from_px: [f64;
                          stroke-width=\"{STROKE_WIDTH}\"/>",
                         x - 2.,
                         y,
-                        ink_hex(*ink)
+                        paper_ink(*ink, false)
                     );
                     continue;
                 }
@@ -272,7 +285,7 @@ fn write_items(items: &[Item], out: &mut String, to_px: [f64; 6], from_px: [f64;
         let _ = write!(
             out,
             "<path d=\"{data}\" fill=\"{}\" fill-rule=\"evenodd\"/>",
-            ink_hex(*ink)
+            paper_ink(*ink, true)
         );
     }
     for (ink, data) in &strokes {
@@ -280,7 +293,7 @@ fn write_items(items: &[Item], out: &mut String, to_px: [f64; 6], from_px: [f64;
             out,
             "<path d=\"{data}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{STROKE_WIDTH}\" \
              stroke-linejoin=\"round\"/>",
-            ink_hex(*ink)
+            paper_ink(*ink, false)
         );
     }
     out.push_str(&rest);
@@ -318,16 +331,75 @@ fn text_svg(
         "<text transform=\"translate({x:.2} {y:.2}) rotate({angle:.2}) scale({width:.3} 1)\" \
          font-family=\"Segoe UI\" font-size=\"{size:.2}\" text-anchor=\"{anchor}\"{baseline} \
          fill=\"{}\">{}</text>",
-        ink_hex(ink),
+        paper_ink(ink, false),
         escape_xml(text)
     )
 }
 
-fn ink_hex(ink: Ink) -> String {
-    if ink[0].min(ink[1]).min(ink[2]) >= NEAR_WHITE {
+/// One item's ink as `#rrggbb`, as it is drawn on the white sheet.
+///
+/// A drawing is authored on a black model space (AutoCAD's default), so its colours are taken
+/// verbatim only while they read on white paper: the default ink (near-white and untinted, e.g.
+/// ACI 7) becomes [`DARK_INK`], and light layer colours are darkened with their hue kept
+/// (yellow stays yellow, just dark enough to see). Fills may stay lighter than strokes — a large
+/// block of colour only needs 3:1, a 1 px line wants 4.5:1.
+fn paper_ink(ink: Ink, fill: bool) -> String {
+    if is_default_ink(ink) {
         return DARK_INK.to_owned();
     }
+    let ink = readable_on_paper(ink, fill);
     format!("#{:02x}{:02x}{:02x}", ink[0], ink[1], ink[2])
+}
+
+/// [`paper_ink`]'s colour: the ink itself when it already reads on white, otherwise the same hue
+/// scaled down in linear light until its contrast against the paper reaches the target.
+fn readable_on_paper(ink: Ink, fill: bool) -> Ink {
+    let limit = if fill { FILL_MAX_L } else { STROKE_MAX_L };
+    let l = luminance(ink);
+    // Already at the kept threshold, or already dark enough for the role it is drawn in (a fill
+    // may sit lighter than a stroke).
+    if l <= KEEP_INK_L.max(limit) {
+        return ink;
+    }
+    let k = limit / l;
+    [
+        encode(linear(ink[0]) * k),
+        encode(linear(ink[1]) * k),
+        encode(linear(ink[2]) * k),
+    ]
+}
+
+/// Whether the ink is the drawing's default line colour: near white and untinted.
+fn is_default_ink(ink: Ink) -> bool {
+    let min = ink[0].min(ink[1]).min(ink[2]);
+    let max = ink[0].max(ink[1]).max(ink[2]);
+    min >= NEAR_WHITE && max - min <= INK_TINT
+}
+
+/// Relative luminance of an sRGB colour (0 black, 1 white).
+fn luminance(ink: Ink) -> f32 {
+    0.2126 * linear(ink[0]) + 0.7152 * linear(ink[1]) + 0.0722 * linear(ink[2])
+}
+
+/// Linear-light value of one sRGB channel.
+fn linear(channel: u8) -> f32 {
+    let c = f32::from(channel) / 255.;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// One sRGB channel from its linear-light value.
+fn encode(value: f32) -> u8 {
+    let c = value.clamp(0., 1.);
+    let c = if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1. / 2.4) - 0.055
+    };
+    (c * 255.).round() as u8
 }
 
 fn escape_xml(value: &str) -> String {
@@ -414,16 +486,75 @@ mod tests {
                     ink: [255, 0, 0],
                     fill: false,
                 },
+                Item::Path {
+                    points: vec![[0., 0.], [0., 50.]],
+                    ink: [255, 255, 0],
+                    fill: false,
+                },
             ],
             Vec::new(),
         );
         let (svg, width, height) = drawing_svg(&svg).expect("svg");
         assert!(svg.contains("<rect width=\"100%\" height=\"100%\" fill=\"#ffffff\"/>"));
-        assert!(svg.contains("stroke=\"#23262b\""), "white becomes dark ink");
-        assert!(svg.contains("stroke=\"#ff0000\""), "other colours stay");
+        assert!(
+            svg.contains("stroke=\"#23262b\""),
+            "the default ink is drawn dark"
+        );
+        assert!(
+            svg.contains("stroke=\"#ff0000\""),
+            "ink that already reads keeps its colour"
+        );
+        assert!(
+            svg.contains("stroke=\"#7b7b00\""),
+            "yellow is darkened instead of staying paper-light"
+        );
         // 2048 long side plus the margin on both sides.
         assert_eq!(width, 2048 + 16);
         assert_eq!(height, 1024 + 16);
+    }
+
+    fn hex_ink(hex: &str) -> Ink {
+        let digits = hex.trim_start_matches('#');
+        [
+            u8::from_str_radix(&digits[0..2], 16).expect("hex"),
+            u8::from_str_radix(&digits[2..4], 16).expect("hex"),
+            u8::from_str_radix(&digits[4..6], 16).expect("hex"),
+        ]
+    }
+
+    /// The layer colours of a black-model-space drawing (the sample panel drawing has exactly
+    /// yellow, red, green, magenta and white) read on the white sheet: light ones are darkened to
+    /// the contrast they need and keep their hue.
+    #[test]
+    fn light_layer_colours_read_on_the_white_sheet() {
+        for ink in [[255, 255, 0], [0, 255, 0], [0, 255, 255], [255, 0, 255]] {
+            let drawn = hex_ink(&paper_ink(ink, false));
+            let l = luminance(drawn);
+            assert!(
+                l <= STROKE_MAX_L + 0.002,
+                "{ink:?} is drawn at luminance {l}"
+            );
+        }
+        // Yellow stays yellow — equal red and green, no blue — just dark enough to see.
+        let yellow = hex_ink(&paper_ink([255, 255, 0], false));
+        assert_eq!((yellow[0], yellow[2]), (yellow[1], 0));
+
+        // The same colour as a fill stays lighter than as a stroke: 3:1 for a large area.
+        let stroke = hex_ink(&paper_ink([255, 255, 0], false));
+        let fill = hex_ink(&paper_ink([255, 255, 0], true));
+        assert!(fill[0] > stroke[0], "the fill's yellow is lighter");
+        assert!((luminance(fill) - FILL_MAX_L).abs() < 0.01);
+    }
+
+    /// Ink that already reads on white is kept byte for byte: only the paper-light colours move.
+    #[test]
+    fn dark_ink_keeps_its_exact_colour() {
+        for ink in [[0, 0, 0], [12, 34, 56], [255, 0, 0], [0, 0, 128]] {
+            assert_eq!(
+                paper_ink(ink, false),
+                format!("#{:02x}{:02x}{:02x}", ink[0], ink[1], ink[2])
+            );
+        }
     }
 
     /// A window is cut out of the very bitmap frame the whole-sheet render uses, at the

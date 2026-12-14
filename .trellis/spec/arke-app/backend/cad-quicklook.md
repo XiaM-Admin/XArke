@@ -35,8 +35,13 @@
 - Strokes and fills are grouped per colour into one `<path>` each (element count stays
   proportional to colours, not entities); `stroke-width` is in pixels
   (`STROKE_WIDTH = 1.2`); one-point paths draw as a 4 px cross.
-- Near-white ink (`min(r,g,b) >= 0xE0`, including ACI 7) becomes `DARK_INK` (`#23262b`) so
-  line art reads on the white sheet in both themes; other colours stay.
+- Ink is remapped for the white sheet (`paper_ink`), since drawings are authored on a black model
+  space. Near-white untinted ink (all channels ≥ `NEAR_WHITE = 0xE0`, spread ≤ `INK_TINT = 0x10`;
+  this covers ACI 7) becomes `DARK_INK` (`#23262b`). Colours that already read (relative
+  luminance ≤ `KEEP_INK_L = 0.25`, i.e. 3.5:1 or better — red, blue, black) are emitted verbatim.
+  Lighter layer colours keep their hue and are scaled down in linear light to 4.5:1 for strokes
+  (`STROKE_MAX_L = 0.183`) and 3:1 for fills (`FILL_MAX_L = 0.30`): yellow stays yellow
+  (`#ffff00` → `#7b7b00`), green and cyan become dark, and no layer colour turns paper-light.
 - Text is one `<text>` per label: `font-size = |v|`, rotation from `u`,
   `scale(|u|/|v|)` for the width factor, `text-anchor` from the horizontal anchor,
   `dominant-baseline` from the vertical one, `font-family="Segoe UI"` (fontdb falls back for
@@ -59,7 +64,8 @@
 
 ## Tests
 
-- `explorer_cad::tests`: paper/ink mapping, conjugation values, text escaping and sub-pixel
+- `explorer_cad::tests`: paper/ink mapping (default ink, light layer colours to the stroke/fill
+  luminance limits, dark ink byte-for-byte), conjugation values, text escaping and sub-pixel
   dropping, point crosses, the window's `viewBox`/size and the density caps.
 - `tests_preview_media::cad_drawings_are_rendered_in_the_preview`: FakeFs DXF → image
   2064×1040 (200×100 drawing + margin), no pixel-size row, real pixels have dark ink on
