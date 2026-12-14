@@ -7,6 +7,7 @@ use super::*;
 use crate::build_info::Channel;
 use crate::settings::SettingsStore;
 use crate::update::{Release, UpdateState};
+use crate::update_fetch::Download;
 
 fn change(cx: &mut VisualTestContext, f: impl FnOnce(&mut crate::settings::Settings)) {
     cx.update(|_, cx| SettingsStore::global(cx).update(cx, |s, cx| s.update(f, cx)));
@@ -450,7 +451,10 @@ fn switching_the_channel_drops_the_old_answer(cx: &mut TestAppContext) {
 
     // A download in progress isn't thrown away by a change of mind.
     cx.update(|_, cx| {
-        UpdateState::set_for_test(cx, UpdateState::Downloading(release("0.4.0"), 1, 2));
+        UpdateState::set_for_test(
+            cx,
+            UpdateState::Downloading(release("0.4.0"), Download::at(1, 2)),
+        );
     });
     click(cx, "update-channel");
     click(cx, "update-channel-0");

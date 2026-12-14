@@ -10,6 +10,7 @@ use crate::op_center::OpCenter;
 use crate::settings::SettingsStore;
 use crate::shell::OpOutcome;
 use crate::update::{Release, UpdateError, UpdateState};
+use crate::update_fetch::Download;
 use crate::update_quiet::{self, Applied, Host, Launch, QuitReason, Report};
 
 /// A download the app asked for, which the test finishes.
@@ -164,9 +165,19 @@ fn a_found_update_downloads_quietly_and_the_badge_restarts(cx: &mut TestAppConte
     assert!(!drawn(cx, "update-notice"), "no notice while it downloads");
     assert!(!cx.update(|_, cx| UpdateState::has_news(cx)), "nor a badge");
 
-    host.report(Report::Progress(40, 100));
+    host.report(Report::Progress(Download::at(40, 100)));
     cx.run_until_parked();
-    assert!(matches!(state(cx), UpdateState::Downloading(_, 40, 100)));
+    assert!(matches!(
+        state(cx),
+        UpdateState::Downloading(
+            _,
+            Download {
+                done: 40,
+                total: 100,
+                ..
+            }
+        )
+    ));
     assert!(!drawn(cx, "update-notice"));
     assert!(!drawn(cx, "update-badge-restart"));
 
@@ -455,7 +466,7 @@ fn switching_the_channel_stops_a_download_it_doesnt_offer(cx: &mut TestAppContex
         });
     });
     check_finds(cx, "99.0.0-rc.1");
-    host.report(Report::Progress(10, 100));
+    host.report(Report::Progress(Download::at(10, 100)));
     cx.run_until_parked();
     cx.update(|_, cx| crate::update::channel_changed(Channel::Stable, cx));
     cx.run_until_parked();

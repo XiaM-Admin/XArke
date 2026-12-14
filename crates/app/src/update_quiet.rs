@@ -28,6 +28,7 @@ use gpui::{App, Global};
 
 use crate::build_info::{self, Channel};
 use crate::update::{self, Release, UpdateError, UpdateState, Version};
+use crate::update_fetch::Download;
 
 /// Tries at downloading one release before falling back to the manual flow.
 pub(crate) const TRIES: u32 = 4;
@@ -45,8 +46,8 @@ const MINUTE: Duration = Duration::from_mins(1);
 
 /// What a background download reports.
 pub(crate) enum Report {
-    /// Bytes downloaded and in all (0 if unknown).
-    Progress(u64, u64),
+    /// The bytes in place so far, the total, and the rate when it is known.
+    Progress(Download),
     /// The connection is metered: nothing was downloaded.
     Metered,
     /// Downloaded and verified, or why not.
@@ -279,9 +280,9 @@ fn on_report(release: &Release, stop: &Arc<AtomicBool>, report: Report, cx: &mut
         return true;
     }
     match report {
-        Report::Progress(got, total) => {
+        Report::Progress(download) => {
             q.metered = false;
-            UpdateState::set(cx, UpdateState::Downloading(release.clone(), got, total));
+            UpdateState::set(cx, UpdateState::Downloading(release.clone(), download));
             false
         }
         Report::Metered => {
@@ -678,14 +679,14 @@ impl Host for RealHost {
                 .ok_or(UpdateError::NoUpdatesDir)
                 .and_then(|dir| {
                     let mut last: Option<std::time::Instant> = None;
-                    update::download_to(&dir, &release, &mut |done, total| {
+                    update::download_to(&dir, &release, &mut |download| {
                         if stop.load(Ordering::Relaxed) {
                             return false;
                         }
                         // Once a second: each report redraws the windows.
                         if last.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
                             last = Some(std::time::Instant::now());
-                            let _ = tx.send(Report::Progress(done, total.unwrap_or(release.size)));
+                            let _ = tx.send(Report::Progress(download));
                         }
                         true
                     })

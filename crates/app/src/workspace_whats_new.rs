@@ -197,8 +197,8 @@ impl WhatsNewPage {
                 .into_any_element()
         };
         Some(match UpdateState::get(cx) {
-            UpdateState::Downloading(r, got, total) if r.version == release.version => {
-                line(super::update_page::downloading_text(&r.version, got, total))
+            UpdateState::Downloading(r, download) if r.version == release.version => {
+                line(super::update_page::downloading_text(&r.version, &download))
             }
             UpdateState::Ready(r, exe) | UpdateState::Canceled(r, exe)
                 if r.version == release.version =>

@@ -2284,6 +2284,14 @@ update.downloading_short:
   es: Descargando…
   pt-BR: Baixando…
   ja: ダウンロード中…
+update.downloading_speed:
+  en: "Downloading %{version}: %{got} / %{total} MB · %{speed} · %{eta} left"
+  zh-TW: 下載 %{version} 中：%{got} / %{total} MB · %{speed} · 剩 %{eta}
+  zh-CN: 正在下载 %{version}：%{got} / %{total} MB · %{speed} · 剩 %{eta}
+  de: "%{version} wird heruntergeladen: %{got} / %{total} MB · %{speed} · noch %{eta}"
+  es: "Descargando %{version}: %{got} / %{total} MB · %{speed} · quedan %{eta}"
+  pt-BR: "Baixando %{version}: %{got} / %{total} MB · %{speed} · faltam %{eta}"
+  ja: "%{version} をダウンロード中: %{got} / %{total} MB · %{speed} · 残り %{eta}"
 update.ready:
   en: "%{version} downloaded; restart Xarke to update"
   zh-TW: "%{version} 已下載，重新啟動 Xarke 後套用"

@@ -29,6 +29,10 @@ pub(crate) enum HttpError {
     /// The server answered with a status other than 200.
     #[error("HTTP {0}")]
     Status(u32),
+    /// The server ignored the `Range` header and answered 200 with the whole file: the caller
+    /// downloads it plainly instead.
+    #[error("the server ignored the byte range")]
+    NoRange,
     /// The body could not be written to the destination.
     #[error("{0}")]
     Write(#[source] std::io::Error),
@@ -58,8 +62,14 @@ fn https_url(url: &str) -> Result<Url<'_>, HttpError> {
 
 /// Where a response goes: told the status and length first, then given the body chunk by chunk.
 trait Body {
-    /// The status and `Content-Length` are in; an error stops before the body is read.
-    fn start(&mut self, status: u32, length: Option<u64>) -> Result<(), HttpError>;
+    /// The status, `Content-Length` and the `Content-Range` total are in; an error stops before
+    /// the body is read.
+    fn start(
+        &mut self,
+        status: u32,
+        length: Option<u64>,
+        total: Option<u64>,
+    ) -> Result<(), HttpError>;
     fn write(&mut self, chunk: &[u8]) -> Result<(), HttpError>;
 }
 
@@ -80,7 +90,12 @@ fn get_via(
         total: Option<u64>,
     }
     impl Body for Plain<'_> {
-        fn start(&mut self, status: u32, length: Option<u64>) -> Result<(), HttpError> {
+        fn start(
+            &mut self,
+            status: u32,
+            length: Option<u64>,
+            _total: Option<u64>,
+        ) -> Result<(), HttpError> {
             if status != 200 {
                 return Err(HttpError::Status(status));
             }
@@ -127,7 +142,12 @@ pub(crate) fn get_resumed_via(
         complete: bool,
     }
     impl Body for Resumed<'_> {
-        fn start(&mut self, status: u32, length: Option<u64>) -> Result<(), HttpError> {
+        fn start(
+            &mut self,
+            status: u32,
+            length: Option<u64>,
+            _total: Option<u64>,
+        ) -> Result<(), HttpError> {
             use std::io::{Seek, SeekFrom};
             match status {
                 206 => {
@@ -182,6 +202,114 @@ pub(crate) fn get_resumed_via(
     )
 }
 
+/// What a `Range: bytes=0-0` request says about the server.
+pub(crate) enum RangeProbe {
+    /// It serves byte ranges; the whole file's length when `Content-Range` names it.
+    Ranged(Option<u64>),
+    /// It answered 200 with the whole file: no ranges, download it plainly.
+    Whole,
+}
+
+/// Asks `url` for one byte to learn whether it serves byte ranges (`update_fetch.rs` plans
+/// segmented downloads from this). The body is never read past the headers on a 200.
+pub(crate) fn probe_range(url: &str, proxy: Option<&str>) -> Result<RangeProbe, HttpError> {
+    struct Probe {
+        total: Option<u64>,
+    }
+    impl Body for Probe {
+        fn start(
+            &mut self,
+            status: u32,
+            _length: Option<u64>,
+            total: Option<u64>,
+        ) -> Result<(), HttpError> {
+            match status {
+                206 => {
+                    self.total = total;
+                    Ok(())
+                }
+                200 => Err(HttpError::NoRange),
+                status => Err(HttpError::Status(status)),
+            }
+        }
+        fn write(&mut self, _chunk: &[u8]) -> Result<(), HttpError> {
+            Ok(())
+        }
+    }
+    let mut probe = Probe { total: None };
+    match fetch(url, &["Range: bytes=0-0"], &mut probe, proxy) {
+        Ok(()) => Ok(RangeProbe::Ranged(probe.total)),
+        Err(HttpError::NoRange) => Ok(RangeProbe::Whole),
+        Err(err) => Err(err),
+    }
+}
+
+/// GETs `url`'s bytes `start..=end` (both inclusive) into `out`, expecting 206.
+/// `progress(read, total)` counts this range and returns `false` to stop
+/// ([`HttpError::Stopped`]). A server that ignores the range is [`HttpError::NoRange`].
+pub(crate) fn get_range_via(
+    url: &str,
+    out: &mut dyn Write,
+    start: u64,
+    end: u64,
+    progress: &mut dyn FnMut(u64, Option<u64>) -> bool,
+    proxy: Option<&str>,
+) -> Result<(), HttpError> {
+    struct Ranged<'a> {
+        out: &'a mut dyn Write,
+        progress: &'a mut dyn FnMut(u64, Option<u64>) -> bool,
+        done: u64,
+        total: Option<u64>,
+        /// Bytes asked for: more than this means the server sent the whole file.
+        want: u64,
+    }
+    impl Body for Ranged<'_> {
+        fn start(
+            &mut self,
+            status: u32,
+            length: Option<u64>,
+            _total: Option<u64>,
+        ) -> Result<(), HttpError> {
+            match status {
+                206 => {
+                    self.total = length;
+                    Ok(())
+                }
+                200 => Err(HttpError::NoRange),
+                status => Err(HttpError::Status(status)),
+            }
+        }
+        fn write(&mut self, chunk: &[u8]) -> Result<(), HttpError> {
+            if self.done + chunk.len() as u64 > self.want {
+                return Err(HttpError::Write(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "more bytes than the range asked for",
+                )));
+            }
+            self.out.write_all(chunk).map_err(HttpError::Write)?;
+            self.done += chunk.len() as u64;
+            if (self.progress)(self.done, self.total) {
+                Ok(())
+            } else {
+                Err(HttpError::Stopped)
+            }
+        }
+    }
+    let header = format!("Range: bytes={start}-{end}");
+    fetch(
+        url,
+        &[&header],
+        &mut Ranged {
+            out,
+            progress,
+            done: 0,
+            total: None,
+            want: end.saturating_sub(start).saturating_add(1),
+        },
+        proxy,
+    )
+}
+
 /// GETs `url` into `body`, through the HTTP proxy `proxy` (`host:port`) when given, else the way
 /// Windows is set up to connect (its proxy settings included).
 fn fetch(
@@ -211,7 +339,11 @@ fn fetch(
     exchange.send_empty()?;
     exchange.receive()?;
     let status = exchange.status()?;
-    body.start(status, exchange.content_length())?;
+    body.start(
+        status,
+        exchange.content_length(),
+        exchange.content_range_total(),
+    )?;
     let mut buf = vec![0u8; 64 * 1024];
     loop {
         let read = exchange.read(&mut buf)?;

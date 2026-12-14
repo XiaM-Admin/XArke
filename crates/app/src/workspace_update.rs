@@ -18,6 +18,7 @@ use crate::keynav::KeyStop as _;
 use crate::settings::Settings;
 use crate::theme;
 use crate::update::{self, UpdateState};
+use crate::update_fetch::Download;
 
 /// Summary text on the right side of the card: the update status. The version itself is shown
 /// once, in the About header.
@@ -209,10 +210,10 @@ fn body(
                 Some(actions),
             )
         }
-        UpdateState::Downloading(release, got, total) => status_line(
+        UpdateState::Downloading(release, download) => status_line(
             Icon::Refresh,
             theme::text_muted(),
-            downloading_text(&release.version, got, total),
+            downloading_text(&release.version, &download),
             None,
         ),
         UpdateState::Ready(release, exe) => status_line(
@@ -326,16 +327,60 @@ fn route_used() -> Option<AnyElement> {
     )
 }
 
-/// "Downloading 0.4.0: 12.3 / 35.2 MB".
-pub(super) fn downloading_text(version: &str, got: u64, total: u64) -> String {
+/// "Downloading 0.4.0: 12.3 / 35.2 MB · 1.4 MB/s · 0:16 left", or without the rate and time
+/// until one has been measured (about a second into the transfer).
+pub(super) fn downloading_text(version: &str, download: &Download) -> String {
     let mb = |b: u64| b as f64 / 1_048_576.0;
+    let got = format!("{:.1}", mb(download.done));
+    let total = format!("{:.1}", mb(download.total.max(download.done)));
+    let (Some(rate), Some(eta)) = (download.rate, eta_of(download)) else {
+        return t!(
+            "update.downloading",
+            version = version,
+            got = got,
+            total = total
+        )
+        .into_owned();
+    };
     t!(
-        "update.downloading",
+        "update.downloading_speed",
         version = version,
-        got = format!("{:.1}", mb(got)),
-        total = format!("{:.1}", mb(total))
+        got = got,
+        total = total,
+        speed = format_speed(rate),
+        eta = eta
     )
     .into_owned()
+}
+
+/// "1.4 MB/s", or "820 KB/s" below one.
+fn format_speed(bytes_per_sec: u64) -> String {
+    let mb = bytes_per_sec as f64 / 1_048_576.0;
+    if mb >= 1.0 {
+        format!("{mb:.1} MB/s")
+    } else {
+        format!("{:.0} KB/s", bytes_per_sec as f64 / 1024.0)
+    }
+}
+
+/// How much longer at the measured rate, as "0:16", "4:05" or "1:02:33"; `None` when no rate
+/// has been measured yet or the rest would take over a day.
+fn eta_of(download: &Download) -> Option<String> {
+    let rate = download.rate?;
+    let rest = download.total.saturating_sub(download.done);
+    if rate == 0 || rest == 0 {
+        return None;
+    }
+    let secs = rest / rate;
+    if secs >= 24 * 3600 {
+        return None;
+    }
+    let (h, m, s) = (secs / 3600, secs % 3600 / 60, secs % 60);
+    Some(if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    })
 }
 
 fn release_version(state: &UpdateState) -> String {
@@ -564,7 +609,7 @@ pub(super) fn update_notice(cx: &mut Context<Workspace>) -> Option<AnyElement> {
         return None;
     }
     let body = match &state {
-        UpdateState::Downloading(r, got, total) => downloading_text(&r.version, *got, *total),
+        UpdateState::Downloading(r, download) => downloading_text(&r.version, download),
         UpdateState::Ready(r, _) => t!("update.ready", version = r.version).into_owned(),
         UpdateState::Canceled(r, _) => t!("update.canceled", version = r.version).into_owned(),
         _ => t!("update.notice_body").into_owned(),
@@ -700,4 +745,38 @@ fn notice_card(version: &str, body: String, actions: Vec<AnyElement>) -> AnyElem
                 crate::motion::slide_in(el, t, 0., crate::motion::SLIDE)
             }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Download, eta_of, format_speed};
+
+    /// Speeds read in MB/s from one up and in KB/s below, as the locales' shared suffix.
+    #[test]
+    fn speeds_switch_unit_at_one_mb() {
+        assert_eq!(format_speed(1_048_576), "1.0 MB/s");
+        assert_eq!(format_speed(1_500_000), "1.4 MB/s");
+        assert_eq!(format_speed(1024 * 1024 - 1), "1024 KB/s");
+        assert_eq!(format_speed(840_000), "820 KB/s");
+    }
+
+    /// The ETA counts the rest at the measured rate, rounded down to whole seconds; without a
+    /// rate (or with everything in place) there is none to show.
+    #[test]
+    fn the_eta_counts_the_rest_at_the_rate() {
+        const MB: u64 = 1024 * 1024;
+        let at = |done: u64, total: u64, rate: Option<u64>| Download { done, total, rate };
+        assert_eq!(eta_of(&at(0, 57 * MB, Some(MB))), Some("0:57".into()));
+        assert_eq!(eta_of(&at(10 * MB, 57 * MB, Some(MB))), Some("0:47".into()));
+        assert_eq!(eta_of(&at(0, 100 * MB, Some(MB))), Some("1:40".into()));
+        assert_eq!(
+            eta_of(&at(0, 4 * 3600 * MB, Some(MB))),
+            Some("4:00:00".into())
+        );
+        assert_eq!(eta_of(&at(10, 100, None)), None);
+        assert_eq!(eta_of(&at(10, 10, Some(MB))), None);
+        assert_eq!(eta_of(&at(0, 100, Some(0))), None);
+        // Over a day: not worth showing.
+        assert_eq!(eta_of(&at(0, 25 * 3600 * MB, Some(MB))), None);
+    }
 }

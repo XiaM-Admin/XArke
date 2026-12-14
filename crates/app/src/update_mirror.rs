@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::build_info;
 use crate::update::{self, Release};
+use crate::update_fetch::{self, Download, Stop};
 use crate::win_http;
 
 /// Where the update assets of one release are, on the mirror.
@@ -51,14 +52,6 @@ impl Mirror {
     }
 }
 
-/// How a mirror download ended when it didn't produce an installable file.
-pub(crate) enum Stop {
-    /// The caller's `progress` returned `false`: the user stopped it. Never fall back from this.
-    Caller,
-    /// Anything else, as an English technical reason for the log only.
-    Failed(String),
-}
-
 /// `release`'s exe downloaded from `mirror` into `part`, verified against the mirror's `.minisig`
 /// and `.sha256`. A `Stop::Failed` leaves `part` as it is (the caller deletes it before trying
 /// GitHub).
@@ -66,62 +59,36 @@ pub(crate) fn download(
     release: &Release,
     mirror: &Mirror,
     part: &Path,
-    progress: &mut dyn FnMut(u64, Option<u64>) -> bool,
+    progress: &mut dyn FnMut(Download) -> bool,
 ) -> Result<(), Stop> {
     let proxy = crate::update_route::current().proxy().map(str::to_owned);
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(part)
-        .map_err(|err| Stop::Failed(format!("opening {}: {err}", part.display())))?;
-    let mut caller_stopped = false;
-    let mut wrong_size = false;
-    let mut too_slow = false;
+    // A mirror that crawls is worse than GitHub: it gets SLOW_AFTER to show a usable rate.
     let mut watch = SlowWatch::default();
-    let outcome = win_http::get_resumed_via(
+    let mut caller_stopped = false;
+    let mut slow = false;
+    let outcome = update_fetch::download(
         &mirror.exe_url,
-        &mut file,
-        &mut |done, total| {
-            if !progress(done, total) {
+        release.size,
+        part,
+        &mut |download| {
+            if !progress(download) {
                 caller_stopped = true;
                 return false;
             }
-            // A page (an error page, a captive portal) of another size: stop before writing it
-            // all. Chunked responses have no length; the signature catches those.
-            if let Some(total) = total
-                && release.size > 0
-                && total != release.size
-            {
-                wrong_size = true;
-                return false;
-            }
-            if watch.too_slow(done) {
-                too_slow = true;
+            if watch.too_slow(download.done) {
+                slow = true;
                 return false;
             }
             true
         },
         proxy.as_deref(),
     );
-    drop(file);
-    if caller_stopped {
-        return Err(Stop::Caller);
-    }
-    if wrong_size {
-        return Err(Stop::Failed(format!(
-            "size differs from the release ({} bytes)",
-            release.size
-        )));
-    }
-    if too_slow {
-        return Err(Stop::Failed("too slow".into()));
-    }
     match outcome {
         Ok(()) => {}
-        Err(win_http::HttpError::Stopped) => return Err(Stop::Failed("stopped".into())),
-        Err(err) => return Err(Stop::Failed(format!("network: {err}"))),
+        Err(Stop::Caller) if slow => return Err(Stop::Failed("too slow".into())),
+        Err(Stop::Caller) if caller_stopped => return Err(Stop::Caller),
+        Err(Stop::Caller) => return Err(Stop::Failed("stopped".into())),
+        Err(err) => return Err(err),
     }
     let signature = win_http::get_text_via(&mirror.sig_url, &[], proxy.as_deref())
         .map_err(|err| Stop::Failed(format!("network: {err}")))?;

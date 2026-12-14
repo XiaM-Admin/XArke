@@ -21,6 +21,7 @@ use rust_i18n::t;
 use sha2::{Digest, Sha256};
 
 use crate::build_info::{self, Channel};
+use crate::update_fetch::{self, Download};
 
 /// Argument for the new version's launch, followed by the old pid (waits for it to exit before
 /// taking over).
@@ -116,6 +117,10 @@ pub(crate) enum UpdateError {
     /// The release list or a file could not be fetched.
     #[error(transparent)]
     Http(#[from] crate::win_http::HttpError),
+    /// The download stopped for this reason (`update_fetch.rs`), already worded for the log and
+    /// the status line.
+    #[error("{0}")]
+    Download(String),
     /// A download file could not be created, read or moved.
     #[error("{0}")]
     Io(#[from] std::io::Error),
@@ -479,14 +484,15 @@ pub(crate) fn updates_dir() -> Option<PathBuf> {
     crate::paths::updates_dir()
 }
 
-/// Download the new version (background thread) and verify SHA-256. `progress(downloaded, total)`.
+/// Download the new version (background thread) and verify SHA-256. `progress` gets the bytes in
+/// place, the total and the rate.
 pub(crate) fn download(
     release: &Release,
-    progress: &mut dyn FnMut(u64, Option<u64>),
+    progress: &mut dyn FnMut(Download),
 ) -> Result<PathBuf, UpdateError> {
     let dir = updates_dir().ok_or(UpdateError::NoUpdatesDir)?;
-    download_to(&dir, release, &mut |done, total| {
-        progress(done, total);
+    download_to(&dir, release, &mut |download| {
+        progress(download);
         true
     })
 }
@@ -498,7 +504,7 @@ pub(crate) fn download(
 pub(crate) fn download_to(
     dir: &Path,
     release: &Release,
-    progress: &mut dyn FnMut(u64, Option<u64>) -> bool,
+    progress: &mut dyn FnMut(Download) -> bool,
 ) -> Result<PathBuf, UpdateError> {
     std::fs::create_dir_all(dir)?;
     let target = dir.join(&release.exe_name);
@@ -506,7 +512,7 @@ pub(crate) fn download_to(
     for entry in std::fs::read_dir(dir)?.flatten() {
         let path = entry.path();
         if path.extension().is_some_and(|e| e == "part") && path != part {
-            let _ = std::fs::remove_file(path);
+            update_fetch::discard(&path);
         }
     }
     match &release.mirror {
@@ -514,17 +520,17 @@ pub(crate) fn download_to(
             Ok(()) => {
                 log::info!("update {}: downloaded from the mirror", release.version);
             }
-            Err(crate::update_mirror::Stop::Caller) => {
+            Err(update_fetch::Stop::Caller) => {
                 return Err(crate::win_http::HttpError::Stopped.into());
             }
-            Err(crate::update_mirror::Stop::Failed(reason)) => {
+            Err(update_fetch::Stop::Failed(reason)) => {
                 log::info!(
                     "update {}: mirror unusable ({reason}), using GitHub",
                     release.version
                 );
                 // An error page served as 200 has already written bytes; resuming GitHub from
                 // them would splice two different files. Start GitHub from zero instead.
-                let _ = std::fs::remove_file(&part);
+                update_fetch::discard(&part);
                 download_from_github(release, &part, progress)?;
             }
         },
@@ -532,6 +538,7 @@ pub(crate) fn download_to(
     }
     let _ = std::fs::remove_file(&target);
     std::fs::rename(&part, &target)?;
+    let _ = std::fs::remove_file(part.with_extension("part.map"));
     Ok(target)
 }
 
@@ -540,24 +547,16 @@ pub(crate) fn download_to(
 fn download_from_github(
     release: &Release,
     part: &Path,
-    progress: &mut dyn FnMut(u64, Option<u64>) -> bool,
+    progress: &mut dyn FnMut(Download) -> bool,
 ) -> Result<(), UpdateError> {
     let mut direct = false;
     let bytes = loop {
-        {
-            let mut file = std::fs::OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .read(true)
-                .write(true)
-                .open(part)?;
-            if direct {
-                crate::win_http::get_resumed_via(&release.exe_url, &mut file, progress, None)?;
-            } else {
-                crate::update_route::fetch(&release.exe_url, |url, proxy| {
-                    crate::win_http::get_resumed_via(url, &mut file, progress, proxy)
-                })?;
+        match transfer(release, part, progress, direct) {
+            Ok(()) => {}
+            Err(update_fetch::Stop::Caller) => {
+                return Err(crate::win_http::HttpError::Stopped.into());
             }
+            Err(update_fetch::Stop::Failed(reason)) => return Err(UpdateError::Download(reason)),
         }
         // Nothing is installed without Arke's signature for this very file and version.
         let signature = if direct {
@@ -570,7 +569,7 @@ fn download_from_github(
             Ok(()) => break bytes,
             Err(err) => {
                 log::warn!("{}: {err}", release.exe_name);
-                let _ = std::fs::remove_file(part);
+                update_fetch::discard(part);
                 match crate::update_route::last() {
                     Some(crate::update_route::Used::Route(host)) if !direct => {
                         crate::update_route::fell_back(&host, &err);
@@ -584,11 +583,34 @@ fn download_from_github(
     if let Some(sha_url) = &release.sha_url {
         let expected = expected_sha256(&routed_text(sha_url, &[])?);
         if sha256_hex(&bytes) != expected {
-            let _ = std::fs::remove_file(part);
+            update_fetch::discard(part);
             return Err(UpdateError::BadHash);
         }
     }
     Ok(())
+}
+
+/// One whole download from GitHub: the route (whose failure falls through to GitHub directly)
+/// or, once that has failed or served the wrong bytes, GitHub alone. Bytes a failed attempt left
+/// are deleted before another source starts, so two responses never end up in one file.
+fn transfer(
+    release: &Release,
+    part: &Path,
+    progress: &mut dyn FnMut(Download) -> bool,
+    direct: bool,
+) -> Result<(), update_fetch::Stop> {
+    if direct {
+        update_fetch::discard(part);
+        return update_fetch::download(&release.exe_url, release.size, part, progress, None);
+    }
+    let mut tried = 0;
+    crate::update_route::fetch(&release.exe_url, |url, proxy| {
+        if tried > 0 {
+            update_fetch::discard(part);
+        }
+        tried += 1;
+        update_fetch::download(url, release.size, part, progress, proxy)
+    })
 }
 
 /// Arke's update signature for `bytes` as `asset` at `version`; the signer's error for the log.
@@ -747,18 +769,24 @@ fn keep_pending(dir: &Path, current: &Version, suffix: &str) -> Option<PathBuf> 
         .max_by(|a, b| a.0.cmp(&b.0))
         .map(|(_, p)| p.clone());
     for path in &entries {
-        // A partial download of a newer version is continued by the next try.
-        let partial_newer = path.extension().is_some_and(|e| e == "part")
-            && path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .and_then(|s| downloaded_version(&format!("{s}.exe"), suffix))
-                .is_some_and(|v| v > *current);
+        // A partial download of a newer version is continued by the next try, its segment map
+        // included.
+        let partial_newer = partial_version(path, suffix).is_some_and(|v| v > *current);
         if newest.as_ref() != Some(path) && !partial_newer {
             let _ = std::fs::remove_file(path);
         }
     }
     newest
+}
+
+/// The version a partial download (`<asset>.part`) or its segment map (`<asset>.part.map`)
+/// belongs to; `None` for anything else.
+fn partial_version(path: &Path, suffix: &str) -> Option<Version> {
+    let name = path.file_name()?.to_str()?;
+    let stem = name
+        .strip_suffix(".part")
+        .or_else(|| name.strip_suffix(".part.map"))?;
+    downloaded_version(&format!("{stem}.exe"), suffix)
 }
 
 /// This process is the new version the updater just started.
@@ -884,8 +912,8 @@ pub(crate) enum UpdateState {
     Checking,
     UpToDate,
     Available(Release),
-    /// Downloading: downloaded and total bytes (0 if unknown)
-    Downloading(Release, u64, u64),
+    /// Downloading: bytes in place, the total, and how fast it is going
+    Downloading(Release, Download),
     /// Downloaded and swapped; "Restart" switches to the new version
     Ready(Release, PathBuf),
     /// The downloaded installer stopped before installing (the Windows approval prompt was
@@ -988,17 +1016,17 @@ pub(crate) fn start_download(release: Release, cx: &mut App) {
     crate::update_quiet::stop(cx);
     UpdateState::set(
         cx,
-        UpdateState::Downloading(release.clone(), 0, release.size),
+        UpdateState::Downloading(release.clone(), Download::at(0, release.size)),
     );
-    let (tx, rx) = flume::unbounded::<Result<(u64, u64), Result<PathBuf, UpdateError>>>();
+    let (tx, rx) = flume::unbounded::<Result<Download, Result<PathBuf, UpdateError>>>();
     let job = release.clone();
     crate::explorer::spawn_thread("update-download", move || {
         let progress_tx = tx.clone();
         let mut last = std::time::Instant::now();
-        let result = download(&job, &mut |done, total| {
+        let result = download(&job, &mut |download| {
             if last.elapsed() >= std::time::Duration::from_millis(150) {
                 last = std::time::Instant::now();
-                let _ = progress_tx.send(Ok((done, total.unwrap_or(job.size))));
+                let _ = progress_tx.send(Ok(download));
             }
         })
         .and_then(|path| install(&path));
@@ -1007,8 +1035,8 @@ pub(crate) fn start_download(release: Release, cx: &mut App) {
     cx.spawn(async move |cx| {
         while let Ok(message) = rx.recv_async().await {
             let done = cx.update(|cx| match message {
-                Ok((got, total)) => {
-                    UpdateState::set(cx, UpdateState::Downloading(release.clone(), got, total));
+                Ok(download) => {
+                    UpdateState::set(cx, UpdateState::Downloading(release.clone(), download));
                     false
                 }
                 Err(Ok(exe)) => {
@@ -1492,7 +1520,7 @@ mod tests {
             assert_eq!(on_channel_change(&state, false), OnChannelChange::Forget);
         }
         let held = [
-            UpdateState::Downloading(release.clone(), 1, 2),
+            UpdateState::Downloading(release.clone(), Download::at(1, 2)),
             UpdateState::Ready(release.clone(), PathBuf::new()),
             UpdateState::Canceled(release, PathBuf::new()),
         ];
@@ -1714,7 +1742,8 @@ mod tests {
     }
 
     /// At startup the newest download newer than this version stays for the next restart (and a
-    /// newer partial one for the next try); what went in already or was overtaken goes.
+    /// newer partial one for the next try, its segment map with it); what went in already or was
+    /// overtaken goes.
     #[test]
     fn startup_keeps_only_a_newer_download() {
         let tmp_dir = tempfile::tempdir().unwrap();
@@ -1725,7 +1754,9 @@ mod tests {
             "arke-0.5.0.exe",
             "arke-0.6.0.exe",
             "arke-0.7.0.part",
+            "arke-0.7.0.part.map",
             "arke-0.2.0.part",
+            "arke-0.2.0.part.map",
             "arke-0.6.0-setup.exe",
         ] {
             std::fs::write(dir.join(name), b"x").unwrap();
@@ -1737,7 +1768,10 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         left.sort();
-        assert_eq!(left, ["arke-0.6.0.exe", "arke-0.7.0.part"]);
+        assert_eq!(
+            left,
+            ["arke-0.6.0.exe", "arke-0.7.0.part", "arke-0.7.0.part.map"]
+        );
         assert_eq!(keep_pending(&dir, &v("0.7.0"), ""), None, "all went in");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
     }

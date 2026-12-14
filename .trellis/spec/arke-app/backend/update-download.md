@@ -1,4 +1,4 @@
-# Update Downloads: Official Mirror, Route, GitHub
+# Update Downloads: Mirror, Route, GitHub, Parallel Pieces
 
 > Where `update.rs` gets a release asset, and what makes a download installable. Read with
 > [Capability Packs](./capability-packs.md) for the R2 distribution it mirrors.
@@ -44,6 +44,27 @@ only costs a GitHub fallback.
   this was measured, and one release has two dozen URLs. Until it runs, clients see 404 on the
   mirror and fall back to GitHub.
 
+## Parallel downloads
+
+`update_fetch::download` is the one download implementation both sources use (the mirror and the
+route/GitHub), one URL over several `Range` requests:
+
+- **Plan** (`plan`): one `Range: bytes=0-0` probe (`win_http::probe_range`). `206` with a
+  `Content-Range` total matching (or not naming) `release.size` is segmented; a different total,
+  `200` (the server ignores ranges), or no answer at all is one connection — pieces must fit
+  `size`, and two responses are never spliced into one file.
+- **Pieces** (`parts_for`): 8 from 16 MB, 4 from 8 MB, 2 from 4 MB, 1 below — a piece under 2 MB
+  costs more in requests than it saves. Never more than 8, whatever the core count.
+- **Writing** (`parallel`): the `.part` is pre-sized to the total, then one thread per missing
+  segment (`thread::scope`, each its own `Exchange`) writes at its own offset with `write_at`
+  (`SegmentWriter`), so no cursor is shared. Segments check an `AtomicBool` per 64 KB block and
+  count bytes into an `AtomicU64`; the download thread calls `progress` every 100 ms.
+- **Failure**: the first segment error stops the rest and is reported (`Stop::Failed`); the caller
+  discards the `.part` and tries one connection once. `Stop::Caller` (the user stopped) never
+  falls back. A stop mid-segment leaves no half-written data past the map's record.
+- **Speed** (`RateMeter`): bytes per second over the last 2 s; none under 0.75 s of samples, so the
+  first read's burst isn't shown. `Download { done, total, rate }` is what the UI gets.
+
 ## Resume
 
 Downloads go to `%LOCALAPPDATA%\Xarke\updates\<asset>.part` with `Range` resume. The mirror and
@@ -51,11 +72,19 @@ GitHub serve identical bytes, so a mirror attempt resumes whatever `.part` holds
 fails, its `.part` is deleted so GitHub never appends to bytes from another response. The final
 file is renamed only after the signature and hash pass.
 
+A segmented download also keeps `<asset>.part.map`: `v1 <total>` then one `start-end` per finished
+segment, appended as each segment ends. A restart re-plans the same segments from the same total
+and skips the listed ones; a map whose total doesn't match the release is ignored. The map dies
+with the `.part` (`update_fetch::discard`): a newer version's download, a failed check, the rename
+after success.
+
 ## Logging
 
 `update <version>: downloaded from the mirror` and `mirror unusable (<reason>), using GitHub` at
-`info`; signature mismatch at `warn` with the asset name. No user-facing text is added: the
-existing download progress and error states cover both sources.
+`info`; signature mismatch at `warn` with the asset name. A segmented download logs its connection
+count and remaining segments at `info`, and each fallback ("segmented download failed (...)") at
+`info`. User-facing text: `update.downloading` while no rate is known yet, `update.downloading_speed`
+with it (`12.3 / 57.3 MB · 1.4 MB/s · 0:16 left`, ETA as `m:ss` / `h:mm:ss`).
 
 ## Tests
 
@@ -65,3 +94,8 @@ existing download progress and error states cover both sources.
   asset, and an empty base keeps the release on GitHub only.
 - `xtask::tests::mirror_takes_only_the_versions_update_assets`: version boundaries
   (`0.43.4` vs `0.43.40`), both brand prefixes, `.sha256`/`.minisig`, never `.md` or other versions.
+- `update_fetch::tests`: segments cover `[0, total)` for every size and count, `parts_for` at the
+  4/8/16 MB boundaries, resume skips the finished ranges, out-of-order writes land at their
+  offsets, the rate needs its window and a stall never reports one.
+- `update_page::tests`: speed units switch at 1 MB/s, the ETA counts the rest at the rate.
+- `remote::http` tests: `content_range_total_of` on `bytes 0-0/57313000`, spaces, `*`, and junk.

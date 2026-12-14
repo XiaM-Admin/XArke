@@ -10,10 +10,10 @@ use std::io::Write;
 use windows::Win32::Networking::WinHttp::{
     WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ACCESS_TYPE_NAMED_PROXY, WINHTTP_ADDREQ_FLAG_ADD,
     WINHTTP_FLAG_SECURE, WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_QUERY_CONTENT_LENGTH,
-    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpAddRequestHeaders,
-    WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders,
-    WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts,
-    WinHttpWriteData,
+    WINHTTP_QUERY_CUSTOM, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
+    WinHttpAddRequestHeaders, WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest,
+    WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
+    WinHttpSetTimeouts, WinHttpWriteData,
 };
 use windows::core::{PCWSTR, w};
 
@@ -39,6 +39,12 @@ impl Drop for Handle {
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// The total in `Content-Range: bytes 0-0/57313000`; `None` for `*` or anything unparseable.
+fn content_range_total_of(header: &str) -> Option<u64> {
+    let (_, total) = header.trim().rsplit_once('/')?;
+    total.trim().parse().ok()
 }
 
 /// A URL taken apart for WinHTTP.
@@ -324,6 +330,31 @@ impl Exchange {
             .map(u64::from)
     }
 
+    /// The whole file's length as a `206` response's `Content-Range: bytes a-b/total` names it,
+    /// when the header is there and names a number.
+    #[must_use]
+    pub fn content_range_total(&self) -> Option<u64> {
+        let name = wide("Content-Range");
+        let mut buf = [0u16; 128];
+        let mut size = u32::try_from(size_of_val(&buf)).ok()?;
+        // SAFETY: valid request handle; `buf` is `size` bytes and the name is NUL-terminated.
+        unsafe {
+            WinHttpQueryHeaders(
+                self.request.0,
+                WINHTTP_QUERY_CUSTOM,
+                PCWSTR(name.as_ptr()),
+                Some(buf.as_mut_ptr().cast()),
+                &raw mut size,
+                std::ptr::null_mut(),
+            )
+        }
+        .ok()?;
+        let chars = (size as usize / size_of::<u16>()).min(buf.len());
+        content_range_total_of(&String::from_utf16_lossy(
+            buf.get(..chars).unwrap_or_default(),
+        ))
+    }
+
     /// Reads the next part of the body into `buf`; 0 at its end.
     pub fn read(&self, buf: &mut [u8]) -> windows::core::Result<usize> {
         let mut read = 0u32;
@@ -525,5 +556,18 @@ mod tests {
         let text = error_text(&error);
         assert!(text.contains("12007"), "{text}");
         assert!(text.len() > "(12007)".len(), "{text}");
+    }
+
+    /// A `206`'s `Content-Range` names the whole file; `*` and junk name nothing.
+    #[test]
+    fn content_range_names_the_whole_file() {
+        assert_eq!(
+            content_range_total_of("bytes 0-0/57313000"),
+            Some(57_313_000)
+        );
+        assert_eq!(content_range_total_of(" bytes 100-199/1234 "), Some(1234));
+        assert_eq!(content_range_total_of("bytes 0-0/*"), None);
+        assert_eq!(content_range_total_of("bytes 0-0"), None);
+        assert_eq!(content_range_total_of(""), None);
     }
 }
