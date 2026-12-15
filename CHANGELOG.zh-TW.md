@@ -2,6 +2,12 @@
 
 由 `cargo xtask version` 從 `.changeset/` 的檔案產生；英文版是 [CHANGELOG.md](CHANGELOG.md)。
 
+## 0.44.0 (2026-12-15)
+
+### 新功能
+
+- Outlook .msg 郵件可用空格快速預覽
+
 ## 0.43.5 (2026-12-14)
 
 ### 修正
