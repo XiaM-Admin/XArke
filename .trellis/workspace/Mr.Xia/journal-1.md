@@ -1158,3 +1158,46 @@ Segmented update downloads: update_fetch.rs probes Range support, splits big ass
 
 - Upload the mirror objects with 'cargo xtask mirror <version> --from-github' on a machine with cf — R2 still holds nothing
 - Ship 0.43.5 so installed copies get both the mirror and the parallel downloader
+
+
+## Session 41: Preview Outlook .msg mail with Space
+<!-- trellis-session: v=2 fp=096caab8c39a8db1 -->
+
+**Date**: 2026-12-15
+**Task**: Preview Outlook .msg mail with Space
+**Package**: arke-core
+**Branch**: `main`
+
+### Summary
+
+A self-built compound-file reader turns an Outlook .msg into FileKind::Mail and one card (subject, From/To/Cc, date, body blocks, named attachments) shared by the pane and Quick Look.
+
+### Main Changes
+
+- crates/core/src/mail.rs: CFB reader (FAT/miniFAT/DIFAT, directory tree, mini stream), MAPI property streams (case-insensitive names, 001F then 001E), sender/to/cc/date, body 1000 -> 1009 (LZFu and plain RTF) -> 1013, named attachments only, limits 50 MB/50 files
+- FileKind::Mail: filetype/format/dirsize/content, type.mail in seven languages, ft-mail.svg envelope and theme hue
+- explorer_mail.rs: MailView, load_mail, mail_column shared by the pane and Quick Look (zoom, scrollbar), details rows; office blocks_of extracted
+- spec: arke-core and arke-app backend mail-preview.md plus index rows; changeset minor
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `87ded433` | feat(preview): preview Outlook .msg mail in the pane and Quick Look |
+| `965e196f` | chore(task): archive 12-15-quicklook-msg-mail |
+
+### Testing
+
+- [OK] [OK] cargo test -p arke-core --lib mail:: 13/13; cargo test -p arke-core --lib 662 passed, 3 pre-existing real-FS/shell failures
+- [OK] [OK] cargo test -p arke-app --bin arke -- locale 4/4 (every key in seven languages); cargo fmt --all --check clean; cargo check -p arke-app
+- [OK] [WARN] cargo lint and the parallel preview filter stay red on untouched code (clippy 1.100.0 pedantic findings; 8 layout tests fail the same way at HEAD); mail.rs and explorer_mail.rs are lint-clean
+- [OK] [OK] real messages through the same algorithm (PowerShell): 74 KB and 171 KB, subject/sender/7 and 4 recipients/478 and 16641 char bodies/1 and 2 named inline images, plain RTF in both
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Open a real .msg in Arke on Windows, press Space, scroll, zoom, Esc
+- Decide whether inline images should be filtered out of the attachment list by PR_ATTACH_METHOD/content-id

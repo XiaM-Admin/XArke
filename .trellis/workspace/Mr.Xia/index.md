@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 40
-- **Last Active**: 2026-12-14
+- **Total Sessions**: 41
+- **Last Active**: 2026-12-15
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1160 | Active |
+| `journal-1.md` | ~1203 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 41 | 2026-12-15 | Preview Outlook .msg mail with Space | `87ded433`, `965e196f` | `main` |
 | 40 | 2026-12-14 | Update downloads run in parallel pieces with a speed readout | `9322f3a2` | `main` |
 | 39 | 2026-12-14 | Update downloads go through the R2 mirror first | `9c62f65e`, `251147ef` | `main` |
 | 38 | 2026-12-12 | Shelf idle lock folds its sidebar group | `1089d58` | `main` |
