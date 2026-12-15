@@ -120,6 +120,7 @@ pub mod index_service;
 pub mod journal;
 pub mod link;
 pub mod loader;
+pub mod mail;
 pub mod markdown;
 pub mod markdown_edit;
 pub mod model;

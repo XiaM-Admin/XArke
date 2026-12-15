@@ -91,6 +91,7 @@ icons![
     FtText => "ft-text",
     FtPdf => "ft-pdf",
     FtDoc => "ft-doc",
+    FtMail => "ft-mail",
     FtSheet => "ft-sheet",
     FtSlides => "ft-slides",
     FtApp => "ft-app",

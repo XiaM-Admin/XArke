@@ -1,0 +1,10 @@
+{"file": ".trellis/spec/arke-core/backend/index.md", "reason": "package index: which arke-core guides apply and the pre-development checklist"}
+{"file": ".trellis/spec/arke-core/backend/directory-structure.md", "reason": "where a new core module (mail.rs) goes and how it is named"}
+{"file": ".trellis/spec/arke-core/backend/error-handling.md", "reason": "error enum and failure disposition for a new parser"}
+{"file": ".trellis/spec/arke-core/backend/quality-guidelines.md", "reason": "workspace lints, test isolation, UI-thread rules the parser must respect"}
+{"file": ".trellis/spec/arke-core/backend/logging-guidelines.md", "reason": "log levels and privacy for a parser that reads mail"}
+{"file": ".trellis/spec/arke-app/backend/index.md", "reason": "package index for the preview wiring"}
+{"file": ".trellis/spec/arke-app/backend/directory-structure.md", "reason": "flat explorer_* module layout (explorer_mail.rs)"}
+{"file": ".trellis/spec/arke-app/backend/quick-look-text.md", "reason": "existing Quick Look body/scroll/zoom conventions that mail preview follows"}
+{"file": ".trellis/spec/arke-app/backend/quality-guidelines.md", "reason": "UI-thread and cache freshness rules for loading a preview in the background"}
+{"file": ".trellis/tasks/12-15-quicklook-msg-mail/design.md", "reason": "the design this implementation follows"}

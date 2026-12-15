@@ -241,6 +241,14 @@ type.word:
   es: Documento de Word
   pt-BR: Documento do Word
   ja: Word ドキュメント
+type.mail:
+  en: Outlook Message
+  zh-TW: Outlook 郵件
+  zh-CN: Outlook 邮件
+  de: Outlook-Nachricht
+  es: Mensaje de Outlook
+  pt-BR: Mensagem do Outlook
+  ja: Outlook メッセージ
 type.dwg:
   en: AutoCAD Drawing
   zh-TW: AutoCAD 圖形

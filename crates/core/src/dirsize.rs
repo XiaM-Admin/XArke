@@ -239,6 +239,7 @@ impl Category {
             FileKind::Video => Self::Video,
             FileKind::Image => Self::Images,
             FileKind::Document
+            | FileKind::Mail
             | FileKind::Pdf
             | FileKind::Spreadsheet
             | FileKind::Presentation

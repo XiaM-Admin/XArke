@@ -28,6 +28,8 @@ pub enum FileKind {
     Pdf,
     /// Word processor document.
     Document,
+    /// Outlook message (`.msg`).
+    Mail,
     /// Spreadsheet.
     Spreadsheet,
     /// Slide deck.
@@ -96,6 +98,7 @@ extension_table! {
     ],
     Pdf => ["pdf"],
     Document => ["doc", "docx", "odt", "pages"],
+    Mail => ["msg"],
     Spreadsheet => ["xls", "xlsx", "xlsm", "ods", "numbers"],
     Presentation => ["ppt", "pptx", "odp", "key"],
     Cad => ["dwg", "dxf"],
@@ -312,6 +315,7 @@ mod tests {
             FileKind::Text,
             FileKind::Pdf,
             FileKind::Document,
+            FileKind::Mail,
             FileKind::Spreadsheet,
             FileKind::Presentation,
             FileKind::Cad,

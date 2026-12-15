@@ -277,6 +277,7 @@ fn known_type(ext: &str) -> Option<&'static str> {
         "mov" => "type.mov",
         "pdf" => "type.pdf",
         "doc" | "docx" => "type.word",
+        "msg" => "type.mail",
         "xls" | "xlsx" => "type.excel",
         "ppt" | "pptx" => "type.powerpoint",
         "dwg" => "type.dwg",

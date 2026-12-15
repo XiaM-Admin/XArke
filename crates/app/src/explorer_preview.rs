@@ -62,13 +62,14 @@ use gpui::{
 };
 use rust_i18n::t;
 
+use super::mail_view::{self, MailView};
 use super::{AppEvent, Explorer, kind_icon, spawn_thread};
 use office::{SlidesView, WorkbookView, load_office};
 
 #[path = "explorer_cad.rs"]
 mod cad;
 #[path = "explorer_office.rs"]
-mod office;
+pub(crate) mod office;
 #[path = "explorer_pdf_pane.rs"]
 mod pdf_pane;
 #[path = "explorer_text.rs"]
@@ -252,6 +253,8 @@ pub(crate) enum PreviewBody {
     },
     /// Word document text
     Document(Arc<arke_core::office::Document>),
+    /// Outlook message: subject, sender and recipients, body blocks, attachment list
+    Mail(Arc<MailView>),
     /// Excel workbook: one sheet's grid
     Workbook(WorkbookView),
     /// PowerPoint slides (and the embedded thumbnail for the pane)
@@ -329,6 +332,7 @@ pub(crate) enum PreviewData {
         total: usize,
     },
     Document(arke_core::office::Document),
+    Mail(MailView),
     Workbook(arke_core::office::Workbook),
     Slides {
         deck: arke_core::office::Presentation,
@@ -1388,6 +1392,9 @@ fn load(
     {
         return load_text(fs, shell, path, false);
     }
+    if entry.extension() == "msg" {
+        return mail_view::load_mail(fs, shell, path, entry);
+    }
     if let Some(office) = arke_core::office::office_kind(&entry.name) {
         return load_office(fs, path, size, office, 0);
     }
@@ -2249,6 +2256,7 @@ impl Explorer {
                     total,
                 },
                 PreviewData::Document(doc) => PreviewBody::Document(Arc::new(doc)),
+                PreviewData::Mail(view) => PreviewBody::Mail(Arc::new(view)),
                 PreviewData::Workbook(book) => PreviewBody::Workbook(WorkbookView::new(book)),
                 PreviewData::Slides { deck, thumb } => {
                     PreviewBody::Slides(SlidesView::new(deck, thumb))
@@ -5026,6 +5034,7 @@ impl Explorer {
             ));
         }
         rows.extend(office::details(&preview.body));
+        rows.extend(mail_view::details(&preview.body));
         rows.push((
             t!("col.location").to_string(),
             preview
@@ -5045,6 +5054,7 @@ impl Explorer {
                 | PreviewBody::Archive(_)
                 | PreviewBody::Folder { .. }
                 | PreviewBody::Document(_)
+                | PreviewBody::Mail(_)
         )
     }
 
@@ -5163,6 +5173,7 @@ impl Explorer {
                 Self::folder_list(&preview.path, entries, *total, scroll, None)
             }
             PreviewBody::Document(doc) => office::document_body(doc, false, scroll),
+            PreviewBody::Mail(view) => mail_view::mail_body(view, scroll),
             PreviewBody::Workbook(view) => office::sheet_grid(view, false, scroll, Some(bars)),
             PreviewBody::Slides(view) => office::slides_pane(view),
             PreviewBody::Loading(since) if media_loading(&preview.entry) => {
@@ -10370,7 +10381,8 @@ fn look_backdrop(preview: &Preview, editing: bool) -> gpui::Rgba {
         | PreviewBody::Slides(_)
         | PreviewBody::Video(_)
         | PreviewBody::Markdown { .. }
-        | PreviewBody::Document(_) => theme::stage(),
+        | PreviewBody::Document(_)
+        | PreviewBody::Mail(_) => theme::stage(),
         PreviewBody::Loading(_) if media_loading(&preview.entry) => theme::stage(),
         PreviewBody::Text { .. } => theme::surface(),
         _ => theme::overlay(),
@@ -12241,6 +12253,13 @@ impl Explorer {
             PreviewBody::Document(doc) => {
                 return Self::with_preview_scrollbar(
                     office::document_at(doc, Some(zoom), &self.look_scroll),
+                    &self.look_scroll,
+                    &self.look_scrollbar,
+                );
+            }
+            PreviewBody::Mail(view) => {
+                return Self::with_preview_scrollbar(
+                    mail_view::mail_at(view, Some(zoom), &self.look_scroll),
                     &self.look_scroll,
                     &self.look_scrollbar,
                 );

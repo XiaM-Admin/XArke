@@ -18,6 +18,7 @@
 | [Excel Workbook Compression](./excel-compress.md) | In-place xlsx rewrite, unique `.bak`, negative optimisation, app wiring | Filled |
 | [Image Format Conversion](./image-convert.md) | PNG/JPEG/WebP/BMP/TIFF/ICO export, full-size EXIF-upright decode, icon square padding, partial+rename atomicity, app wiring | Filled |
 | [CAD Drawing Compilation](./cad-preview.md) | acadrust scene contract (paths/text/blocks), layer/colour/block rules, budgets, DXF+DWG tests | Filled |
+| [Outlook MSG Preview](./mail-preview.md) | Compound-file reader (FAT/miniFAT/DIFAT), MAPI property streams, body priority and decoding, named attachments only, limits | Filled |
 
 ## Maintenance
 

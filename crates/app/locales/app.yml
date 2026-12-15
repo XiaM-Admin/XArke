@@ -9611,6 +9611,78 @@ preview.office_image:
   es: Imagen
   pt-BR: Imagem
   ja: 画像
+preview.mail_from:
+  en: From
+  zh-TW: 寄件者
+  zh-CN: 发件人
+  de: Von
+  es: De
+  pt-BR: De
+  ja: 差出人
+preview.mail_to:
+  en: To
+  zh-TW: 收件者
+  zh-CN: 收件人
+  de: An
+  es: Para
+  pt-BR: Para
+  ja: 宛先
+preview.mail_cc:
+  en: Cc
+  zh-TW: 副本
+  zh-CN: 抄送
+  de: Cc
+  es: Cc
+  pt-BR: Cc
+  ja: Cc
+preview.mail_date:
+  en: Date
+  zh-TW: 日期
+  zh-CN: 日期
+  de: Datum
+  es: Fecha
+  pt-BR: Data
+  ja: 日時
+preview.mail_attachments:
+  en: Attachments
+  zh-TW: 附件
+  zh-CN: 附件
+  de: Anhänge
+  es: Adjuntos
+  pt-BR: Anexos
+  ja: 添付ファイル
+preview.mail_no_body:
+  en: This message has no text
+  zh-TW: 這封郵件沒有內文
+  zh-CN: 这封邮件没有正文
+  de: Diese Nachricht hat keinen Text
+  es: Este mensaje no tiene texto
+  pt-BR: Esta mensagem não tem texto
+  ja: このメッセージには本文がありません
+preview.mail_truncated:
+  en: Preview truncated
+  zh-TW: 預覽內容已截斷
+  zh-CN: 预览内容已截断
+  de: Vorschau gekürzt
+  es: Vista previa truncada
+  pt-BR: Visualização truncada
+  ja: プレビューは途中までです
+preview.mail_too_large:
+  en: Too large to preview
+  zh-TW: 檔案太大，無法預覽
+  zh-CN: 文件太大，无法预览
+  de: Zu groß für eine Vorschau
+  es: Demasiado grande para la vista previa
+  pt-BR: Grande demais para visualizar
+  ja: 大きすぎてプレビューできません
+preview.mail_unreadable:
+  en: This message can't be opened
+  zh-TW: 無法開啟這封郵件
+  zh-CN: 无法打开这封邮件
+  de: Diese Nachricht lässt sich nicht öffnen
+  es: No se puede abrir este mensaje
+  pt-BR: Não é possível abrir esta mensagem
+  ja: このメッセージを開けません
 preview.sheet_partial:
   en: "Showing the first %{rows} rows and %{cols} columns"
   zh-TW: "只顯示前 %{rows} 列、%{cols} 欄"

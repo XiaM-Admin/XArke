@@ -87,6 +87,7 @@ pub fn worth_reading(entry: &Entry) -> bool {
         | FileKind::DiskImage
         | FileKind::Pdf
         | FileKind::Document
+        | FileKind::Mail
         | FileKind::Spreadsheet
         | FileKind::Presentation
         | FileKind::Cad => false,

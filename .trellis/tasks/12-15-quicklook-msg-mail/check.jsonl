@@ -1,0 +1,8 @@
+{"file": ".trellis/spec/arke-core/backend/index.md", "reason": "check the change against the core package checklist"}
+{"file": ".trellis/spec/arke-core/backend/quality-guidelines.md", "reason": "lints, test isolation, UI-thread guard"}
+{"file": ".trellis/spec/arke-core/backend/error-handling.md", "reason": "failure disposition for malformed messages"}
+{"file": ".trellis/spec/arke-app/backend/index.md", "reason": "check the preview wiring against the app package checklist"}
+{"file": ".trellis/spec/arke-app/backend/directory-structure.md", "reason": "module naming and placement"}
+{"file": ".trellis/spec/arke-app/backend/quality-guidelines.md", "reason": "preview loading and cache rules"}
+{"file": ".trellis/tasks/12-15-quicklook-msg-mail/prd.md", "reason": "acceptance criteria to verify"}
+{"file": ".trellis/tasks/12-15-quicklook-msg-mail/design.md", "reason": "the contracts the code must match"}

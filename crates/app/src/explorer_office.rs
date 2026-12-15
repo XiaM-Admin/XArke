@@ -405,13 +405,25 @@ pub(super) fn document_at(
 }
 
 fn document_view(doc: &Document, large: bool, zoom: f32) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme::s_6())
+        .ui_font()
+        .child(blocks_of(&doc.blocks, large, zoom))
+        .when(doc.truncated, |d| d.child(truncated_note()))
+        .into_any_element()
+}
+
+/// The blocks of a document as the preview draws them; a mail body uses the same renderer.
+pub(crate) fn blocks_of(blocks: &[Block], large: bool, zoom: f32) -> AnyElement {
     let body = if large {
         theme::fs_15()
     } else {
         theme::fs_13()
     } * zoom;
     let small = theme::fs_12() * zoom;
-    let blocks = doc.blocks.iter().map(|block| match block {
+    let blocks = blocks.iter().map(|block| match block {
         Block::Heading { level, spans } => div()
             .mt(theme::s_4())
             .text_size(match level {
@@ -471,7 +483,6 @@ fn document_view(doc: &Document, large: bool, zoom: f32) -> AnyElement {
         .text_size(body)
         .text_color(theme::text())
         .children(blocks)
-        .when(doc.truncated, |d| d.child(truncated_note()))
         .into_any_element()
 }
 

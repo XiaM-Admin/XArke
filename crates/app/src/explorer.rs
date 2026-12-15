@@ -61,6 +61,8 @@ mod icons;
 mod layout;
 #[path = "explorer_localized.rs"]
 mod localized_names;
+#[path = "explorer_mail.rs"]
+mod mail_view;
 #[path = "explorer_markdown.rs"]
 mod markdown_view;
 #[path = "explorer_marquee.rs"]
