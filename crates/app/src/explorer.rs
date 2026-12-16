@@ -234,6 +234,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-a", SelectAll, list),
         KeyBinding::new("ctrl-space", ToggleCursor, list),
         KeyBinding::new("escape", Escape, list),
+        // Esc and F11 also work from the title row and anywhere else in the pane's context.
+        KeyBinding::new("escape", Escape, root),
         KeyBinding::new("enter", OpenSelected, list),
         KeyBinding::new("ctrl-enter", OpenInNewTab, list),
         KeyBinding::new("alt-enter", ShowProperties, list),
@@ -258,6 +260,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         // Ctrl+Shift+= / Ctrl+Shift+- turn a picture or a PDF page; bound below through
         // KeyBinding::load, because Windows reports those keys as `+` and `_`, without Shift.
         KeyBinding::new("f11", ToggleLookFullscreen, list),
+        KeyBinding::new("f11", ToggleLookFullscreen, root),
         // Quick Look's text editor: reading stays the default, Ctrl+E opens the caret. Ctrl+S and
         // Ctrl+Z / Ctrl+Y only act while editing, and pass on to the file operations otherwise.
         KeyBinding::new("ctrl-e", TextEdit, list),
@@ -4953,61 +4956,101 @@ impl Explorer {
             cx.stop_propagation();
             return;
         }
-        // A video playing in Quick Look takes P/K (play, pause, replay), M (mute), L (loop),
-        // T/F (theater, fullscreen), . and , (one frame at a time) and [ / ] (speed) before
-        // typeahead can see them.
-        if self.quick_look && self.has_active_video_preview() {
-            if text.eq_ignore_ascii_case("p") || text.eq_ignore_ascii_case("k") {
-                self.toggle_video_playback(cx);
-                cx.stop_propagation();
-                return;
-            }
-            if text.eq_ignore_ascii_case("m") {
-                self.toggle_video_mute(cx);
-                cx.stop_propagation();
-                return;
-            }
-            if text.eq_ignore_ascii_case("l") {
-                self.toggle_video_loop(cx);
-                cx.stop_propagation();
-                return;
-            }
-            if text.eq_ignore_ascii_case("t") {
-                self.toggle_look_theater(window, cx);
-                cx.stop_propagation();
-                return;
-            }
-            if text.eq_ignore_ascii_case("f") {
-                self.toggle_look_fullscreen(window, cx);
-                cx.stop_propagation();
-                return;
-            }
-            if text == "." {
-                self.step_video_frame(true, cx);
-                cx.stop_propagation();
-                return;
-            }
-            if text == "," {
-                self.step_video_frame(false, cx);
-                cx.stop_propagation();
-                return;
-            }
-            if text == "[" {
-                self.step_video_rate(false, cx);
-                cx.stop_propagation();
-                return;
-            }
-            if text == "]" {
-                self.step_video_rate(true, cx);
-                cx.stop_propagation();
-                return;
-            }
+        // A video playing in Quick Look takes its keys before typeahead can see them.
+        if self.look_video_key(text, window, cx) {
+            cx.stop_propagation();
+            return;
         }
         if self.search_mode || self.is_filtering() {
             return;
         }
         self.type_to_select(text, Instant::now(), cx);
         cx.stop_propagation();
+    }
+
+    /// The keys a video playing in Quick Look takes: P/K (play, pause, replay), M (mute), L
+    /// (loop), T/F (theater, fullscreen), . and , (one frame at a time) and [ / ] (speed).
+    /// Returns whether `text` was one of them.
+    fn look_video_key(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.quick_look || !self.has_active_video_preview() {
+            return false;
+        }
+        if text.eq_ignore_ascii_case("p") || text.eq_ignore_ascii_case("k") {
+            self.toggle_video_playback(cx);
+            return true;
+        }
+        if text.eq_ignore_ascii_case("m") {
+            self.toggle_video_mute(cx);
+            return true;
+        }
+        if text.eq_ignore_ascii_case("l") {
+            self.toggle_video_loop(cx);
+            return true;
+        }
+        if text.eq_ignore_ascii_case("t") {
+            self.toggle_look_theater(window, cx);
+            return true;
+        }
+        if text.eq_ignore_ascii_case("f") {
+            self.toggle_look_fullscreen(window, cx);
+            return true;
+        }
+        if text == "." {
+            self.step_video_frame(true, cx);
+            return true;
+        }
+        if text == "," {
+            self.step_video_frame(false, cx);
+            return true;
+        }
+        if text == "[" {
+            self.step_video_rate(false, cx);
+            return true;
+        }
+        if text == "]" {
+            self.step_video_rate(true, cx);
+            return true;
+        }
+        false
+    }
+
+    /// The video keys when focus is elsewhere in the pane's key context (a toolbar button, a
+    /// non-text control in the title row). The list handles them itself; text fields keep their
+    /// typed characters.
+    fn on_root_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.list_focus.is_focused(window) {
+            return;
+        }
+        if !self.quick_look || !self.has_active_video_preview() {
+            return;
+        }
+        if self.text_editing()
+            || self.renaming.is_some()
+            || self.editing_path
+            || self.text_find.is_some()
+            || self.pdf_find.is_some()
+            || self.search_box_state(window, cx) == layout::SearchBox::Typing
+        {
+            return;
+        }
+        let ks = &event.keystroke;
+        if ks.modifiers.control || ks.modifiers.alt || ks.modifiers.platform {
+            return;
+        }
+        let Some(text) = ks.key_char.as_deref() else {
+            return;
+        };
+        if text.is_empty() || text.chars().any(char::is_control) {
+            return;
+        }
+        if self.look_video_key(text, window, cx) {
+            cx.stop_propagation();
+        }
     }
 
     // Snapshot retries also use select_index; only manual action entry points reset input.

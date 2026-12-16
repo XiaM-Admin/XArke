@@ -755,7 +755,8 @@ pub(crate) enum LookMode {
 }
 
 impl LookMode {
-    /// The card is the window (or the screen): no margin, no key hints, the title bar kept.
+    /// The card is the window (or the screen): no margin, no key hints, the title bar kept. A
+    /// fullscreen video is the exception: its title bar floats over the picture with the controls.
     pub(crate) const fn immersive(self) -> bool {
         !matches!(self, Self::Normal)
     }
@@ -4407,8 +4408,8 @@ impl Explorer {
         }
     }
 
-    /// T, the theater button or a double click on the picture: the card takes the whole window,
-    /// or gives it back. From fullscreen it comes back to the window, still filled.
+    /// T or the theater button: the card takes the whole window, or gives it back. From
+    /// fullscreen it comes back to the window, still filled.
     pub(super) fn toggle_look_theater(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.quick_look {
             return;
@@ -4425,6 +4426,8 @@ impl Explorer {
         };
         self.screen = (window.viewport_size(), window.scale_factor());
         self.refresh_video_frame_size(cx);
+        self.video_controls.bar_hovered = false;
+        self.touch_controls(cx);
         cx.notify();
     }
 
@@ -4457,7 +4460,29 @@ impl Explorer {
         }
         self.screen = (window.viewport_size(), window.scale_factor());
         self.refresh_video_frame_size(cx);
+        // The bar under the pointer before the mode change is not the bar after it: let the
+        // fullscreen controls start their own countdown instead of waiting on a stale hover.
+        self.video_controls.bar_hovered = false;
+        self.touch_controls(cx);
         cx.notify();
+    }
+
+    /// F11, from the pane, its title row or anywhere else in the Explorer context: fullscreen
+    /// for a video's Quick Look, or out of a fullscreen left behind by another tab's preview.
+    pub(super) fn on_toggle_look_fullscreen_action(
+        &mut self,
+        _: &super::ToggleLookFullscreen,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.quick_look
+            && (self.has_active_video_preview()
+                || matches!(self.look_mode, LookMode::Fullscreen { .. }))
+        {
+            self.toggle_look_fullscreen(window, cx);
+        } else if window.is_fullscreen() {
+            window.toggle_fullscreen();
+        }
     }
 
     /// Esc in an immersive mode: out of fullscreen to where it started, out of theater to the
@@ -4483,6 +4508,8 @@ impl Explorer {
                 } else {
                     LookMode::Normal
                 };
+                self.video_controls.bar_hovered = false;
+                self.touch_controls(cx);
                 cx.notify();
                 true
             }
@@ -6045,6 +6072,18 @@ impl Explorer {
             .into_any_element()
     }
 
+    /// Whether Quick Look is showing a video over the whole screen ([`LookMode::Fullscreen`]): its
+    /// stage is the screen itself, with no title row or hairlines around it, and the title bar
+    /// floats over the picture with the controls. Other previews and the theater keep the title
+    /// bar in the layout.
+    fn video_fills_screen(&self) -> bool {
+        matches!(self.look_mode, LookMode::Fullscreen { .. })
+            && matches!(
+                self.preview.as_ref().map(|preview| &preview.body),
+                Some(PreviewBody::Video(_))
+            )
+    }
+
     /// Whether Quick Look's card is the whole window ([`LookMode::immersive`]) with a card up: an
     /// opaque layer over the pane's paper, the tab strip and the frame's sidebar. Drawn as it is,
     /// a playing video repaints the window at the video's frame rate with everything under the
@@ -6084,10 +6123,12 @@ impl Explorer {
         } else {
             look_card_for(viewport, fit)
         };
+        let video_fills_screen = self.video_fills_screen();
         let card = div()
             .id("quick-look")
             .debug_selector(|| "quick-look".into())
             .a11y_lazy(gpui::Role::Dialog, || preview.entry.name.to_string())
+            .relative()
             .w(size.width)
             .h(size.height)
             .flex()
@@ -6101,12 +6142,24 @@ impl Explorer {
             .text_size(theme::fs_14())
             .text_color(theme::text())
             .on_click(|_, _, cx| cx.stop_propagation())
-            // The video controls follow the pointer: away for a moment, they fade.
+            // The video controls follow the pointer: away for a moment, they fade. Moving
+            // anywhere on the card, the fullscreen header included, brings them back.
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 this.controls_hovered(*hovered, cx);
             }))
-            .child(self.quick_look_header(preview, cx))
+            .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| {
+                this.video_pointer_moved(cx);
+            }))
+            // A fullscreen video's header floats over the picture (see
+            // `fullscreen_video_header`) instead of taking a row at the top: the picture runs
+            // from the top edge of the screen to the bottom.
+            .when(!video_fills_screen, |d| {
+                d.child(self.quick_look_header(preview, cx))
+            })
             .child(self.quick_look_middle(preview, window, cx))
+            .when(video_fills_screen, |d| {
+                d.children(self.fullscreen_video_header(preview, cx))
+            })
             .when(!fill, |d| {
                 d.child(self.quick_look_footer(preview, size.width, window, cx))
             });
@@ -6180,8 +6233,10 @@ impl Explorer {
             .flex_1()
             .min_h_0()
             .relative()
-            .border_y_1()
-            .border_color(theme::line())
+            // A fullscreen video's stage is the whole screen: no hairline eating its top edge.
+            .when(!self.video_fills_screen(), |d| {
+                d.border_y_1().border_color(theme::line())
+            })
             .bg(look_backdrop(preview, self.text_editing()))
             .child(self.quick_look_body(preview, window, cx))
             .children(self.doc_zoom_chip(preview, cx))
@@ -8250,7 +8305,10 @@ impl Explorer {
         view: &VideoView,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let portrait = portrait_fit(&preview.body).is_some();
+        // A portrait video keeps its control strip on the windowed card; on the full screen it
+        // fills the stage like any other picture and its controls float and fade.
+        let portrait = !matches!(self.look_mode, LookMode::Fullscreen { .. })
+            && portrait_fit(&preview.body).is_some();
         let picture = Self::video_picture(view, preview, self.video_picture_area(portrait));
         let mut stage = div()
             .id("ql-video")
@@ -8346,9 +8404,9 @@ impl Explorer {
     }
 
     /// One click on the picture plays or pauses, but only after [`PICTURE_CLICK_DELAY`]: a second
-    /// click within it is a double click and switches the theater mode instead. A slow double
-    /// click, whose first click already played or paused, takes that back, so only the mode
-    /// changes.
+    /// click within it is a double click and switches fullscreen instead, as in a standalone
+    /// player. A slow double click, whose first click already played or paused, takes that back,
+    /// so only the mode changes.
     fn video_picture_clicked(
         &mut self,
         event: &ClickEvent,
@@ -8361,7 +8419,7 @@ impl Explorer {
             if self.video_click.take().is_none() {
                 self.toggle_video_playback(cx);
             }
-            self.toggle_look_theater(window, cx);
+            self.toggle_look_fullscreen(window, cx);
             return;
         }
         self.video_click = Some(cx.spawn(async move |this, cx| {
@@ -8852,10 +8910,15 @@ impl Explorer {
         }
     }
 
-    /// The pointer moved over the picture. A hidden bar comes back at once; the idle countdown
-    /// starts again, so a moving pointer keeps the controls and a resting one lets them go.
+    /// The pointer moved over the card (the picture, or the header in fullscreen). A hidden bar
+    /// comes back at once; the idle countdown starts again, so a moving pointer keeps the
+    /// controls and a resting one lets them go. Only a playable video has controls to show.
     fn video_pointer_moved(&mut self, cx: &mut Context<Self>) {
-        if self.video_controls_strip() {
+        let playable = matches!(
+            self.preview.as_ref().map(|p| &p.body),
+            Some(PreviewBody::Video(view)) if view.state != VideoUiState::Unsupported
+        );
+        if self.video_controls_strip() || !playable {
             return;
         }
         self.show_controls_now(cx);
@@ -8875,12 +8938,15 @@ impl Explorer {
         }
     }
 
-    /// A portrait card keeps its bar in the strip under the picture: it is always drawn and never
-    /// fades, so none of the timers below applies.
+    /// A portrait card in the window keeps its bar in the strip under the picture: it is always
+    /// drawn and never fades, so none of the timers below applies. On the full screen there is no
+    /// strip: the picture fills the stage and the bar floats and fades as for a landscape video.
     fn video_controls_strip(&self) -> bool {
-        self.preview
-            .as_ref()
-            .is_some_and(|preview| portrait_fit(&preview.body).is_some())
+        !matches!(self.look_mode, LookMode::Fullscreen { .. })
+            && self
+                .preview
+                .as_ref()
+                .is_some_and(|preview| portrait_fit(&preview.body).is_some())
     }
 
     /// Whether the controls have a reason to stay: a pause, the start or the end (the user likely
@@ -9457,10 +9523,61 @@ impl Explorer {
         )
     }
 
+    /// The title bar over a fullscreen video: not a row in the card (the picture runs from the
+    /// top edge of the screen), drawn over the picture and shown and hidden with the video's
+    /// controls. A video that can't be played has no controls to follow, so its header is always
+    /// shown as the way to close the card or move to another item.
+    fn fullscreen_video_header(
+        &self,
+        preview: &Preview,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let playable = matches!(
+            &preview.body,
+            PreviewBody::Video(view) if view.state != VideoUiState::Unsupported
+        );
+        let shown = if playable {
+            self.video_controls.shown
+        } else {
+            Shown::Visible
+        };
+        if shown == Shown::Hidden {
+            return None;
+        }
+        let overlay = div()
+            .id("ql-header-overlay")
+            .debug_selector(|| "ql-header-overlay".into())
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .bg(theme::alpha(theme::overlay(), VIDEO_HEADER_ALPHA))
+            .when(playable, |d| {
+                // Over the header, as over the floating bar, the controls stay: aiming at a
+                // button in it must not make it fade away first.
+                d.on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                    this.controls_bar_hovered(*hovered, cx);
+                }))
+            })
+            .child(self.quick_look_header(preview, cx));
+        Some(match shown {
+            Shown::Visible => overlay.into_any_element(),
+            Shown::Hiding => gpui::AnimationExt::with_animation(
+                overlay,
+                "ql-header-overlay-fade",
+                crate::motion::fast(),
+                |el, t| el.opacity(1. - t),
+            )
+            .into_any_element(),
+            Shown::Hidden => unreachable!("hidden returned above"),
+        })
+    }
+
     /// Quick Look title bar: kind icon, name over a details line (type, size, modified...), then
     /// Open, Open with, Show in folder (search results) and Close. A name too long for the bar
     /// shows whole on hover. The empty half beside the name drags the window, and in theater the
-    /// header's title part ([`Self::quick_look_title`]) is the window's caption.
+    /// header's title part ([`Self::quick_look_title`]) is the window's caption. Over a fullscreen
+    /// video the bar floats over the picture (see [`Self::fullscreen_video_header`]).
     fn quick_look_header(&self, preview: &Preview, cx: &mut Context<Self>) -> impl IntoElement {
         let name = SharedString::from(arke_core::tree::leaf(&preview.entry.name).to_owned());
         let is_dir = preview.entry.is_dir_like();
@@ -10892,6 +11009,8 @@ fn video_bar_room() -> gpui::Pixels {
 /// How much of the video controls' background is opaque: they sit over the picture, subtitles
 /// included, so a little of it shows through.
 const VIDEO_CONTROLS_ALPHA: f32 = 0.92;
+/// How much of the picture shows through the title bar floating over a fullscreen video.
+const VIDEO_HEADER_ALPHA: f32 = 0.88;
 /// The controls bar's size: play, time, seek, time, the speaker, speed, theater, fullscreen, with
 /// the pill's padding. Fixed, so the bar can be placed and dragged before it is measured. The
 /// speed's share fits its widest label (`0.75×`, `1.25×`) beside the chip's padding; the volume is
@@ -11704,7 +11823,9 @@ impl Explorer {
     /// and the PDF render size already match. A video's card follows its picture once the player
     /// has reported the size, so the area the controls and the picture have is the fitted stage.
     fn look_area(&self) -> gpui::Size<Pixels> {
-        if self.look_mode.immersive() {
+        if self.video_fills_screen() {
+            self.screen.0
+        } else if self.look_mode.immersive() {
             look_stage_fill(self.screen.0)
         } else {
             let fit = self
