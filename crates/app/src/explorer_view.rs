@@ -2190,7 +2190,6 @@ impl Explorer {
             .on_action(cx.listener(Self::extend_last))
             .on_action(cx.listener(Self::select_all))
             .on_action(cx.listener(Self::toggle_cursor))
-            .on_action(cx.listener(Self::escape))
             .on_action(cx.listener(Self::open_selected))
             .on_action(cx.listener(Self::open_in_new_tab))
             .on_action(cx.listener(Self::show_properties))
@@ -2206,16 +2205,6 @@ impl Explorer {
             .on_action(cx.listener(|this, _: &super::LookZoomReset, window, cx| {
                 this.look_zoom_key(None, window, cx);
             }))
-            .on_action(
-                cx.listener(|this, _: &super::ToggleLookFullscreen, window, cx| {
-                    if this.quick_look && this.has_active_video_preview() {
-                        this.toggle_look_fullscreen(window, cx);
-                    } else if window.is_fullscreen() {
-                        // A fullscreen another tab's preview left behind: F11 is a way out too.
-                        window.toggle_fullscreen();
-                    }
-                }),
-            )
             .on_action(cx.listener(Self::on_text_edit))
             .on_action(cx.listener(Self::on_text_save))
             .on_action(cx.listener(Self::on_text_undo))
@@ -4002,12 +3991,15 @@ impl Explorer {
             .on_action(cx.listener(Self::rename_next))
             .on_action(cx.listener(Self::rename_prev))
             .on_action(cx.listener(Self::new_folder))
-            .on_action(cx.listener(|this, _: &super::LookRotateRight, window, cx| {
+.on_action(cx.listener(|this, _: &super::LookRotateRight, window, cx| {
                 this.rotate_look(true, window.scale_factor(), cx);
             }))
             .on_action(cx.listener(|this, _: &super::LookRotateLeft, window, cx| {
                 this.rotate_look(false, window.scale_factor(), cx);
             }))
+            .on_action(cx.listener(Self::escape))
+            .on_action(cx.listener(Self::on_toggle_look_fullscreen_action))
+            .on_key_down(cx.listener(Self::on_root_key_down))
             .map(|d| Self::view_actions(d, cx))
             .on_action(cx.listener(Self::copy_to_peer))
             .on_action(cx.listener(Self::move_to_peer))

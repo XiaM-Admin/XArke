@@ -3161,6 +3161,281 @@ fn the_mode_buttons_toggle_theater_and_fullscreen(cx: &mut TestAppContext) {
     );
 }
 
+/// Entering fullscreen starts the controls' countdown even when the pointer is nowhere near the
+/// card; moving over the fullscreen picture brings the controls and the floating header back.
+#[gpui::test]
+fn fullscreen_entry_starts_the_controls_countdown(cx: &mut TestAppContext) {
+    let (view, cx, _shell) = controls_shown(cx);
+    pointer_off_card(cx);
+    assert!(
+        controls_bounds(cx).is_some(),
+        "the card still has its controls"
+    );
+    cx.simulate_keystrokes("f");
+    assert!(window_fullscreen(cx));
+    settle_video_resize(cx, &view);
+    assert!(
+        controls_bounds(cx).is_some(),
+        "the key shows the controls while entering"
+    );
+    assert!(
+        cx.debug_bounds("ql-header").is_some(),
+        "the fullscreen header shows with them"
+    );
+    // The pointer may start over the fullscreen card (idle countdown) or stay off it (linger);
+    // either way the controls go by themselves without another mouse move.
+    after_idle(cx);
+    assert!(
+        controls_bounds(cx).is_none(),
+        "and they hide without another mouse move"
+    );
+    assert!(
+        cx.debug_bounds("ql-header").is_none(),
+        "the floating header hides with them"
+    );
+    let stage = cx.debug_bounds("ql-stage").expect("the stage");
+    cx.simulate_mouse_move(stage.center(), None, Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        controls_bounds(cx).is_some(),
+        "moving over the picture brings them back"
+    );
+    assert!(
+        cx.debug_bounds("ql-header").is_some(),
+        "and the floating header with them"
+    );
+    after_idle(cx);
+    assert!(
+        controls_bounds(cx).is_none(),
+        "and resting fades them again"
+    );
+    assert!(cx.debug_bounds("ql-header").is_none());
+}
+
+/// A fullscreen video's title bar is not a row in the card: the stage and picture start at the
+/// top of the screen, behind the header when the controls show it. The header shows and hides
+/// with the controls. The theater keeps its title bar in the layout above the stage.
+#[gpui::test]
+fn fullscreen_video_header_floats_without_taking_layout(cx: &mut TestAppContext) {
+    let (view, cx, _shell) = controls_shown(cx);
+    pointer_onto_card(cx);
+    cx.simulate_keystrokes("f");
+    assert!(window_fullscreen(cx));
+    settle_video_resize(cx, &view);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let card = cx.debug_bounds("quick-look").expect("the card");
+    let stage = cx.debug_bounds("ql-stage").expect("the stage");
+    let video = cx.debug_bounds("ql-video").expect("the video");
+    assert_eq!(
+        stage.origin.y, card.origin.y,
+        "the stage reaches the top of the card"
+    );
+    assert_eq!(
+        stage.size.height, card.size.height,
+        "and takes the card's whole height"
+    );
+    assert_eq!(
+        video.origin.y, card.origin.y,
+        "the video reaches the top of the card"
+    );
+    assert_eq!(video.size.height, card.size.height, "and its whole height");
+    let header = cx
+        .debug_bounds("ql-header")
+        .expect("the floating header is shown with the controls");
+    assert_eq!(
+        header.origin.y, card.origin.y,
+        "the header floats at the top edge, over the picture"
+    );
+    assert!(
+        header.bottom() > stage.origin.y,
+        "the header overlaps the stage rather than pushing it down: {header:?} vs {stage:?}"
+    );
+
+    after_idle(cx);
+    assert!(controls_bounds(cx).is_none(), "the controls hid");
+    assert!(
+        cx.debug_bounds("ql-header").is_none(),
+        "the floating header hid with them"
+    );
+    let stage = cx.debug_bounds("ql-stage").expect("the stage stays");
+    assert_eq!(stage.origin.y, card.origin.y, "still no header row");
+    assert_eq!(stage.size.height, card.size.height);
+
+    cx.simulate_mouse_move(stage.center(), None, Modifiers::none());
+    cx.run_until_parked();
+    assert!(controls_bounds(cx).is_some(), "the controls came back");
+    assert!(
+        cx.debug_bounds("ql-header").is_some(),
+        "and the floating header with them"
+    );
+
+    // The theater is the window with its title bar kept as a row above the stage.
+    cx.simulate_keystrokes("escape");
+    assert_eq!(look_mode(&view, cx), LookMode::Normal);
+    cx.simulate_keystrokes("t");
+    assert_eq!(look_mode(&view, cx), LookMode::Theater);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let card = cx.debug_bounds("quick-look").expect("the theater card");
+    let header = cx.debug_bounds("ql-header").expect("the theater header");
+    let stage = cx.debug_bounds("ql-stage").expect("the theater stage");
+    assert_eq!(header.origin.y, card.origin.y);
+    assert_eq!(
+        header.bottom(),
+        stage.origin.y,
+        "the theater header keeps its row above the stage"
+    );
+}
+
+/// A portrait video keeps its control strip on the windowed card, but in fullscreen it fills the
+/// stage with pillarbox bars and floats its controls over the picture like any other video; the
+/// controls fade and come back on pointer movement.
+#[gpui::test]
+fn fullscreen_portrait_video_floats_and_fades_its_controls(cx: &mut TestAppContext) {
+    let (view, cx, shell) = playing("tall.mp4", cx);
+    shell.send_video(VideoEvent::Ready(portrait_meta(90_000)));
+    shell.send_video(VideoEvent::State {
+        playing: true,
+        ended: false,
+        position_ms: 1_000,
+    });
+    shell.send_video(VideoEvent::Frame {
+        image: crate::media::bgra_to_render_image(540, 960, vec![0x40; 540 * 960 * 4])
+            .expect("a portrait frame"),
+        position_ms: 1_000,
+    });
+    wait_until(cx, &view, "playing a portrait video", |v| {
+        video_state(v) == Some(VideoUiState::Playing)
+            && video_meta(v).is_some_and(|meta| meta.height > meta.width)
+            && video_frames(v).is_some_and(|frames| frames.live.is_some())
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("ql-video-bar").is_some(),
+        "on the card a portrait video keeps its strip"
+    );
+
+    cx.simulate_keystrokes("f");
+    assert!(window_fullscreen(cx));
+    settle_video_resize(cx, &view);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("ql-video-bar").is_none(),
+        "no strip on the full screen: the controls float over the picture"
+    );
+    let stage = cx.debug_bounds("ql-stage").expect("the stage");
+    let picture = cx.debug_bounds("ql-video-fit").expect("the picture's box");
+    assert!(
+        picture.size.height <= stage.size.height + px(1.)
+            && picture.size.width <= stage.size.width + px(1.),
+        "the picture is inside the full-screen stage: {picture:?} in {stage:?}"
+    );
+    let ratio = picture.size.width / picture.size.height;
+    assert!(
+        (ratio - 1080. / 1920.).abs() < 0.02,
+        "pillarboxed, not cropped: {ratio}"
+    );
+    let controls = controls_bounds(cx).expect("the controls start shown");
+    assert!(
+        controls.origin.y + controls.size.height <= stage.origin.y + stage.size.height + px(1.),
+        "the floating bar sits in the stage: {controls:?} in {stage:?}"
+    );
+    after_idle(cx);
+    assert!(
+        controls_bounds(cx).is_none(),
+        "the fullscreen controls fade by themselves"
+    );
+    assert!(
+        cx.debug_bounds("ql-header").is_none(),
+        "the floating header fades with the controls"
+    );
+    let stage = cx.debug_bounds("ql-stage").expect("the stage");
+    cx.simulate_mouse_move(stage.center(), None, Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        controls_bounds(cx).is_some(),
+        "and come back when the pointer moves"
+    );
+    assert!(
+        cx.debug_bounds("ql-header").is_some(),
+        "with the floating header"
+    );
+}
+
+/// F11 reaches Quick Look's video from the title row's search box too, not only while the file
+/// list holds focus; F11 again leaves the fullscreen back to the plain card.
+#[gpui::test]
+fn fullscreen_shortcut_works_from_the_title_row_focus(cx: &mut TestAppContext) {
+    let (view, cx, _shell) = controls_shown(cx);
+    cx.simulate_keystrokes("ctrl-f");
+    cx.run_until_parked();
+    assert!(
+        cx.update(|window, cx| view.read(cx).filter_focused_for_test(window, cx)),
+        "the search box took focus out of the list"
+    );
+    cx.simulate_keystrokes("f11");
+    assert!(
+        window_fullscreen(cx),
+        "F11 reaches the video preview from the title row context"
+    );
+    assert_eq!(
+        look_mode(&view, cx),
+        LookMode::Fullscreen {
+            from_theater: false
+        }
+    );
+    cx.simulate_keystrokes("f11");
+    assert!(!window_fullscreen(cx), "and leaves it again");
+    assert_eq!(look_mode(&view, cx), LookMode::Normal);
+}
+
+/// Fullscreen decodes for the whole stage, and when the window really grows to the monitor the
+/// settled resize re-opens the video at the larger box as before.
+#[gpui::test]
+fn fullscreen_refreshes_the_video_box_for_the_screen(cx: &mut TestAppContext) {
+    let (view, cx, shell) = controls_shown(cx);
+    pointer_onto_card(cx);
+    cx.simulate_keystrokes("f");
+    assert!(window_fullscreen(cx));
+    settle_video_resize(cx, &view);
+    let want = view.read_with(cx, |v, _| v.video_frame_size_for_test());
+    let opened = view.read_with(cx, |v, _| v.video_open_box_for_test());
+    assert_eq!(
+        opened,
+        Some(want),
+        "the mode change opened the player for the full-screen stage"
+    );
+    let before = shell.video_opens.lock().last().expect("a player").1.max_w;
+    let opens = shell.video_opens.lock().len();
+
+    cx.simulate_resize(gpui::size(px(1920.), px(1080.)));
+    cx.update(|window, cx| view.update(cx, |v, cx| v.before_render_for_test(window, cx)));
+    cx.run_until_parked();
+    assert!(
+        view.read_with(cx, |v, _| v.video_resize_pending_for_test()),
+        "the window's growth schedules the settled re-open"
+    );
+    cx.executor()
+        .advance_clock(Duration::from_millis(320) + Duration::from_millis(40));
+    wait_until(cx, &view, "the fullscreen-sized player", |_| {
+        shell.video_opens.lock().len() > opens
+    });
+    let after = shell.video_opens.lock().last().expect("a player").1.max_w;
+    assert!(
+        after > before,
+        "re-opened wider for the monitor: {before} -> {after}"
+    );
+    let want = view.read_with(cx, |v, _| v.video_frame_size_for_test());
+    assert_eq!(
+        view.read_with(cx, |v, _| v.video_open_box_for_test()),
+        Some(want),
+        "the replacement records the fullscreen-sized box"
+    );
+}
+
 /// Esc gives up the screen first, then the window, and only then Quick Look itself.
 #[gpui::test]
 fn escape_unwinds_fullscreen_then_theater(cx: &mut TestAppContext) {
@@ -3185,10 +3460,11 @@ fn escape_unwinds_fullscreen_then_theater(cx: &mut TestAppContext) {
     );
 }
 
-/// A double click on the picture switches the theater mode and leaves playback alone; one click
-/// still plays or pauses, after the wait that tells the two apart.
+/// A double click on the picture switches fullscreen — the window's fullscreen flag included —
+/// and leaves playback alone; one click still plays or pauses, after the wait that tells the two
+/// apart. Leaving fullscreen by double click returns to the mode it was entered from.
 #[gpui::test]
-fn double_click_switches_theater_without_playing_or_pausing(cx: &mut TestAppContext) {
+fn double_click_switches_fullscreen_without_playing_or_pausing(cx: &mut TestAppContext) {
     let (view, cx, shell) = controls_shown(cx);
     pointer_onto_card(cx);
     shell.clear_video_commands();
@@ -3212,15 +3488,95 @@ fn double_click_switches_theater_without_playing_or_pausing(cx: &mut TestAppCont
         click_count: 2,
     });
     cx.run_until_parked();
+    assert!(window_fullscreen(cx), "a double click goes fullscreen");
     assert_eq!(
         look_mode(&view, cx),
-        LookMode::Theater,
-        "a double click switches the mode"
+        LookMode::Fullscreen {
+            from_theater: false
+        }
     );
     assert!(
         shell.video_commands().is_empty(),
         "and leaves playback alone: {:?}",
         shell.video_commands()
+    );
+    settle_video_resize(cx, &view);
+    shell.clear_video_commands();
+
+    // A second double click leaves fullscreen, back to the plain card.
+    let at = cx.debug_bounds("ql-video").expect("the picture").center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.simulate_event(MouseDownEvent {
+        position: at,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_event(MouseUpEvent {
+        position: at,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+    });
+    cx.run_until_parked();
+    assert!(!window_fullscreen(cx), "a second double click leaves it");
+    assert_eq!(look_mode(&view, cx), LookMode::Normal);
+    assert!(
+        shell.video_commands().is_empty(),
+        "leaving fullscreen is not a play or pause: {:?}",
+        shell.video_commands()
+    );
+    settle_video_resize(cx, &view);
+
+    // From theater, the same double click enters fullscreen from there and returns to it.
+    cx.simulate_keystrokes("t");
+    cx.run_until_parked();
+    assert_eq!(look_mode(&view, cx), LookMode::Theater);
+    settle_video_resize(cx, &view);
+    let at = cx.debug_bounds("ql-video").expect("the picture").center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.simulate_event(MouseDownEvent {
+        position: at,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_event(MouseUpEvent {
+        position: at,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+    });
+    cx.run_until_parked();
+    assert!(window_fullscreen(cx));
+    assert_eq!(
+        look_mode(&view, cx),
+        LookMode::Fullscreen { from_theater: true }
+    );
+    settle_video_resize(cx, &view);
+    let at = cx.debug_bounds("ql-video").expect("the picture").center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.simulate_event(MouseDownEvent {
+        position: at,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_event(MouseUpEvent {
+        position: at,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+    });
+    cx.run_until_parked();
+    assert!(!window_fullscreen(cx));
+    assert_eq!(
+        look_mode(&view, cx),
+        LookMode::Theater,
+        "back to the mode fullscreen was entered from"
     );
 
     // Back to the plain card; one click still plays or pauses once the wait is over.
@@ -3295,6 +3651,48 @@ fn escape_leaves_a_fullscreen_with_no_preview(cx: &mut TestAppContext) {
         !window_fullscreen(cx),
         "Esc leaves a fullscreen no preview owns"
     );
+}
+
+/// An image's Quick Look is not a video: theater and fullscreen still keep the title bar as a
+/// row above the stage, as before.
+#[gpui::test]
+fn image_look_modes_keep_their_header_in_layout(cx: &mut TestAppContext) {
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="red"/></svg>"#;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\pics", vec![file("pic.svg", svg.len() as u64)]);
+    fs.set_content(Path::new(r"C:\pics\pic.svg"), svg.to_vec());
+    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\pics");
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    wait_until(cx, &view, "the folder", loaded(r"C:\pics"));
+    cx.simulate_keystrokes("down space");
+    wait_until(cx, &view, "the image", |v| {
+        matches!(
+            v.preview.as_ref().map(|p| &p.body),
+            Some(PreviewBody::Image { .. })
+        )
+    });
+    for mode in [
+        LookMode::Theater,
+        LookMode::Fullscreen {
+            from_theater: false,
+        },
+    ] {
+        view.update(cx, |v, cx| {
+            v.look_mode = mode;
+            cx.notify();
+        });
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let card = cx.debug_bounds("quick-look").expect("the card");
+        let header = cx.debug_bounds("ql-header").expect("the image's header");
+        let stage = cx.debug_bounds("ql-stage").expect("the stage");
+        assert_eq!(header.origin.y, card.origin.y, "{mode:?}");
+        assert_eq!(
+            header.bottom(),
+            stage.origin.y,
+            "the image's header keeps its row in {mode:?}"
+        );
+    }
 }
 
 /// The footer is gone in theater and fullscreen: the header's chevrons step items there, and do
