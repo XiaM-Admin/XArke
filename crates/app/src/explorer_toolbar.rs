@@ -437,6 +437,7 @@ impl Explorer {
             return panel;
         }
         panel
+            .key_context("ToolbarFlyout")
             .track_focus(&self.flyout.focus)
             .on_key_down(cx.listener(Self::flyout_key))
             .on_click(cx.listener(Self::flyout_press))

@@ -217,6 +217,9 @@ pub(crate) fn bind_keys(cx: &mut App) {
     crate::properties::bind_keys(cx);
     let list = Some("FileList");
     let root = Some("Explorer");
+    // The pane-wide Escape must not shadow the toolbar row's and its flyouts' own key listeners:
+    // GPUI dispatches matched actions before `on_key_down` listeners, so those keep their Esc.
+    let root_escape = Some("Explorer && !Toolbar && !ToolbarFlyout");
     let filter = Some("FilterBar");
     cx.bind_keys([
         KeyBinding::new("up", SelectPrev, list),
@@ -235,7 +238,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-space", ToggleCursor, list),
         KeyBinding::new("escape", Escape, list),
         // Esc and F11 also work from the title row and anywhere else in the pane's context.
-        KeyBinding::new("escape", Escape, root),
+        // The row and its flyouts handle Esc themselves (see `root_escape`).
+        KeyBinding::new("escape", Escape, root_escape),
         KeyBinding::new("enter", OpenSelected, list),
         KeyBinding::new("ctrl-enter", OpenInNewTab, list),
         KeyBinding::new("alt-enter", ShowProperties, list),
