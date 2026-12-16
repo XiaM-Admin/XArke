@@ -2,6 +2,12 @@
 
 由 `cargo xtask version` 從 `.changeset/` 的檔案產生；英文版是 [CHANGELOG.md](CHANGELOG.md)。
 
+## 0.45.0 (2026-12-16)
+
+### 新功能
+
+- 設定 › 外掛：可開啟或關閉影片預覽、PDF 預覽、壓縮 Excel 與圖片格式轉換
+
 ## 0.44.0 (2026-12-15)
 
 ### 新功能
