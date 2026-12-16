@@ -2,6 +2,12 @@
 
 由 `cargo xtask version` 根据 `.changeset/` 中的文件生成；英文版是 [CHANGELOG.md](CHANGELOG.md)。
 
+## 0.46.1 (2026-12-16)
+
+### 修复
+
+- 工具栏及其菜单的 Esc 又恢复正常
+
 ## 0.46.0 (2026-12-16)
 
 ### 新功能
