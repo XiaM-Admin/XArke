@@ -1193,6 +1193,10 @@ pub(crate) struct Explorer {
     pub(crate) density: Density,
     /// Preview pane on the right is open (settings).
     pub(crate) preview_pane: bool,
+    /// Whether the video and PDF preview plugins are enabled (settings): the preview and the
+    /// player read this instead of the store, and `on_settings_changed` reloads the preview when
+    /// either changes.
+    preview_plugins: (bool, bool),
     /// The preview pane was just turned on: it slides in (only then, not on every redraw).
     pub(crate) preview_cue: crate::motion::Cue,
     /// The user just picked another layout: the list brightens in.
@@ -1687,6 +1691,14 @@ impl Explorer {
             hover_pick: None,
             density: settings.read(cx).settings.density,
             preview_pane: settings.read(cx).settings.preview_pane,
+            preview_plugins: {
+                let read = settings.read(cx);
+                let st = &read.settings;
+                (
+                    crate::plugins::enabled(crate::plugins::PluginId::VideoPreview, st),
+                    crate::plugins::enabled(crate::plugins::PluginId::PdfPreview, st),
+                )
+            },
             preview_cue: crate::motion::Cue::default(),
             view_cue: crate::motion::Cue::default(),
             quick_look: false,
@@ -4091,6 +4103,7 @@ impl Explorer {
             self.preview_cue.fire();
         }
         self.preview_pane = settings.preview_pane;
+        self.sync_preview_plugins(&settings, cx);
         let custom_text_extensions = settings.custom_text_extensions.clone();
         if custom_text_extensions != self.custom_text_extensions {
             let before = arke_core::filetype::parse_extension_list(&self.custom_text_extensions);

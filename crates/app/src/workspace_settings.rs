@@ -331,8 +331,10 @@ const STARTUP: usize = 3;
 const SEARCH: usize = 4;
 const CONTEXT_MENU: usize = 5;
 const SHORTCUTS: usize = 6;
+/// Index of the Plugins category (Settings › Plugins).
+const PLUGINS: usize = 7;
 /// Index of the About category; the "Import Arke settings" context menu opens it directly.
-pub(super) const ABOUT: usize = 7;
+pub(super) const ABOUT: usize = 8;
 
 /// Changes a setting: applies now, saves in the background shortly after.
 pub(super) fn set(cx: &mut App, f: impl FnOnce(&mut Settings)) {
@@ -766,6 +768,7 @@ impl Workspace {
             t!("settings.search"),
             t!("settings.context_menu"),
             t!("settings.shortcuts"),
+            t!("settings.plugins"),
             t!("settings.about"),
         ];
         let ix = titles
@@ -2235,6 +2238,8 @@ impl Workspace {
         let menu = super::menuprefs::menu_section(s, &page.app_input, window, cx);
         search::page(SHORTCUTS);
         let shortcuts = super::shortcuts::section(&s.shortcuts, &page.shortcuts, window, cx);
+        search::page(PLUGINS);
+        let plugins = super::plugins_page::section(s);
         vec![
             (t!("settings.appearance"), Icon::Theme, appearance),
             (t!("settings.files"), Icon::FileExt, files),
@@ -2243,6 +2248,7 @@ impl Workspace {
             (t!("settings.search"), Icon::Search, search),
             (t!("settings.context_menu"), Icon::Menu, menu),
             (t!("settings.shortcuts"), Icon::Bolt, shortcuts),
+            (t!("settings.plugins"), Icon::Bolt, plugins),
             (t!("settings.about"), Icon::Info, about),
         ]
     }

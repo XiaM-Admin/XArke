@@ -4164,6 +4164,78 @@ settings.pack_filter:
   es: Paquete de motor (*.zip)
   pt-BR: Pacote de mecanismo (*.zip)
   ja: エンジン パック (*.zip)
+settings.plugins:
+  en: Plugins
+  zh-TW: 外掛
+  zh-CN: 插件
+  de: Plugins
+  es: Complementos
+  pt-BR: Plugins
+  ja: プラグイン
+plugins.video_preview:
+  en: Video preview
+  zh-TW: 影片預覽
+  zh-CN: 视频预览
+  de: Videovorschau
+  es: Vista previa de vídeo
+  pt-BR: Visualização de vídeo
+  ja: 動画プレビュー
+plugins.video_preview_desc:
+  en: Play videos in Quick Look and show a still frame in the preview pane
+  zh-TW: 在快速預覽中播放影片，並在預覽窗格顯示靜態畫面
+  zh-CN: 在快速预览中播放视频，并在预览窗格显示静态画面
+  de: Videos in der Schnellvorschau abspielen und im Vorschaubereich ein Standbild anzeigen
+  es: Reproducir vídeos en Vista rápida y mostrar un fotograma en el panel de vista previa
+  pt-BR: Reproduzir vídeos na Visualização rápida e mostrar um quadro fixo no painel de visualização
+  ja: クイック プレビューで動画を再生し、プレビュー ウィンドウに静止画を表示します
+plugins.pdf_preview:
+  en: PDF preview
+  zh-TW: PDF 預覽
+  zh-CN: PDF 预览
+  de: PDF-Vorschau
+  es: Vista previa de PDF
+  pt-BR: Visualização de PDF
+  ja: PDF プレビュー
+plugins.pdf_preview_desc:
+  en: Show PDF pages in Quick Look and the preview pane
+  zh-TW: 在快速預覽與預覽窗格中顯示 PDF 頁面
+  zh-CN: 在快速预览和预览窗格中显示 PDF 页面
+  de: PDF-Seiten in der Schnellvorschau und im Vorschaubereich anzeigen
+  es: Mostrar páginas de PDF en Vista rápida y en el panel de vista previa
+  pt-BR: Mostrar páginas de PDF na Visualização rápida e no painel de visualização
+  ja: クイック プレビューとプレビュー ウィンドウに PDF ページを表示します
+plugins.compress_excel:
+  en: Compress Excel
+  zh-TW: 壓縮 Excel
+  zh-CN: 压缩 Excel
+  de: Excel komprimieren
+  es: Comprimir Excel
+  pt-BR: Compactar Excel
+  ja: Excel を圧縮
+plugins.compress_excel_desc:
+  en: Add “Compress Excel” to the context menu of .xlsx files
+  zh-TW: 在 .xlsx 檔案的右鍵選單加入「壓縮 Excel」
+  zh-CN: 在 .xlsx 文件的右键菜单中加入“压缩 Excel”
+  de: „Excel komprimieren“ im Kontextmenü von .xlsx-Dateien anbieten
+  es: Añadir «Comprimir Excel» al menú contextual de los archivos .xlsx
+  pt-BR: Adicionar “Compactar Excel” ao menu de contexto de arquivos .xlsx
+  ja: .xlsx ファイルのコンテキスト メニューに「Excel を圧縮」を追加します
+plugins.convert_image:
+  en: Convert image format
+  zh-TW: 圖片格式轉換
+  zh-CN: 图片格式转换
+  de: Bildformat konvertieren
+  es: Convertir formato de imagen
+  pt-BR: Converter formato de imagem
+  ja: 画像形式の変換
+plugins.convert_image_desc:
+  en: Add “Convert format” to the context menu of images
+  zh-TW: 在圖片的右鍵選單加入「格式轉換」
+  zh-CN: 在图片的右键菜单中加入“格式转换”
+  de: „Format konvertieren“ im Kontextmenü von Bildern anbieten
+  es: Añadir «Convertir formato» al menú contextual de las imágenes
+  pt-BR: Adicionar “Converter formato” ao menu de contexto das imagens
+  ja: 画像のコンテキスト メニューに「形式変換」を追加します
 settings.about:
   en: About
   zh-TW: 關於

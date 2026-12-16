@@ -259,6 +259,10 @@ impl Explorer {
         slot: Pixels,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        // Turning the PDF preview plugin off drops the PDF body; never render pages for it.
+        if !self.preview_plugins.1 {
+            return Vec::new();
+        }
         let scale = self.screen.1;
         let target = (device(width, scale), device(slot, scale));
         let generation = self.preview_gen;

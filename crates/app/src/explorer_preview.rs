@@ -1970,6 +1970,28 @@ impl Explorer {
     ) {
         self.preview_gen += 1;
         let generation = self.preview_gen;
+        // A video or PDF preview whose plugin is turned off shows the large icon and details
+        // instead, without reading the file or starting an engine pack download.
+        let kind = file_kind(&entry);
+        let (video_plugin, pdf_plugin) = {
+            let store = crate::settings::SettingsStore::global(cx);
+            let settings = &store.read(cx).settings;
+            (
+                crate::plugins::enabled(crate::plugins::PluginId::VideoPreview, settings),
+                crate::plugins::enabled(crate::plugins::PluginId::PdfPreview, settings),
+            )
+        };
+        if (kind == FileKind::Video && !video_plugin) || (kind == FileKind::Pdf && !pdf_plugin) {
+            self.set_preview(
+                Some(Preview {
+                    path,
+                    entry,
+                    body: PreviewBody::Nothing,
+                }),
+                cx,
+            );
+            return;
+        }
         let show_hidden = self.show_hidden;
         let sort = self.sort;
         let custom_text = self.custom_text_extensions.clone();
@@ -2154,6 +2176,17 @@ impl Explorer {
             }
             return;
         }
+        // A page that was already being rendered when the PDF plugin was turned off must not
+        // bring the PDF preview back.
+        if matches!(&data, PreviewData::Pdf { .. }) {
+            let pdf_on = crate::plugins::enabled(
+                crate::plugins::PluginId::PdfPreview,
+                &crate::settings::SettingsStore::global(cx).read(cx).settings,
+            );
+            if !pdf_on {
+                return;
+            }
+        }
         if let PreviewData::VideoPoster { poster } = data {
             self.handle_video_poster(poster, cx);
             return;
@@ -2313,6 +2346,12 @@ impl Explorer {
     /// Windows' frame of the video landed: it stands in for the picture until the player's frames
     /// come, and never replaces one that is already there.
     fn handle_video_poster(&mut self, poster: Option<Arc<RenderImage>>, cx: &mut Context<Self>) {
+        if !self.preview_plugins.0 {
+            if let Some(poster) = poster {
+                crate::media::drop_image_later(poster, cx);
+            }
+            return;
+        }
         let Some(preview) = self.preview.as_mut() else {
             if let Some(poster) = poster {
                 crate::media::drop_image_later(poster, cx);
@@ -2336,6 +2375,38 @@ impl Explorer {
         }
         cx.notify();
         // Quick Look may have opened while the frame was being read.
+        self.sync_video_session(cx);
+    }
+
+    /// Turning the video or PDF preview plugin on or off re-reads the item on screen: a
+    /// disabled plugin's preview gives way to the icon and details at once (and back when
+    /// enabled), and a running video player stops.
+    pub(super) fn sync_preview_plugins(
+        &mut self,
+        settings: &crate::settings::Settings,
+        cx: &mut Context<Self>,
+    ) {
+        let preview_plugins = (
+            crate::plugins::enabled(crate::plugins::PluginId::VideoPreview, settings),
+            crate::plugins::enabled(crate::plugins::PluginId::PdfPreview, settings),
+        );
+        if preview_plugins == self.preview_plugins {
+            return;
+        }
+        self.preview_plugins = preview_plugins;
+        let current = self
+            .preview
+            .as_ref()
+            .map(|preview| (preview.path.clone(), preview.entry.clone()));
+        if let Some((path, entry)) = current
+            && matches!(
+                arke_core::filetype::file_kind(&entry),
+                arke_core::filetype::FileKind::Video | arke_core::filetype::FileKind::Pdf
+            )
+        {
+            let pdf_target = self.pdf_target();
+            self.start_preview(path, entry, pdf_target, cx);
+        }
         self.sync_video_session(cx);
     }
 
@@ -2544,7 +2615,7 @@ impl Explorer {
     /// The item Quick Look should play: a video with content on this device or a share. A server
     /// file or a cloud placeholder would have to come down whole first.
     fn video_target(&self) -> Option<PathBuf> {
-        if !self.quick_look {
+        if !self.quick_look || !self.preview_plugins.0 {
             return None;
         }
         let preview = self.preview.as_ref()?;
@@ -4501,6 +4572,9 @@ impl Explorer {
     /// Shows page `page` of the PDF on screen: from the cache, or rendered in the background
     /// while the current page stays up.
     fn request_pdf_page(&mut self, page: u32, cx: &mut Context<Self>) {
+        if !self.preview_plugins.1 {
+            return;
+        }
         // The page under a drag is going away; the next press starts from where the new one is.
         self.zoom.pdf_press = None;
         let target = self.pdf_target();
@@ -5819,8 +5893,8 @@ impl Explorer {
         // name).
         let frame_w = self.pane_frame_w();
         // PDFs get a page-shaped frame from the start, so the layout doesn't jump once it renders.
-        let paged =
-            file_kind(&preview.entry) == FileKind::Pdf || office::page_shaped(&preview.entry);
+        let paged = (file_kind(&preview.entry) == FileKind::Pdf && self.preview_plugins.1)
+            || office::page_shaped(&preview.entry);
         let auto_h = if paged && !matches!(preview.body, PreviewBody::Cloud) {
             self.pdf_frame_h(frame_w)
         } else {

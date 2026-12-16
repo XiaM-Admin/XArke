@@ -93,6 +93,7 @@ mod pdf_runtime;
 mod pdf_session;
 mod pdfium;
 mod place_names;
+mod plugins;
 mod popup;
 mod prefs;
 mod press_guard;

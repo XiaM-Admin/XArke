@@ -159,6 +159,8 @@ mod tests_home_favorites;
 mod tests_home_keys;
 #[path = "tests_onboarding.rs"]
 mod tests_onboarding;
+#[path = "tests_plugins.rs"]
+mod tests_plugins;
 #[path = "tests_quick_access.rs"]
 mod tests_quick_access;
 #[path = "tests_text_input_menu.rs"]

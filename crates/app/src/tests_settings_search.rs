@@ -70,6 +70,7 @@ fn page_names() -> Vec<String> {
         "settings.search",
         "settings.context_menu",
         "settings.shortcuts",
+        "settings.plugins",
         "settings.about",
     ]
     .iter()
@@ -126,7 +127,8 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
         (4, t!("settings.global_search")),
         (5, t!("openwith.title")),
         (6, t!("settings.shortcuts")),
-        (7, t!("whats_new.auto")),
+        (7, t!("plugins.video_preview")),
+        (8, t!("whats_new.auto")),
     ];
     let input = search_box(&ws, cx);
     for (page, title) in cases {

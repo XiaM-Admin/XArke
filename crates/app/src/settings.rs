@@ -961,6 +961,9 @@ pub(crate) struct Settings {
     pub(crate) tray_icon: bool,
     /// Arke context menu entries turned off (keys from `workspace_menuprefs.rs`).
     pub(crate) menu_hidden: Vec<String>,
+    /// Built-in plugins turned off (`plugins::PluginId::key`). Empty means every plugin is on;
+    /// unknown keys are kept as they are, so files from other versions still load.
+    pub(crate) plugins_disabled: Vec<String>,
     /// Arke context menu entries in the order dragged to in Settings › Context menu (keys from
     /// `menu_order::DEFAULT`), empty for the built-in order. Unknown keys are ignored and missing
     /// entries keep their built-in place, so files from other versions still load (#263).
@@ -1142,6 +1145,7 @@ impl Default for Settings {
             decimal_sizes: false,
             tray_icon: true,
             menu_hidden: Vec::new(),
+            plugins_disabled: Vec::new(),
             menu_order: Vec::new(),
             menu_pinned: Vec::new(),
             menu_pin_owners: std::collections::BTreeMap::new(),

@@ -48,6 +48,8 @@ mod pages;
 pub(crate) mod pindrop;
 #[path = "workspace_placename.rs"]
 mod place_rename;
+#[path = "workspace_plugins.rs"]
+mod plugins_page;
 #[path = "workspace_rail.rs"]
 mod rail;
 #[path = "workspace_recycle.rs"]

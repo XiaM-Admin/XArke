@@ -51,7 +51,9 @@ use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::compress_excel::ExcelChoice;
 use crate::media::MenuIcon;
+use crate::plugins::{self, PluginId};
 use crate::settings::SettingsStore;
+
 use crate::shell::{OpProgress, ShellMenu, ShellMenuEntry};
 use crate::win_menu::Access;
 
@@ -61,6 +63,15 @@ mod lazy;
 mod parts;
 use crate::theme::{self, UiFont as _};
 pub(crate) use parts::ShellMenuEvent;
+
+/// Which plugin-backed entries the context menu may include, read from the plugin switches
+/// ("compress_excel" and "convert_image") when the menu is built. The right-click menu
+/// settings' own hide switches apply on top of these.
+#[derive(Clone, Copy)]
+struct MenuPlugins {
+    compress_excel: bool,
+    convert_image: bool,
+}
 
 actions!(
     explorer,
@@ -1773,11 +1784,15 @@ impl Explorer {
             .map(|e| t!("menu.undo_op", op = t!(e.verb)).into_owned());
         let redo = crate::explorer::RedoStack::last(cx)
             .map(|e| t!("menu.redo_op", op = t!(e.verb)).into_owned());
-        let (hidden, order) = {
+        let (hidden, order, plugin_entries) = {
             let settings = &SettingsStore::global(cx).read(cx).settings;
             (
                 settings.menu_hidden.clone(),
                 crate::menu_order::ranks(&settings.menu_order),
+                MenuPlugins {
+                    compress_excel: plugins::enabled(PluginId::CompressExcel, settings),
+                    convert_image: plugins::enabled(PluginId::ConvertImage, settings),
+                },
             )
         };
         let apps = open_with_list(&SettingsStore::global(cx).read(cx).settings);
@@ -1799,7 +1814,14 @@ impl Explorer {
             }
             _ => None,
         };
-        let mut entries = self.build_menu(&targets, pinned, (undo, redo), &apps, net_search);
+        let mut entries = self.build_menu(
+            &targets,
+            pinned,
+            (undo, redo),
+            &apps,
+            net_search,
+            plugin_entries,
+        );
         if let Some(kept) = cloud {
             add_cloud_items(&mut entries, kept);
         }
@@ -2069,6 +2091,7 @@ impl Explorer {
         (undo, redo): (Option<String>, Option<String>),
         apps: &[OpenWithApp],
         net_search: Option<bool>,
+        plugin_entries: MenuPlugins,
     ) -> Vec<MenuEntry> {
         use MenuCommand as C;
         if targets.is_empty() {
@@ -2233,7 +2256,7 @@ impl Explorer {
         }
         // Images Arke can read: write a copy in another format beside each source. A target every
         // source already is isn't offered. Search results may span folders: no conversion there.
-        let converts = if self.search_mode {
+        let converts = if self.search_mode || !plugin_entries.convert_image {
             Vec::new()
         } else {
             Self::convert_targets(targets)
@@ -2282,7 +2305,7 @@ impl Explorer {
                     .extension()
                     .and_then(|e| e.to_str())
                     .is_some_and(|ext| ext.eq_ignore_ascii_case("xlsx"));
-            if xlsx {
+            if xlsx && plugin_entries.compress_excel {
                 entries.push(item(
                     lab("compress_excel", t!("menu.compress_excel")),
                     None,
@@ -2853,13 +2876,25 @@ impl Explorer {
             C::Compress => self.start_compress(&targets, cx),
             C::CompressExcel => {
                 // The panel is the workspace's (like the batch rename dialog): the file is here,
-                // `targets.first()`, and the options come back to this pane from there.
-                if let Some((path, false)) = targets.first() {
+                // `targets.first()`, and the options come back to this pane from there. A menu
+                // opened before the plugin was turned off does nothing.
+                if plugins::enabled(
+                    PluginId::CompressExcel,
+                    &SettingsStore::global(cx).read(cx).settings,
+                ) && let Some((path, false)) = targets.first()
+                {
                     cx.emit(ExplorerEvent::CompressExcel { path: path.clone() });
                 }
             }
             C::MergePdf => self.start_merge_pdf(&targets, cx),
-            C::ConvertImage(format) => self.start_convert(&targets, format, cx),
+            C::ConvertImage(format) => {
+                if plugins::enabled(
+                    PluginId::ConvertImage,
+                    &SettingsStore::global(cx).read(cx).settings,
+                ) {
+                    self.start_convert(&targets, format, cx);
+                }
+            }
             C::MoveToNewFolder => self.move_into_new_folder(cx),
             C::BatchRename => {
                 let items = self.batch_rename_items(&targets);
@@ -3845,6 +3880,12 @@ impl Explorer {
         format: ConvertFormat,
         cx: &mut Context<Self>,
     ) {
+        if !plugins::enabled(
+            PluginId::ConvertImage,
+            &SettingsStore::global(cx).read(cx).settings,
+        ) {
+            return;
+        }
         let mut taken: HashMap<PathBuf, std::collections::HashSet<String>> = HashMap::new();
         let mut plan: Vec<(PathBuf, PathBuf)> = Vec::new();
         let mut claims: Vec<(PathBuf, String)> = Vec::new();
@@ -3948,6 +3989,14 @@ impl Explorer {
         choice: ExcelChoice,
         cx: &mut Context<Self>,
     ) {
+        // The options panel may have been opened before the plugin was turned off: its submit
+        // must not run the compression then.
+        if !plugins::enabled(
+            PluginId::CompressExcel,
+            &SettingsStore::global(cx).read(cx).settings,
+        ) {
+            return;
+        }
         let name = path.file_name().map_or_else(
             || "workbook.xlsx".to_owned(),
             |n| n.to_string_lossy().into_owned(),
