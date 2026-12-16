@@ -749,6 +749,55 @@ fn ctrl_shift_turns_the_pdf_and_page_turns_keep_it(cx: &mut TestAppContext) {
     assert!(view.update(cx, |v, _| v.quick_look));
 }
 
+/// The shapes Windows actually delivers for the rotate keys. The main keyboard clears Shift and
+/// sends `+` / `_` (Ctrl++ / Ctrl+_); the numeric keypad keeps Shift down and sends `+` / `-`
+/// (Ctrl+Shift++ / Ctrl+Shift+-). Every one of them turns the picture.
+#[gpui::test]
+fn windows_rotate_key_shapes_turn_the_picture(cx: &mut TestAppContext) {
+    let (view, cx) = picture(cx);
+
+    for (keys, expected) in [
+        ("ctrl-+", (800, 1600, 1)),
+        ("ctrl-_", (1600, 800, 0)),
+        ("ctrl-shift-+", (800, 1600, 1)),
+        ("ctrl-shift--", (1600, 800, 0)),
+    ] {
+        cx.simulate_keystrokes(keys);
+        assert_eq!(
+            view.update(cx, |v, _| image_state(v)),
+            Some(expected),
+            "after {keys}"
+        );
+    }
+}
+
+/// The same Windows key shapes on a PDF page.
+#[gpui::test]
+fn windows_rotate_key_shapes_turn_the_pdf(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![file("a.pdf", 100)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    cx.simulate_keystrokes("down space");
+    wait_until(cx, &view, "page 0", |v| pdf_page(v) == Some(0));
+
+    for (keys, expected) in [
+        ("ctrl-+", 1),
+        ("ctrl-_", 0),
+        ("ctrl-shift-+", 1),
+        ("ctrl-shift--", 0),
+    ] {
+        cx.simulate_keystrokes(keys);
+        assert_eq!(
+            view.update(cx, |v, _| v.pdf_rotate_for_test()),
+            expected,
+            "after {keys}"
+        );
+    }
+}
+
 /// A PDF zooms past 300 %: the ladder ends at 800 %, and what is on screen comes from a window
 /// render of that part of the page, not from one whole-page bitmap stretched.
 #[gpui::test]

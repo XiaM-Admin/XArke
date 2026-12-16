@@ -24,10 +24,14 @@ named keys (`f11`, `escape`) never change.
 - Keys whose shifted character differs from the base character must be bound with
   `KeyBinding::load(..., cx)` and the same context predicate the `.on_action` handler uses
   (`FileList`, `Explorer`). Today: the view modes `ctrl-shift-6/1/2/3/4` (`Explorer`) and Quick
-  Look's `ctrl-shift-=` / `ctrl-shift--` (`FileList`), all in `crates/app/src/explorer.rs`.
+  Look's `ctrl-shift-=` / `ctrl-shift--` (`Explorer`), all in `crates/app/src/explorer.rs`.
 - `KeyBinding::load` takes `false` for `use_key_equivalents` (that is a macOS feature).
-- Do not add a second raw binding for the character Windows types (`ctrl-+`, `ctrl-_`): one
-  `load` binding follows the user's active layout, two spellings drift apart.
+- Do not replace a `load` binding with a raw binding for the character Windows types (`ctrl-+`,
+  `ctrl-_`): one `load` binding follows the user's active layout, two spellings drift apart. It is
+  fine to *keep* the `load` binding and add raw `KeyBinding::new` fallbacks for event shapes the
+  mapper never produces (`ctrl-shift-+` / `ctrl-shift--` from the numeric keypad, which keeps
+  Shift down) or leaves unmapped (tests, unusual layouts). Quick Look's rotate keys do this on
+  Windows only.
 
 ## 4. Validation & Error Matrix
 
@@ -38,11 +42,11 @@ named keys (`f11`, `escape`) never change.
 
 ## 5. Good / Base / Bad Cases
 
-- Good: `("ctrl-shift-=", "FileList", Box::new(LookRotateRight))` in the `KeyBinding::load`
-  batch.
+- Good: `("ctrl-shift-=", "Explorer", Box::new(LookRotateRight))` in the `KeyBinding::load`
+  batch (with a raw Windows fallback for the keypad / unmapped events).
 - Base: `ctrl-shift-f`, `alt-up`, `f11` — `KeyBinding::new` is correct for letters and named
   keys.
-- Bad: `KeyBinding::new("ctrl-shift-=", LookRotateRight, Some("FileList"))` — green in tests,
+- Bad: `KeyBinding::new("ctrl-shift-=", LookRotateRight, Some("Explorer"))` — green in tests,
   dead on Windows, because the app receives `Ctrl` + `+` and never `Ctrl+Shift` + `=`.
 
 ## 6. Tests Required
@@ -66,7 +70,7 @@ KeyBinding::new("ctrl-shift--", LookRotateLeft, list),
 Correct:
 
 ```rust
-let context = gpui::KeyBindingContextPredicate::parse("FileList")
+let context = gpui::KeyBindingContextPredicate::parse("Explorer")
     .ok()
     .map(std::rc::Rc::new);
 KeyBinding::load("ctrl-shift-=", Box::new(LookRotateRight), context, false, None, cx)

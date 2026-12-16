@@ -2206,12 +2206,6 @@ impl Explorer {
             .on_action(cx.listener(|this, _: &super::LookZoomReset, window, cx| {
                 this.look_zoom_key(None, window, cx);
             }))
-            .on_action(cx.listener(|this, _: &super::LookRotateRight, window, cx| {
-                this.rotate_look(true, window.scale_factor(), cx);
-            }))
-            .on_action(cx.listener(|this, _: &super::LookRotateLeft, window, cx| {
-                this.rotate_look(false, window.scale_factor(), cx);
-            }))
             .on_action(
                 cx.listener(|this, _: &super::ToggleLookFullscreen, window, cx| {
                     if this.quick_look && this.has_active_video_preview() {
@@ -4008,6 +4002,12 @@ impl Explorer {
             .on_action(cx.listener(Self::rename_next))
             .on_action(cx.listener(Self::rename_prev))
             .on_action(cx.listener(Self::new_folder))
+            .on_action(cx.listener(|this, _: &super::LookRotateRight, window, cx| {
+                this.rotate_look(true, window.scale_factor(), cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::LookRotateLeft, window, cx| {
+                this.rotate_look(false, window.scale_factor(), cx);
+            }))
             .map(|d| Self::view_actions(d, cx))
             .on_action(cx.listener(Self::copy_to_peer))
             .on_action(cx.listener(Self::move_to_peer))

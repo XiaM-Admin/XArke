@@ -296,9 +296,9 @@ pub(crate) fn bind_keys(cx: &mut App) {
         ("ctrl-shift-2", "Explorer", Box::new(ViewIcons)),
         ("ctrl-shift-3", "Explorer", Box::new(ViewIconsMedium)),
         ("ctrl-shift-4", "Explorer", Box::new(ViewIconsSmall)),
-        // Quick Look's quarter turns, in the file list's key context.
-        ("ctrl-shift-=", "FileList", Box::new(LookRotateRight)),
-        ("ctrl-shift--", "FileList", Box::new(LookRotateLeft)),
+        // Quick Look's quarter turns, reachable from anywhere in the pane.
+        ("ctrl-shift-=", "Explorer", Box::new(LookRotateRight)),
+        ("ctrl-shift--", "Explorer", Box::new(LookRotateLeft)),
     ]
     .into_iter()
     .filter_map(|(keys, context, action)| {
@@ -309,6 +309,18 @@ pub(crate) fn bind_keys(cx: &mut App) {
     })
     .collect();
     cx.bind_keys(platform_bindings);
+    // The mapped bindings above only cover what Windows reports after the keyboard mapper ran
+    // (`Ctrl++` / `Ctrl+_`, Shift cleared). The keypad keeps Shift down and reports `+` / `-`
+    // (`Ctrl+Shift++` / `Ctrl+Shift+-`), and an unmapped keystroke — tests, or a layout where the
+    // mapper could not place `=` / `-` — arrives with the raw symbol. Bind those shapes too, so
+    // every Windows event a rotate key produces reaches the same action.
+    #[cfg(target_os = "windows")]
+    cx.bind_keys([
+        KeyBinding::new("ctrl-+", LookRotateRight, root),
+        KeyBinding::new("ctrl-_", LookRotateLeft, root),
+        KeyBinding::new("ctrl-shift-+", LookRotateRight, root),
+        KeyBinding::new("ctrl-shift--", LookRotateLeft, root),
+    ]);
     scope::bind_keys(cx);
     ops::bind_keys(cx);
     confirm::bind_keys(cx);
