@@ -1188,3 +1188,176 @@ fn a_wide_csv_scrolls_sideways_while_code_still_wraps(cx: &mut TestAppContext) {
     assert_eq!(max.0, 0., "{max:?}");
     assert!(max.1 > 0.);
 }
+
+/// The preview pane shows switchable sheet tabs for a workbook, including after switching
+/// sheets, and legacy workbooks (ODS/XLS/XLSB) open through their reader.
+#[gpui::test]
+fn the_pane_switches_workbook_sheets_and_opens_ods(cx: &mut TestAppContext) {
+    use arke_core::office::fixtures;
+    let book = fixtures::xlsx(
+        &[
+            ("Data", r#"<row r="1"><c r="A1"><v>1</v></c></row>"#),
+            ("More", r#"<row r="2"><c r="B2"><v>2</v></c></row>"#),
+        ],
+        &[],
+        "",
+    );
+    let ods = fixtures::ods();
+    let xls = fixtures::xls();
+    let xlsb = fixtures::xlsb();
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\o",
+        vec![
+            file("a.xlsx", book.len() as u64),
+            file("b.ods", ods.len() as u64),
+            file("c.xls", xls.len() as u64),
+            file("d.xlsb", xlsb.len() as u64),
+        ],
+    );
+    fs.set_content(Path::new(r"C:\o\a.xlsx"), book);
+    fs.set_content(Path::new(r"C:\o\b.ods"), ods);
+    fs.set_content(Path::new(r"C:\o\c.xls"), xls);
+    fs.set_content(Path::new(r"C:\o\d.xlsb"), xlsb);
+    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\o");
+    wait_until(cx, &view, "load", loaded(r"C:\o"));
+    show_preview_pane(cx);
+    cx.simulate_keystrokes("down");
+    let sheet = |v: &Explorer| match v.preview.as_ref().map(|p| &p.body) {
+        Some(PreviewBody::Workbook(w)) => Some((w.book.index, w.book.sheet.rows.len())),
+        _ => None,
+    };
+    wait_until(cx, &view, "first sheet in pane", |v| {
+        sheet(v) == Some((0, 1)) && !v.quick_look
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("sheet-tabs").is_some(), "tabs are drawn");
+    assert!(cx.debug_bounds("sheet-tab-0").is_some());
+    let second = cx.debug_bounds("sheet-tab-1").expect("second tab is drawn");
+    cx.simulate_click(second.center(), gpui::Modifiers::none());
+    wait_until(cx, &view, "second sheet in pane", |v| {
+        sheet(v) == Some((1, 2))
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("preview-sheet").is_some());
+
+    // ODS: values from calamine, hidden sheet not listed, two visible tabs.
+    cx.simulate_keystrokes("down");
+    wait_until(cx, &view, "ods in pane", |v| {
+        matches!(
+            v.preview.as_ref().map(|p| &p.body),
+            Some(PreviewBody::Workbook(w))
+                if w.book.names == ["Visible", "Second"]
+                    && w.book.sheet.rows.first().and_then(|row| row.first()).is_some_and(|c| c.text == "Hello")
+        )
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("sheet-tab-1").is_some());
+
+    // XLS and XLSB: the same legacy path reads their cell values.
+    cx.simulate_keystrokes("down");
+    wait_until(cx, &view, "xls in pane", |v| {
+        matches!(
+            v.preview.as_ref().map(|p| &p.body),
+            Some(PreviewBody::Workbook(w))
+                if w.book.names == ["Sheet1"]
+                    && w.book.sheet.rows.first().is_some_and(|row| {
+                        row.len() >= 2 && row[0].text == "Hello" && row[1].text == "42"
+                    })
+        )
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down");
+    wait_until(cx, &view, "xlsb in pane", |v| {
+        matches!(
+            v.preview.as_ref().map(|p| &p.body),
+            Some(PreviewBody::Workbook(w))
+                if w.book.names == ["LegacyB"]
+                    && w.book.sheet.rows.first().is_some_and(|row| {
+                        row.len() >= 2 && row[0].text == "Hello" && row[1].text == "42"
+                    })
+        )
+    });
+    cx.run_until_parked();
+}
+
+/// Embedded pictures are decoded and placed: sheet drawings (with unsupported EMF left as a
+/// placeholder), a Word drawing and a presentation picture, while their text still shows.
+#[gpui::test]
+fn office_pictures_decode_for_sheets_documents_and_slides(cx: &mut TestAppContext) {
+    use arke_core::office::fixtures;
+    let drawing = format!(
+        r#"<?xml version="1.0"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="{rel}"><xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>2</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>3</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:pic><xdr:blipFill><a:blip r:embed="rId1"/></xdr:blipFill></xdr:pic><xdr:clientData/></xdr:twoCellAnchor><xdr:oneCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="952500" cy="476250"/><xdr:pic><xdr:blipFill><a:blip r:embed="rId2"/></xdr:blipFill></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>"#,
+        rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    );
+    let sheet = r#"<cols><col min="1" max="1" width="22"/></cols><sheetData><row r="1" ht="26"><c r="A1" t="inlineStr"><is><t>Merged</t></is></c></row></sheetData><mergeCells count="1"><mergeCell ref="A1:B2"/></mergeCells><drawing r:id="rId1"/>"#;
+    let book = fixtures::xlsx_rich(
+        &[("Pics", sheet)],
+        &[],
+        &[],
+        "",
+        &[
+            (
+                "xl/worksheets/_rels/sheet1.xml.rels",
+                fixtures::rels(&[("rId1", "drawing", "../drawings/drawing1.xml")]).as_bytes(),
+            ),
+            ("xl/drawings/drawing1.xml", drawing.as_bytes()),
+            (
+                "xl/drawings/_rels/drawing1.xml.rels",
+                fixtures::rels(&[
+                    ("rId1", "image", "../media/image1.png"),
+                    ("rId2", "image", "../media/image2.emf"),
+                ])
+                .as_bytes(),
+            ),
+            ("xl/media/image1.png", fixtures::PNG_1X1),
+            ("xl/media/image2.emf", b"emf"),
+        ],
+    );
+    let doc = fixtures::docx_with_image("DocText", fixtures::PNG_1X1);
+    let deck = fixtures::pptx_with_picture("SlideTitle", &["SlideLine"], fixtures::PNG_1X1);
+    let fs = FakeFs::new();
+    let files = [("a.xlsx", book), ("b.docx", doc), ("c.pptx", deck)];
+    fs.insert_dir(
+        r"C:\o",
+        files
+            .iter()
+            .map(|(name, bytes)| file(name, bytes.len() as u64))
+            .collect(),
+    );
+    for (name, bytes) in files {
+        fs.set_content(Path::new(r"C:\o").join(name), bytes);
+    }
+    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\o");
+    wait_until(cx, &view, "load", loaded(r"C:\o"));
+    show_preview_pane(cx);
+    cx.simulate_keystrokes("down");
+    wait_until(cx, &view, "sheet pictures", |v| {
+        matches!(
+            v.preview.as_ref().map(|p| &p.body),
+            Some(PreviewBody::Workbook(w))
+                if w.images.len() == 2 && w.images[0].is_some() && w.images[1].is_none()
+        )
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("preview-sheet").is_some());
+
+    cx.simulate_keystrokes("down");
+    wait_until(cx, &view, "document picture", |v| {
+        matches!(
+            v.preview.as_ref().map(|p| &p.body),
+            Some(PreviewBody::Document(d)) if d.images.iter().any(Option::is_some)
+        )
+    });
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes("down");
+    wait_until(cx, &view, "slide picture", |v| {
+        matches!(
+            v.preview.as_ref().map(|p| &p.body),
+            Some(PreviewBody::Slides(s))
+                if s.images.first().is_some_and(|slide| slide.first().is_some_and(Option::is_some))
+        )
+    });
+    cx.run_until_parked();
+}

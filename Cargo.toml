@@ -64,6 +64,8 @@ regex = "1"
 tar = "0.4"
 # Office Open XML previews (.docx/.xlsx/.pptx): streaming XML reader, no DTD or entity expansion
 quick-xml = "0.42"
+# Old spreadsheet formats (.xls/.xlsb/.ods) for Quick Look previews; pure Rust (MIT)
+calamine = { version = "0.38", default-features = false }
 # Text of PDFs for content search; defaults off (no rayon, no chrono)
 lopdf = { version = "0.47", default-features = false }
 # CAD drawings (.dwg/.dxf) for previews: pure-Rust reader (MPL-2.0), parsing only. No `parallel`:

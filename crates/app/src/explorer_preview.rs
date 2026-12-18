@@ -251,11 +251,11 @@ pub(crate) enum PreviewBody {
         entries: Arc<Vec<Entry>>,
         total: usize,
     },
-    /// Word document text
-    Document(Arc<arke_core::office::Document>),
+    /// Word document text and decoded pictures
+    Document(Arc<office::DocumentView>),
     /// Outlook message: subject, sender and recipients, body blocks, attachment list
     Mail(Arc<MailView>),
-    /// Excel workbook: one sheet's grid
+    /// Excel workbook: one sheet's grid and decoded pictures
     Workbook(WorkbookView),
     /// PowerPoint slides (and the embedded thumbnail for the pane)
     Slides(SlidesView),
@@ -331,12 +331,13 @@ pub(crate) enum PreviewData {
         entries: Vec<Entry>,
         total: usize,
     },
-    Document(arke_core::office::Document),
+    Document(office::DocumentView),
     Mail(MailView),
-    Workbook(arke_core::office::Workbook),
+    Workbook(office::LoadedWorkbook),
     Slides {
         deck: arke_core::office::Presentation,
         thumb: Option<Arc<RenderImage>>,
+        images: Vec<Vec<Option<Arc<RenderImage>>>>,
     },
     /// Windows' frame of a video, which the player's frames then replace.
     VideoPoster {
@@ -2128,6 +2129,14 @@ impl Explorer {
                 crate::media::drop_image_later(view.render.image, cx);
             }
             Some(Preview {
+                body: PreviewBody::Workbook(view),
+                ..
+            }) => view.drop_images(cx),
+            Some(Preview {
+                body: PreviewBody::Document(view),
+                ..
+            }) => view.drop_images(cx),
+            Some(Preview {
                 body: PreviewBody::Slides(view),
                 ..
             }) => view.drop_thumb(cx),
@@ -2166,13 +2175,15 @@ impl Explorer {
         if generation != self.preview_gen {
             match data {
                 PreviewData::Image { image, .. }
-                | PreviewData::Slides {
-                    thumb: Some(image), ..
-                }
                 | PreviewData::VideoPoster {
                     poster: Some(image),
                     ..
                 } => crate::media::drop_image_later(image, cx),
+                PreviewData::Document(view) => view.drop_images(cx),
+                PreviewData::Workbook(loaded) => office::drop_image_set(loaded.images, cx),
+                PreviewData::Slides { thumb, images, .. } => {
+                    office::drop_slide_images(thumb, images, cx);
+                }
                 _ => {}
             }
             return;
@@ -2291,10 +2302,14 @@ impl Explorer {
                 },
                 PreviewData::Document(doc) => PreviewBody::Document(Arc::new(doc)),
                 PreviewData::Mail(view) => PreviewBody::Mail(Arc::new(view)),
-                PreviewData::Workbook(book) => PreviewBody::Workbook(WorkbookView::new(book)),
-                PreviewData::Slides { deck, thumb } => {
-                    PreviewBody::Slides(SlidesView::new(deck, thumb))
+                PreviewData::Workbook(loaded) => {
+                    PreviewBody::Workbook(WorkbookView::new(loaded.book, loaded.images))
                 }
+                PreviewData::Slides {
+                    deck,
+                    thumb,
+                    images,
+                } => PreviewBody::Slides(SlidesView::new(deck, thumb, images)),
                 PreviewData::Unreadable(reason) => PreviewBody::Unreadable(reason.into()),
                 // Merged above: the poster must not clobber a live frame, the metadata or the
                 // playback state.
@@ -5206,6 +5221,7 @@ impl Explorer {
         scroll: &gpui::ScrollHandle,
         bars: office::SheetBars,
         frame_ratio: f32,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         match &preview.body {
             // Give the element the frame's aspect ratio; otherwise GPUI sizes by the image's own
@@ -5275,7 +5291,9 @@ impl Explorer {
             }
             PreviewBody::Document(doc) => office::document_body(doc, false, scroll),
             PreviewBody::Mail(view) => mail_view::mail_body(view, scroll),
-            PreviewBody::Workbook(view) => office::sheet_grid(view, false, scroll, Some(bars)),
+            PreviewBody::Workbook(view) => {
+                office::workbook_pane(view, false, scroll, Some(bars), cx)
+            }
             PreviewBody::Slides(view) => office::slides_pane(view),
             PreviewBody::Loading(since) if media_loading(&preview.entry) => {
                 media_placeholder(*since, &preview.entry)
@@ -6026,6 +6044,7 @@ impl Explorer {
                                     Rc::clone(&self.preview_hscrollbar),
                                 ),
                                 f32::from(shown.width) / f32::from(shown.height).max(1.),
+                                cx,
                             );
                             if Self::scrolls(&preview.body) {
                                 // A table reaches past the frame sideways: its own bar.
@@ -12497,6 +12516,7 @@ impl Explorer {
                             Rc::clone(&self.look_hscrollbar),
                         ),
                         PANE_IMAGE_RATIO,
+                        cx,
                     ),
                 };
                 let body = if Self::scrolls(&preview.body) {
