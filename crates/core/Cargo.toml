@@ -24,6 +24,7 @@ image.workspace = true
 jpeg-decoder.workspace = true
 zip.workspace = true
 quick-xml.workspace = true
+calamine.workspace = true
 lopdf.workspace = true
 acadrust.workspace = true
 tar.workspace = true

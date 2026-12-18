@@ -55,11 +55,14 @@ enum DocumentKind {
 }
 
 fn document_kind(name: &str) -> Option<DocumentKind> {
-    office_kind(name).map(DocumentKind::Office).or_else(|| {
-        name.rsplit_once('.')
-            .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("pdf"))
-            .then_some(DocumentKind::Pdf)
-    })
+    office_kind(name)
+        .filter(|kind| *kind != OfficeKind::LegacyWorkbook)
+        .map(DocumentKind::Office)
+        .or_else(|| {
+            name.rsplit_once('.')
+                .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("pdf"))
+                .then_some(DocumentKind::Pdf)
+        })
 }
 
 /// Whether a listed file is worth opening for a content search: a regular local file within the
