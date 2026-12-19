@@ -2,6 +2,13 @@
 
 由 `cargo xtask version` 從 `.changeset/` 的檔案產生；英文版是 [CHANGELOG.md](CHANGELOG.md)。
 
+## 0.47.0 (2026-12-19)
+
+### 新功能
+
+- Excel 快速預覽會保留儲存格字型、填色、框線、對齊、欄寬、列高與合併儲存格，顯示工作表分頁以切換工作表，並繪製內嵌圖片
+- 可預覽 .xls、.xlsb 與 .ods 試算表，以及 Word 與 PowerPoint 檔案中的內嵌圖片
+
 ## 0.46.1 (2026-12-16)
 
 ### 修正
