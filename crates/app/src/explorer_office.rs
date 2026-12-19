@@ -789,10 +789,155 @@ fn rgb_color(color: u32) -> gpui::Rgba {
     gpui::rgb(color)
 }
 
+/// Authored colours that already read at least this well are kept: WCAG's 3:1 for graphics and
+/// large text is the floor workbook colours are expected to meet.
+const KEEP_CONTRAST: f32 = 3.0;
+/// Text colours below [`KEEP_CONTRAST`] are moved until they meet WCAG AA body text.
+const READ_CONTRAST: f32 = 4.5;
+/// Channel spread (0–1) within which a colour counts as a neutral grey, not a tint.
+const NEUTRAL_SPREAD: f32 = 0.06;
+
+/// Relative luminance of an sRGB colour (0 black, 1 white).
+fn luminance(c: gpui::Rgba) -> f32 {
+    let lin = |v: f32| {
+        if v <= 0.039_28 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+}
+
+/// WCAG contrast ratio between two opaque colours (1..21).
+fn contrast(a: gpui::Rgba, b: gpui::Rgba) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// Whether a colour is a shade of grey (black and white included) rather than a tinted ink.
+fn is_neutral(c: gpui::Rgba) -> bool {
+    let max = c.r.max(c.g).max(c.b);
+    let min = c.r.min(c.g).min(c.b);
+    max - min <= NEUTRAL_SPREAD
+}
+
+/// `ink` moved in linear light toward white (`lighten`) or black by `t` (0..=1), quantised to
+/// the 8-bit colour that is actually painted so contrast checks see the real result.
+fn light_shift(ink: gpui::Rgba, t: f32, lighten: bool) -> gpui::Rgba {
+    let linear = |v: f32| {
+        if v <= 0.039_28 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let encode = |v: f32| {
+        let v = v.clamp(0., 1.);
+        let c = if v <= 0.003_130_8 {
+            v * 12.92
+        } else {
+            1.055 * v.powf(1. / 2.4) - 0.055
+        };
+        (c * 255.).round() / 255.
+    };
+    let channel = |v: f32| {
+        let l = linear(v);
+        let moved = if lighten {
+            l + (1. - l) * t
+        } else {
+            l * (1. - t)
+        };
+        encode(moved)
+    };
+    gpui::Rgba {
+        r: channel(ink.r),
+        g: channel(ink.g),
+        b: channel(ink.b),
+        a: 1.,
+    }
+}
+
+/// [`ink`] itself when it already reaches `target` contrast against `bg`; otherwise moved toward
+/// white or black (whichever end contrasts more with `bg`) just far enough to reach it, keeping
+/// the hue.
+fn readable_ink(ink: gpui::Rgba, bg: gpui::Rgba, target: f32) -> gpui::Rgba {
+    if contrast(ink, bg) >= target {
+        return ink;
+    }
+    let lighten = contrast(gpui::rgb(0xffffff), bg) >= contrast(gpui::rgb(0x000000), bg);
+    let (mut low, mut high) = (0.0_f32, 1.0_f32);
+    for _ in 0..16 {
+        let mid = f32::midpoint(low, high);
+        if contrast(light_shift(ink, mid, lighten), bg) >= target {
+            high = mid;
+        } else {
+            low = mid;
+        }
+    }
+    light_shift(ink, high, lighten)
+}
+
+/// Text colour of a cell on the dark sheet.
+///
+/// Workbooks are authored on white paper: a cell with no font colour expects black text, an
+/// authored fill keeps its colour, and authored font colours assume a white backdrop. On the dark
+/// sheet an unstyled cell takes `on_paper` (the app's ink), a filled cell takes whichever of
+/// `on_paper` / `on_light` reads better on that fill, and an authored colour that falls below
+/// [`KEEP_CONTRAST`] is brought back: neutral greys take that best ink, tinted colours move
+/// toward white or black until they reach [`READ_CONTRAST`].
+fn dark_sheet_ink(
+    color: Option<u32>,
+    fill: Option<u32>,
+    paper: gpui::Rgba,
+    on_paper: gpui::Rgba,
+    on_light: gpui::Rgba,
+) -> gpui::Rgba {
+    let bg = fill.map_or(paper, rgb_color);
+    let best = if contrast(on_light, bg) >= contrast(on_paper, bg) {
+        on_light
+    } else {
+        on_paper
+    };
+    match color.map(rgb_color) {
+        None => readable_ink(best, bg, READ_CONTRAST),
+        Some(ink) if contrast(ink, bg) >= KEEP_CONTRAST => ink,
+        Some(ink) if is_neutral(ink) => readable_ink(best, bg, READ_CONTRAST),
+        Some(ink) => readable_ink(ink, bg, READ_CONTRAST),
+    }
+}
+
+/// A border colour inside a cell on the dark sheet: kept while it reads, lifted until it reaches
+/// [`KEEP_CONTRAST`] otherwise. Excel's black borders become visible grey lines instead of
+/// vanishing into the dark sheet.
+fn dark_sheet_border(color: u32, bg: gpui::Rgba) -> gpui::Rgba {
+    let ink = rgb_color(color);
+    if contrast(ink, bg) >= KEEP_CONTRAST {
+        ink
+    } else {
+        readable_ink(ink, bg, KEEP_CONTRAST)
+    }
+}
+
+/// The default gridline of a workbook grid: the usual hairline in light themes, a step stronger
+/// in dark themes where 8% ink nearly vanishes into the sheet.
+fn sheet_grid_line() -> gpui::Rgba {
+    if theme::is_dark() {
+        theme::line_strong()
+    } else {
+        theme::line()
+    }
+}
+
 /// Border sides drawn as thin overlays so each side can keep its own colour and width.
-fn border_lines(borders: &Borders, scale: f32) -> Vec<AnyElement> {
+fn border_lines(borders: &Borders, scale: f32, bg: gpui::Rgba) -> Vec<AnyElement> {
     let mut out = Vec::new();
-    let color = |c: Option<u32>| c.map_or_else(theme::line_strong, rgb_color);
+    let dark = theme::is_dark();
+    let color = |c: Option<u32>| match c {
+        Some(c) if dark => dark_sheet_border(c, bg),
+        Some(c) => rgb_color(c),
+        None => theme::line_strong(),
+    };
     if let Some(b) = borders.top {
         out.push(
             div()
@@ -848,6 +993,21 @@ fn border_lines(borders: &Borders, scale: f32) -> Vec<AnyElement> {
 fn cell_div(cell: &Cell, rect: (f32, f32, f32, f32), base_font: Pixels, scale: f32) -> gpui::Div {
     let (x, y, w, h) = rect;
     let style = &cell.style;
+    let paper = theme::sheet_paper();
+    let bg = style.fill.map_or(paper, rgb_color);
+    // Light themes sit on white paper just like Excel, so authored colours stay verbatim. On the
+    // dark sheet the ink follows the cell's actual backdrop (fill, or the dark paper).
+    let ink = if theme::is_dark() {
+        dark_sheet_ink(
+            style.color,
+            style.fill,
+            paper,
+            theme::text(),
+            theme::light_text(),
+        )
+    } else {
+        style.color.map_or_else(theme::text, rgb_color)
+    };
     let mut d = div()
         .absolute()
         .left(px(x))
@@ -873,20 +1033,21 @@ fn cell_div(cell: &Cell, rect: (f32, f32, f32, f32), base_font: Pixels, scale: f
         .min_w_0()
         .truncate()
         .text_size(font_size)
+        .text_color(ink)
         .when(style.bold, |t| t.font_weight(FontWeight::BOLD))
         .when(style.italic, |t| t.italic())
         .when(style.underline, |t| t.underline())
-        .when_some(style.color, |t, c| t.text_color(rgb_color(c)))
         .child(SharedString::from(cell.text.clone()));
     d = d.child(text);
-    for line in border_lines(&style.borders, scale) {
+    for line in border_lines(&style.borders, scale, bg) {
         d = d.child(line);
     }
+    let grid = sheet_grid_line();
     if style.borders.right.is_none() {
-        d = d.border_r_1().border_color(theme::line());
+        d = d.border_r_1().border_color(grid);
     }
     if style.borders.bottom.is_none() {
-        d = d.border_b_1().border_color(theme::line());
+        d = d.border_b_1().border_color(grid);
     }
     d
 }
@@ -1072,7 +1233,7 @@ fn sheet_grid_at(
     }
     .max(first_i)
     .min(vis_rows.len());
-    let hairline = |d: gpui::Div| d.border_color(theme::line());
+    let hairline = |d: gpui::Div| d.border_color(sheet_grid_line());
 
     let letters = div()
         .absolute()
@@ -1611,5 +1772,84 @@ mod tests {
         assert!((widths[1] - COL_MAX).abs() < f32::EPSILON);
         // Six wide characters measure like twelve narrow ones.
         assert!(widths[2] > text_width("abcdefghijkl"));
+    }
+
+    /// The dark sheet's reference colours: the paper `overlay`/`card` tone, the app's ink on it,
+    /// and the light theme's ink for light fills.
+    fn dark_ink(color: Option<u32>, fill: Option<u32>) -> gpui::Rgba {
+        dark_sheet_ink(
+            color,
+            fill,
+            rgb_color(0x222326),
+            rgb_color(0xcdd0d5),
+            rgb_color(0x1b1b1b),
+        )
+    }
+
+    #[test]
+    fn dark_sheet_ink_follows_the_cell_backdrop() {
+        let paper = rgb_color(0x222326);
+        let light_fill = rgb_color(0xD9D9D9);
+        let dark_fill = rgb_color(0x1F4E79);
+        // Unstyled cell on the sheet paper keeps the app's light ink.
+        let plain = dark_ink(None, None);
+        assert_eq!(plain, rgb_color(0xcdd0d5));
+        assert!(contrast(plain, paper) >= READ_CONTRAST);
+        // The screenshot's row 5: an authored light-grey fill with no font colour takes dark ink.
+        let pale = dark_ink(None, Some(0xD9D9D9));
+        assert_eq!(pale, rgb_color(0x1b1b1b));
+        assert!(contrast(pale, light_fill) >= READ_CONTRAST);
+        // A dark authored fill takes light ink; pale green with authored black stays black.
+        let on_blue = dark_ink(None, Some(0x1F4E79));
+        assert!(contrast(on_blue, dark_fill) >= READ_CONTRAST);
+        assert!(luminance(on_blue) > luminance(dark_fill));
+        assert_eq!(
+            dark_ink(Some(0x000000), Some(0xD7E4BD)),
+            rgb_color(0x000000)
+        );
+    }
+
+    #[test]
+    fn dark_sheet_ink_repairs_colours_that_lose_contrast() {
+        let paper = rgb_color(0x222326);
+        let pale = rgb_color(0xD9D9D9);
+        // Authored black text on the dark sheet turns into the app's light ink.
+        let black = dark_ink(Some(0x000000), None);
+        assert_eq!(black, rgb_color(0xcdd0d5));
+        // Authored white text on a light fill becomes dark.
+        let white_on_pale = dark_ink(Some(0xFFFFFF), Some(0xD9D9D9));
+        assert!(contrast(white_on_pale, pale) >= READ_CONTRAST);
+        assert!(luminance(white_on_pale) < 0.2);
+        // Vivid authored colours that already read are left alone.
+        assert_eq!(dark_ink(Some(0xFF0000), None), rgb_color(0xFF0000));
+        // The Excel hyperlink blue (~2.7:1 on the dark sheet) is lifted, keeping its blue hue.
+        let link = dark_ink(Some(0x0563C1), None);
+        assert!(contrast(link, paper) >= READ_CONTRAST);
+        assert!(link.b > link.g && link.g > link.r);
+        // Dim grey text that misses 3:1 takes the app's ink instead of staying muddy.
+        let grey = dark_ink(Some(0x555555), None);
+        assert_eq!(grey, rgb_color(0xcdd0d5));
+    }
+
+    #[test]
+    fn dark_sheet_borders_stay_visible() {
+        let paper = rgb_color(0x222326);
+        // Excel's black borders show as neutral grey lines on the dark sheet.
+        let lifted = dark_sheet_border(0x000000, paper);
+        assert!(contrast(lifted, paper) >= KEEP_CONTRAST);
+        assert!(is_neutral(lifted) && luminance(lifted) > 0.1 && luminance(lifted) < 0.9);
+        // Black borders on a light fill and white borders on a dark fill are already readable.
+        assert_eq!(
+            dark_sheet_border(0x000000, rgb_color(0xD9D9D9)),
+            rgb_color(0x000000)
+        );
+        assert_eq!(
+            dark_sheet_border(0xFFFFFF, rgb_color(0x1F4E79)),
+            rgb_color(0xFFFFFF)
+        );
+        // A dark tinted border is lifted with its hue kept.
+        let navy = dark_sheet_border(0x1F4E79, paper);
+        assert!(contrast(navy, paper) >= KEEP_CONTRAST);
+        assert!(navy.b > navy.r);
     }
 }

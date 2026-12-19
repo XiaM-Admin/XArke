@@ -1074,6 +1074,12 @@ pub(crate) fn card() -> Rgba {
 pub(crate) fn surface() -> Rgba {
     paper_tint(0).unwrap_or_else(|| p().surface)
 }
+/// What a workbook grid's cells are drawn on: the preview pane's card over paper, or Quick Look's
+/// overlay (which lands on the same tone in practice). Cell inks and borders are chosen against it.
+pub(crate) fn sheet_paper() -> Rgba {
+    let card = card();
+    mix(surface(), Rgba { a: 1., ..card }, card.a)
+}
 /// Overlays: menus, tooltips, dialogs.
 pub(crate) fn overlay() -> Rgba {
     p().overlay
@@ -1109,6 +1115,11 @@ pub(crate) fn text() -> Rgba {
 /// The dark theme's text color, whatever theme is showing (for icons made once, drawn only on dark).
 pub(crate) fn dark_text() -> Rgba {
     dark_palette().ink
+}
+/// The light theme's text color, whatever theme is showing: for text on a cell whose authored fill
+/// is light, which stays light in a dark theme too.
+pub(crate) const fn light_text() -> Rgba {
+    LIGHT.ink
 }
 /// Secondary (>= 7:1): dates, types, sizes.
 pub(crate) fn text_muted() -> Rgba {

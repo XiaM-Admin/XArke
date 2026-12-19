@@ -30,6 +30,7 @@
 | [PDF Quick Look Zoom](./pdf-quicklook-zoom.md) | Deep zoom levels and PDFium rendering bounds | Filled |
 | [Quick Look Text](./quick-look-text.md) | Selecting, copying, finding, editing and saving a previewed text file; limits and close guards | Filled |
 | [CAD Quick Look](./cad-quicklook.md) | DWG/DXF scene → SVG → 2048 bitmap; paper/ink, conjugated block transforms, preview integration points | Filled |
+| [Workbook Preview](./excel-preview.md) | Excel sheet grid colours in light/dark themes: adaptive cell ink and borders, gridlines, tests | Filled |
 | [Mail Preview (`.msg`)](./mail-preview.md) | `FileKind::Mail` registrations, `load_mail` wiring, one card for pane and Quick Look, attachment rows, i18n keys | Filled |
 
 ## Maintenance
