@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/arke-core/backend/directory-structure.md", "reason": "arke-core module layout, naming, and re-export rules for adding pinyin.rs"}
+{"file": ".trellis/spec/arke-core/backend/quality-guidelines.md", "reason": "workspace lints, parking_lot rule, test isolation, and verification commands"}
+{"file": ".trellis/spec/arke-app/backend/everything-search.md", "reason": "Everything IPC2 passthrough, single-index constraint, and post_filter PathMatcher contracts"}
+{"file": ".trellis/spec/arke-app/backend/directory-structure.md", "reason": "arke-app module conventions for settings search and locale updates"}
