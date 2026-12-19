@@ -1201,3 +1201,42 @@ A self-built compound-file reader turns an Outlook .msg into FileKind::Mail and 
 
 - Open a real .msg in Arke on Windows, press Space, scroll, zoom, Esc
 - Decide whether inline images should be filtered out of the attachment list by PR_ATTACH_METHOD/content-id
+
+
+## Session 42: Fix Excel preview contrast in dark mode
+<!-- trellis-session: v=2 fp=4b2b5d57fb4022a2 -->
+
+**Date**: 2026-12-19
+**Task**: Fix Excel preview contrast in dark mode
+**Package**: arke-app
+**Branch**: `main`
+
+### Summary
+
+Dark-mode workbook cells pick text and border colours against their actual backdrop: light fills get dark ink, unfilled and dark cells keep the app ink, low-contrast authored colours are lifted or darkened with hue kept, black borders turn visible grey, and default gridlines are stronger. Light themes stay verbatim.
+
+### Main Changes
+
+- explorer_office.rs: dark_sheet_ink, dark_sheet_border, readable_ink, light_shift and luminance/contrast helpers (3:1 keep floor, 4.5:1 text target, neutral greys map to app ink, tinted colours shift in linear light); sheet_grid_line uses line_strong in dark themes
+- theme.rs: sheet_paper() backdrop and light_text() ink for light fills in dark mode
+- spec: arke-app excel-preview.md plus index row; changeset patch 1797642251
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `f584946e` | fix(preview): keep Excel cell text and borders readable in dark mode |
+
+### Testing
+
+- [OK] [OK] cargo fmt --all -- --check clean; nextest preview::office 4/4 (3 new colour tests), tests::preview_shelf 18/18, theme:: 11/11
+- [OK] [WARN] clippy: no new warnings in changed regions; pre-existing pedantic and unsafe-comment lints remain at HEAD
+- [OK] [WARN] visual check on the reported xlsx pending (file not found locally)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Open the reported EQ-500P707H06-JTE-HC.xlsx in Arke dark mode to confirm row 5 text reads clearly
