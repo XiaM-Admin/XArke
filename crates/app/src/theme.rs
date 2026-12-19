@@ -1121,6 +1121,16 @@ pub(crate) fn dark_text() -> Rgba {
 pub(crate) const fn light_text() -> Rgba {
     LIGHT.ink
 }
+/// Pure white: the bright end of the contrast scale, for choosing which way an authored cell ink
+/// has to move on its backdrop.
+pub(crate) const fn contrast_white() -> Rgba {
+    hex(0xffffff)
+}
+/// Pure black: the dark end of the contrast scale, for choosing which way an authored cell ink
+/// has to move on its backdrop.
+pub(crate) const fn contrast_black() -> Rgba {
+    hex(0x000000)
+}
 /// Secondary (>= 7:1): dates, types, sizes.
 pub(crate) fn text_muted() -> Rgba {
     alpha(p().ink, p().a_muted)

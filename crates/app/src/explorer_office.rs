@@ -865,7 +865,7 @@ fn readable_ink(ink: gpui::Rgba, bg: gpui::Rgba, target: f32) -> gpui::Rgba {
     if contrast(ink, bg) >= target {
         return ink;
     }
-    let lighten = contrast(gpui::rgb(0xffffff), bg) >= contrast(gpui::rgb(0x000000), bg);
+    let lighten = contrast(theme::contrast_white(), bg) >= contrast(theme::contrast_black(), bg);
     let (mut low, mut high) = (0.0_f32, 1.0_f32);
     for _ in 0..16 {
         let mid = f32::midpoint(low, high);
