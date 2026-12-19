@@ -3615,6 +3615,48 @@ mod tests {
         assert_eq!(run("report.t", NameMatch::Similar), ["r_e_p_o_r_t.txt"]);
     }
 
+    /// Typing pinyin one letter at a time narrows the index search without losing Chinese hits.
+    #[test]
+    fn pinyin_searches_narrow_while_typing_without_losing_matches() {
+        let fs = FakeFs::new();
+        let file = |name: &str| Entry::new(name, EntryKind::File, 1, None, 0);
+        fs.insert_dir(
+            r"C:\a",
+            vec![
+                file("报告.docx"),
+                file("2026报告.pdf"),
+                file("总结.txt"),
+                file("b_a_o_g_a_o.txt"),
+            ],
+        );
+        let svc = IndexService::start(fs, opts(None), || {});
+        wait("built", || ready(&svc));
+        for input in ["b", "ba", "bao", "baog", "baoga", "baogao"] {
+            let cancel = AtomicBool::new(false);
+            let hits = svc
+                .search_until(
+                    input,
+                    Clock::default(),
+                    NameMatch::Exact,
+                    20,
+                    false,
+                    &cancel,
+                )
+                .unwrap();
+            let mut names: Vec<String> = hits
+                .iter()
+                .filter_map(|h| Some(h.path.file_name()?.to_string_lossy().into_owned()))
+                .collect();
+            names.sort();
+            assert!(
+                names.contains(&"报告.docx".to_owned())
+                    && names.contains(&"2026报告.pdf".to_owned()),
+                "input {input}: {names:?}"
+            );
+            assert!(!names.contains(&"总结.txt".to_owned()), "input {input}");
+        }
+    }
+
     /// The name matcher other searchers apply to their hits (Everything's `PathMatcher`) keeps and
     /// highlights exactly what this index keeps, for as-typed and similar searches.
     #[test]
@@ -3623,7 +3665,7 @@ mod tests {
         let fs = FakeFs::new();
         let file = |name: &str| Entry::new(name, EntryKind::File, 1, None, 0);
         let dir = |name: &str| Entry::new(name, EntryKind::Dir, 0, None, 0);
-        fs.insert_dir(r"C:\", vec![dir("a"), dir("repo")]);
+        fs.insert_dir(r"C:\", vec![dir("a"), dir("repo"), dir("项目")]);
         fs.insert_dir(
             r"C:\a",
             vec![
@@ -3635,6 +3677,10 @@ mod tests {
         );
         fs.insert_dir(r"C:\a\repo", vec![file("report.docx"), file("notes.md")]);
         fs.insert_dir(r"C:\repo", vec![file("report.txt")]);
+        fs.insert_dir(
+            r"C:\项目",
+            vec![file("报告.docx"), file("工作总结.txt"), file("b_g.txt")],
+        );
         let svc = IndexService::start(Arc::clone(&fs) as Arc<dyn Fs>, opts(None), || {});
         wait("built", || ready(&svc));
         // Every item the fixture holds, matching or not.
@@ -3647,10 +3693,21 @@ mod tests {
             r"C:\a\repo\notes.md",
             r"C:\repo",
             r"C:\repo\report.txt",
+            r"C:\项目\报告.docx",
+            r"C:\项目\工作总结.txt",
+            r"C:\项目\b_g.txt",
         ];
         let mut kept = 0;
         let mut dropped = 0;
-        for input in ["report", "repo", r"repo\report"] {
+        for input in [
+            "report",
+            "repo",
+            r"repo\report",
+            "bg",
+            "baogao",
+            r"xm\bg",
+            r"xm\zj",
+        ] {
             for names in [NameMatch::Exact, NameMatch::Similar] {
                 let cancel = AtomicBool::new(false);
                 let hits = svc

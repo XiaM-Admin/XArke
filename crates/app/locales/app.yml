@@ -3229,13 +3229,13 @@ settings.search_use_everything:
   pt-BR: Preferir o Everything na busca do computador
   ja: PC 全体の検索に Everything を優先
 settings.search_use_everything_desc:
-  en: "Search this PC with Everything's index when it is installed, instead of building Xarke's own. Xarke's index answers when Everything is missing."
-  zh-TW: "已安裝 Everything 時用它的索引搜尋整台電腦，不再建立 Xarke 索引；未安裝時自動改用 Xarke 索引"
-  zh-CN: "已安装 Everything 时用它的索引搜索整台电脑，不再建立 Xarke 索引；未安装时自动改用 Xarke 索引"
-  de: "Mit installiertem Everything dessen Index für die PC-Suche nutzen, statt Xarkes eigenen zu erstellen. Fehlt Everything, antwortet Xarkes Index."
-  es: "Con Everything instalado, buscar en el equipo con su índice en lugar de crear el de Xarke. Sin Everything responde el índice de Xarke."
-  pt-BR: "Com o Everything instalado, buscar no computador com o índice dele em vez de criar o do Xarke. Sem o Everything, o índice do Xarke responde."
-  ja: "Everything がインストールされている場合はそのインデックスで PC 全体を検索し、Xarke 独自のインデックスは作成しません。未インストール時は Xarke のインデックスが応答します。"
+  en: "Search this PC with Everything's index when it is installed, instead of building Xarke's own. Xarke's index answers when Everything is missing. Everything does not support pinyin search for Chinese; turn this off to use Xarke's index for whole-PC pinyin search."
+  zh-TW: "已安裝 Everything 時用它的索引搜尋整台電腦，不再建立 Xarke 索引；未安裝時自動改用 Xarke 索引。Everything 不支援用拼音搜尋中文，如需整台電腦的拼音搜尋，請停用此項改用 Xarke 索引"
+  zh-CN: "已安装 Everything 时用它的索引搜索整台电脑，不再建立 Xarke 索引；未安装时自动改用 Xarke 索引。Everything 不支持拼音搜索中文，如需整台电脑的拼音搜索，请关闭此项改用 Xarke 索引"
+  de: "Mit installiertem Everything dessen Index für die PC-Suche nutzen, statt Xarkes eigenen zu erstellen. Fehlt Everything, antwortet Xarkes Index. Everything unterstützt keine Pinyin-Suche für Chinesisch; deaktiviere diese Option, um Xarkes Index für die Pinyin-Suche am ganzen PC zu verwenden."
+  es: "Con Everything instalado, buscar en el equipo con su índice en lugar de crear el de Xarke. Sin Everything responde el índice de Xarke. Everything no admite búsquedas por pinyin en chino; desactiva esta opción para usar el índice de Xarke en la búsqueda por pinyin de todo el equipo."
+  pt-BR: "Com o Everything instalado, buscar no computador com o índice dele em vez de criar o do Xarke. Sem o Everything, o índice do Xarke responde. O Everything não oferece busca por pinyin em chinês; desative esta opção para usar o índice do Xarke na busca por pinyin do computador inteiro."
+  ja: "Everything がインストールされている場合はそのインデックスで PC 全体を検索し、Xarke 独自のインデックスは作成しません。未インストール時は Xarke のインデックスが応答します。Everything は中国語のピンイン検索に対応していません。PC 全体をピンインで検索するには、この項目をオフにして Xarke のインデックスをご利用ください。"
 settings.files:
   en: "Files and folders"
   zh-TW: "檔案與資料夾"

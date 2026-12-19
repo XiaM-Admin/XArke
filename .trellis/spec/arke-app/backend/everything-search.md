@@ -103,8 +103,9 @@ Lifecycle contracts:
   dm:<YYYY-MM-DDThh:mm:ss` computed from `parsed.modified` `[lo, hi)` + `Clock::utc_offset`
   (`everything_query::local_stamp`). `hi` stays exclusive via `dm:<`.
 - **Ranking & caps**: Everything returns candidates unsorted (name or date order); the Rust
-  side maps them through `IndexHit::new`, `PathMatcher` (same exact/similar semantics as the
-  index), adds frecent visits, and re-ranks via `rank::merge`. Caps: `MAX_RESULTS = 2500`
+  side maps them through `IndexHit::new`, `PathMatcher` (same exact/similar and Chinese pinyin
+  semantics as the index, while Everything's query string itself stays passthrough with no pinyin
+  expansion), adds frecent visits, and re-ranks via `rank::merge`. Caps: `MAX_RESULTS = 2500`
   (asked of Everything) and `MAX_COMPUTER_HITS = 1000` (listed; the bar then says "top hits").
   Network shares merge through the same `NetIndex` path, deduplicated case-insensitively.
 - **UI**: status text `search.everything_ready/starting/loading/standby`; `index_controls`

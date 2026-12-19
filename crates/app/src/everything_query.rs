@@ -953,6 +953,58 @@ mod tests {
         }
     }
 
+    /// Everything's candidates are matched and highlighted by Arke's own matcher, so Chinese
+    /// candidates match pinyin queries and get valid UTF-8 highlight ranges.
+    #[test]
+    fn post_filter_matches_chinese_candidates_by_pinyin_with_highlights() {
+        let items = vec![
+            file(r"C:\docs\报告.docx"),
+            file(r"C:\docs\工作总结.txt"),
+            file(r"C:\docs\b_g.txt"),
+        ];
+        let parsed = parse("bg");
+        let query = iq::Query {
+            names: NameMatch::Exact,
+            ..parsed.clone()
+        };
+        let mut matcher = PathMatcher::new(&query);
+        let hits = post_filter(items, &parsed, &Rules::default(), &mut matcher);
+        assert_eq!(hits.len(), 1, "only the Chinese report matches bg");
+        let hit = &hits[0];
+        assert_eq!(hit.path, PathBuf::from(r"C:\docs\报告.docx"));
+        assert!(!hit.highlights.is_empty());
+        // Highlights are offsets into the file name.
+        let name = hit.path.file_name().unwrap().to_string_lossy();
+        let mut marked = String::new();
+        for range in &hit.highlights {
+            assert!(range.start < range.end && range.end <= name.len());
+            assert!(name.is_char_boundary(range.start) && name.is_char_boundary(range.end));
+            marked.push_str(&name[range.clone()]);
+        }
+        assert_eq!(marked, "报告");
+    }
+
+    /// The Everything query string is passed through as typed (no pinyin expansion sent to
+    /// Everything); pinyin matching happens on its candidates in the post filter.
+    #[test]
+    fn search_passes_pinyin_query_to_everything_unchanged() {
+        let backend = FakeBackend::new([
+            vec![file(r"C:\docs\报告.docx"), file(r"C:\docs\工作总结.txt")],
+            Vec::new(),
+        ]);
+        let found = searched(&backend, "bg", 10, false);
+        assert_eq!(backend.queries(), ["bg"]);
+        assert_eq!(
+            found
+                .exact
+                .iter()
+                .map(|hit| hit.path.clone())
+                .collect::<Vec<_>>(),
+            [PathBuf::from(r"C:\docs\报告.docx")]
+        );
+        assert!(!found.exact[0].highlights.is_empty());
+    }
+
     // ───────────────────────── Search pipeline ─────────────────────────
 
     #[test]

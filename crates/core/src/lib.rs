@@ -130,6 +130,7 @@ pub mod office;
 pub mod path;
 pub mod pdf_merge;
 pub mod pdf_text;
+pub mod pinyin;
 pub mod rank;
 pub mod remote;
 pub mod scrub;

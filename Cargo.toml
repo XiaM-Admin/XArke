@@ -47,6 +47,9 @@ memmap2 = "0.9"
 hashbrown = { version = "0.16", default-features = false }
 # Fuzzy matching (Helix's engine). MPL-2.0, used unmodified; see THIRD_PARTY_NOTICES.md
 nucleo = "0.5"
+# Pinyin matching for Chinese names (full pinyin, initials, mixed). MIT, used unmodified;
+# no romaji/regex/glob features to keep the binary lean; see THIRD_PARTY_NOTICES.md
+ib-matcher = { version = "0.4", default-features = false, features = ["std", "perf", "pinyin"] }
 # Archive support: zip, tar and .tar.gz. Every method 7-Zip, WinRAR and Bandizip write into a zip
 # (#341), and passwords: ZipCrypto and AES (#346). Not the crate's zstd: that is the C library
 # (zstd-sys), with its encoder; zstd entries are decoded by ruzstd instead.

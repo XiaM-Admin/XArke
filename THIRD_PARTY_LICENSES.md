@@ -7,8 +7,8 @@ design references and other third-party material are in `THIRD_PARTY_NOTICES.md`
 
 ## Overview
 
-- Apache License 2.0: 349
-- MIT License: 83
+- Apache License 2.0: 354
+- MIT License: 89
 - Unicode License v3: 25
 - ISC License: 22
 - BSD 3-Clause "New" or "Revised" License: 13
@@ -8411,6 +8411,9 @@ Used by:
 - accesskit_windows 0.34.0 (https://github.com/AccessKit/accesskit)
 - anyhow 1.0.104 (https://github.com/dtolnay/anyhow)
 - arraydeque 0.5.1 (https://github.com/andylokandy/arraydeque)
+- arraystring 0.3.0 (https://github.com/paulocsanz/arraystring)
+- bon-macros 3.10.3 (https://github.com/elastio/bon)
+- bon 3.10.3 (https://github.com/elastio/bon)
 - constant_time_eq 0.6.1 (https://codeberg.org/cesarb/constant_time_eq)
 - delegate 0.13.5 (https://github.com/kobzol/rust-delegate)
 - dunce 1.0.5 (https://gitlab.com/kornelski/dunce)
@@ -8421,6 +8424,7 @@ Used by:
 - fdeflate 0.3.7 (https://github.com/image-rs/fdeflate)
 - granit-parser 1.3.0 (https://github.com/bourumir-wyngs/granit-parser)
 - half 2.7.1 (https://github.com/VoidStarKat/half-rs)
+- ident_case 1.0.1 (https://github.com/TedDriggs/ident_case)
 - image-webp 0.2.4 (https://github.com/image-rs/image-webp)
 - image 0.25.10 (https://github.com/image-rs/image)
 - inventory 0.3.25 (https://github.com/dtolnay/inventory)
@@ -8441,6 +8445,7 @@ Used by:
 - pin-project-internal 1.1.13 (https://github.com/taiki-e/pin-project)
 - pin-project-lite 0.2.17 (https://github.com/taiki-e/pin-project-lite)
 - pin-project 1.1.13 (https://github.com/taiki-e/pin-project)
+- prettyplease 0.3.0 (https://github.com/dtolnay/prettyplease)
 - proc-macro2 1.0.107 (https://github.com/dtolnay/proc-macro2)
 - profiling-procmacros 1.0.18 (https://github.com/aclysma/profiling)
 - profiling 1.0.18 (https://github.com/aclysma/profiling)
@@ -10972,6 +10977,39 @@ SOFTWARE.
 
 Used by:
 
+- darling 0.24.1 (https://github.com/TedDriggs/darling)
+- darling_core 0.24.1 (https://github.com/TedDriggs/darling)
+- darling_macro 0.24.1 (https://github.com/TedDriggs/darling)
+
+````text
+MIT License
+
+Copyright (c) 2017 Ted Driggs
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+````
+
+## MIT License
+
+Used by:
+
 - tiff 0.11.3 (https://github.com/image-rs/image-tiff)
 
 ````text
@@ -11378,6 +11416,8 @@ SOFTWARE.
 
 Used by:
 
+- ib-matcher 0.4.5 (https://github.com/Chaoses-Ib/ib-matcher)
+- ib-unicode 0.2.1 (https://github.com/Chaoses-Ib/ib-matcher/tree/master/ib-unicode)
 - libm 0.2.16 (https://github.com/rust-lang/compiler-builtins)
 - minisign-verify 0.2.5 (https://github.com/jedisct1/rust-minisign-verify)
 - pulp-wasm-simd-flag 0.1.1 (https://github.com/sarah-quinones/pulp/)
@@ -11759,6 +11799,39 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+````
+
+## MIT License
+
+Used by:
+
+- strsim 0.11.1 (https://github.com/rapidfuzz/strsim-rs)
+
+````text
+The MIT License (MIT)
+
+Copyright (c) 2015 Danny Guo
+Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
+Copyright (c) 2018 Akash Kurdekar
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ````
 

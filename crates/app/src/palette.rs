@@ -578,6 +578,81 @@ impl Render for LocationPalette {
 #[cfg(test)]
 mod label_tests {
     use super::{clip, split_label};
+    use arke_core::filter::rank_paths;
+
+    /// Highlight ranges are valid UTF-8, ordered and non-overlapping, and apply to the name
+    /// part of Chinese labels (pinyin hits) without leaving the label.
+    #[test]
+    fn pinyin_path_and_command_highlights_are_valid_utf8_ranges() {
+        let check = |label: &str, highlights: &[std::ops::Range<usize>]| {
+            assert!(!highlights.is_empty(), "{label}");
+            let mut end = 0;
+            for range in highlights {
+                assert!(range.start < range.end, "{label} {highlights:?}");
+                assert!(range.start >= end, "ordered, no overlap: {highlights:?}");
+                assert!(range.end <= label.len());
+                assert!(label.is_char_boundary(range.start));
+                assert!(label.is_char_boundary(range.end));
+                end = range.end;
+            }
+        };
+
+        // Ctrl+T paths: pinyin initials find Chinese folders and files.
+        let paths: Vec<String> = [
+            r"C:\项目\报告.docx",
+            r"C:\文档\年度报告.md",
+            r"C:\用户\笔记.txt",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        let hits = rank_paths(&paths, "bg");
+        assert_eq!(hits.len(), 2, "{hits:?}");
+        for hit in &hits {
+            let label = &paths[hit.index];
+            check(label, &hit.highlights);
+            let (name_start, _) = split_label(label);
+            let clipped = clip(&hit.highlights, name_start..label.len());
+            assert!(!clipped.is_empty(), "{label} highlights {clipped:?}");
+            for range in &clipped {
+                let absolute = name_start + range.start..name_start + range.end;
+                assert!(label.is_char_boundary(absolute.start));
+                assert!(label.is_char_boundary(absolute.end));
+            }
+            assert!(
+                clipped
+                    .iter()
+                    .map(|r| &label[name_start + r.start..name_start + r.end])
+                    .collect::<String>()
+                    .contains("报告")
+            );
+        }
+        // Mixed path query with a Chinese folder.
+        let hits = rank_paths(&paths, r"xm\bg");
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(paths[hits[0].index], r"C:\项目\报告.docx");
+        check(&paths[hits[0].index], &hits[0].highlights);
+
+        // The command palette uses the same ranker for Chinese command labels.
+        let commands: Vec<String> = ["切换主题", "打开设置", "新建标签页"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let hits = rank_paths(&commands, "qhzt");
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(commands[hits[0].index], "切换主题");
+        check(&commands[hits[0].index], &hits[0].highlights);
+        let marked: String = hits[0]
+            .highlights
+            .iter()
+            .map(|r| &commands[hits[0].index][r.clone()])
+            .collect();
+        assert_eq!(marked, "切换主题");
+        let hits = rank_paths(&commands, "sz");
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(commands[hits[0].index], "打开设置");
+        check(&commands[hits[0].index], &hits[0].highlights);
+    }
 
     #[test]
     fn splits_paths_into_name_and_parent() {

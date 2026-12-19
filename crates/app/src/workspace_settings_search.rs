@@ -269,15 +269,17 @@ fn flash_color(t: f32) -> gpui::Rgba {
 }
 
 /// The rows matching `query`: every word of it is in the row's title or second line, in the UI
-/// language or in English (`english`). Rows whose title has every word come first; otherwise the
-/// order of `rows` is kept. A row shown twice on a page counts once.
+/// language or in English (`english`), literally or by pinyin (full pinyin or initials, so `bg`
+/// finds `报告`). Rows whose title has every word come first; otherwise the order of `rows` is
+/// kept. A row shown twice on a page counts once.
 fn matches(rows: &[Row], query: &str, english: &dyn Fn(&str) -> Vec<String>) -> Vec<Row> {
-    let query = query.to_lowercase();
+    // Keep the typed case for smart-case pinyin (`BG` stays literal), text is matched lowercased.
     let words: Vec<&str> = query.split_whitespace().collect();
-    if words.is_empty() {
+    let matcher = arke_core::pinyin::WordPinyinMatcher::new(words.iter().copied());
+    if matcher.is_empty() {
         return Vec::new();
     }
-    let has_all = |text: &str| words.iter().all(|w| text.contains(w));
+    let has_all = |text: &str| matcher.matches(text);
     let texts = |text: &str| {
         let mut out = text.to_lowercase();
         for en in english(text) {
@@ -748,6 +750,63 @@ mod tests {
             [1, 2],
             "once per page"
         );
+    }
+
+    #[test]
+    fn pinyin_finds_chinese_settings_by_full_or_initials() {
+        let rows = [
+            row(0, "外观", Some("深色模式与主题")),
+            row(1, "显示隐藏的项目", Some("以点开头的名称不显示")),
+            row(2, "隐藏设置", Some("每页显示的项目数量")),
+            row(3, "主题", None),
+        ];
+        let none = |_: &str| Vec::<String>::new();
+        // Full pinyin, partial pinyin, and initials in the title.
+        assert_eq!(
+            titles(&matches(&rows, "xianshi", &none)),
+            ["显示隐藏的项目", "隐藏设置"]
+        );
+        assert_eq!(
+            titles(&matches(&rows, "xians", &none)),
+            ["显示隐藏的项目", "隐藏设置"]
+        );
+        assert_eq!(titles(&matches(&rows, "xsyc", &none)), ["显示隐藏的项目"]);
+        // Two words: both in title ranks before split across title + description.
+        assert_eq!(
+            titles(&matches(&rows, "xianshi yincang", &none)),
+            ["显示隐藏的项目", "隐藏设置"]
+        );
+        // A title hit comes before an earlier description hit.
+        assert_eq!(titles(&matches(&rows, "zhuti", &none)), ["主题", "外观"]);
+        assert_eq!(titles(&matches(&rows, "zt", &none)), ["主题", "外观"]);
+        assert_eq!(
+            titles(&matches(&rows, "xs", &none)),
+            ["显示隐藏的项目", "隐藏设置"]
+        );
+        assert_eq!(titles(&matches(&rows, "moshi", &none)), ["外观"]);
+        // Mixed English literal and pinyin across UI and English text.
+        let english = |text: &str| {
+            if text == "显示隐藏的项目" {
+                vec!["show hidden items".to_owned()]
+            } else {
+                Vec::new()
+            }
+        };
+        assert_eq!(
+            titles(&matches(&rows, "hidden xsyc", &english)),
+            ["显示隐藏的项目"]
+        );
+        // Chinese literal and English literal keep working.
+        assert_eq!(
+            titles(&matches(&rows, "隐藏", &none)),
+            ["显示隐藏的项目", "隐藏设置"]
+        );
+        assert_eq!(
+            titles(&matches(&rows, "HIDDEN", &english)),
+            ["显示隐藏的项目"]
+        );
+        // Uppercase query stays literal (smart case): no pinyin expansion.
+        assert!(matches(&rows, "XSYC", &none).is_empty());
     }
 
     #[test]
