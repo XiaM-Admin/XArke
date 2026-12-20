@@ -58,6 +58,25 @@ impl Settings {
   import. `parse_export` strips the BOM before passing bytes to serde and to migrations.
 - **Unknown enum value** loads as the `None`/default variant; broken JSON still fails the file
   (`parse_export` → `BackupError::Broken`).
+- **Plugin column layout fields**: `plugin_column_widths: BTreeMap<String, u16>` and
+  `plugin_columns_hidden: Vec<String>` use `"plugin:<plugin-id>:<column-id>"` keys and
+  `#[serde(default)]`; old files load empty, unknown/uninstalled keys are preserved, and built-in
+  `column_order` entries keep their original strings (plugin keys in `column_order` are skipped by
+  legacy parsing).
+
+- **Plugin search toggle & plugin command shortcuts**: `plugin_search_enabled: bool`
+  (`#[serde(default)]`, default `true`) controls whether plugin search providers join whole-PC
+  search. `shortcuts: BTreeMap<String, Vec<String>>` also stores plugin command overrides under
+  `"plugin:<plugin-id>:<command-id>"`; disabling/uninstalling a plugin never deletes these
+  entries, and older settings files without either field load with defaults unchanged.
+
+- **Plugin panel state (extension point D)**: `plugin_panel_open: bool` (default `false`),
+  `plugin_panel_active: Option<String>` (key `"<plugin-id>:<panel-id>"`, default `None`) and
+  `plugin_panel_width: f32` (default `0.0` = use built-in default width) all carry
+  `#[serde(default)]`. Old files load closed/None/0; unknown keys survive a parse/export round
+  trip; `plugin_panel_state_defaults_and_round_trips` covers both `parse_settings` and
+  `parse_export`.
+
 - **External command settings are use-time validated**: `external_copy`, `external_preview` and
   `terminal_program` are plain `String`s; parse them with `external::Command::parse` only when the
   action runs, never at load. An unusable value must load and export unchanged (fixing it is the

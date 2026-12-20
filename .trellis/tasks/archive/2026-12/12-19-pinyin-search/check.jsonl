@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/arke-core/backend/quality-guidelines.md", "reason": "verify lints, no std::sync locks, docs, deterministic tests, and cargo lint/nextest gates"}
+{"file": ".trellis/spec/arke-core/backend/directory-structure.md", "reason": "verify module boundaries and UI-free core design"}
+{"file": ".trellis/spec/arke-app/backend/everything-search.md", "reason": "verify Everything single-index and PathMatcher contracts remain intact"}
+{"file": ".trellis/spec/arke-app/backend/quality-guidelines.md", "reason": "verify app-layer verification and isolation rules"}

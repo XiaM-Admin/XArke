@@ -17,7 +17,7 @@ crates/core/
 ├── src/sort.rs, filter.rs, selection.rs, typeahead.rs, collate.rs
 ├── src/fs.rs                  # Fs trait + RealFs + mark_ui_thread
 ├── src/winfs.rs               # #[cfg(windows)] private Windows implementation
-├── src/index.rs, index_query.rs, index_service.rs, search.rs, content.rs, rank.rs
+├── src/index.rs, index_query.rs, index_service.rs, search.rs, content.rs, rank.rs, pinyin.rs
 ├── src/thumbs.rs, thumb_cache.rs, exif.rs
 ├── src/text.rs, text_lines.rs, highlight.rs, markdown.rs, office.rs, pdf_text.rs, pdf_merge.rs
 ├── src/archive.rs, src/archive/{libarchive,bsdtar,sevenz,system,zip_parallel,zstd}.rs
@@ -32,7 +32,7 @@ crates/core/
 
 - **Directory state and background work**: `service.rs` owns generations, listing threads and watching; `model.rs` owns the UI-side `DirModel` and `Delta`; `entry.rs` is the row type.
 - **Ordering and selection**: `sort.rs`, `filter.rs`, `selection.rs`, `typeahead.rs`, `collate.rs`.
-- **Search and index**: `index.rs` (index data), `index_service.rs` (threads), `index_query.rs` (facets), `search.rs` (results), `content.rs` (content scan), `rank.rs`.
+- **Search and index**: `index.rs` (index data), `index_service.rs` (threads), `index_query.rs` (facets), `search.rs` (results), `content.rs` (content scan), `rank.rs`, `pinyin.rs` (`HybridMatcher` / `WordPinyinMatcher` wrapping `nucleo` + `ib-matcher` for Chinese pinyin matching; `arke-app` calls it through `arke-core` and does not depend on `ib-matcher` directly).
 - **Preview and decoding**: one format per module (`markdown.rs`, `office.rs`, `pdf_text.rs`, `pdf_merge.rs`, `text*.rs`, `thumbs.rs`); they work on paths/bytes and stay UI-free.
 - **Archives**: `archive.rs` is the entry API; `archive/libarchive.rs`, `archive/sevenz.rs`, `archive/zip_parallel.rs` are backends.
 - **File operations**: `batch_rename.rs`, `compare.rs` / `tab_compare.rs`, `dirsize.rs`, `verify.rs`, `journal.rs`; user-facing failures come from `failure.rs`.

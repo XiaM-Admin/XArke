@@ -17,6 +17,11 @@ use minisign_verify::{PublicKey, Signature};
 /// one are both here for a few releases.
 const KEYS: [&str; 1] = ["RWTDs4J99b7XvOiF9YJGIXUTr2AwSTqRe8g/T5lvmMEg3HotYWVU7GbM"];
 
+/// 内置 Arke 签名公钥（插件官方源与更新共用同一组密钥）。
+pub(crate) fn keys() -> Vec<String> {
+    KEYS.iter().map(|key| (*key).to_owned()).collect()
+}
+
 /// Why a download wasn't accepted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum SigError {

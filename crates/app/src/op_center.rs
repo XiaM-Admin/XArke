@@ -210,10 +210,7 @@ impl Job {
             }
             // Extractions and compressions wait in a queue of their own, which doesn't pause.
             JobState::Running if self.queued() => {
-                let in_archive_queue = matches!(
-                    self.verb,
-                    "op.extract" | "op.compress" | "op.compress_excel"
-                );
+                let in_archive_queue = matches!(self.verb, "op.extract" | "op.compress");
                 if crate::op_queue::paused() && !in_archive_queue {
                     t!("ops.state_queued_paused").into_owned()
                 } else {
@@ -397,8 +394,6 @@ pub(crate) fn op_icon(verb: &str) -> crate::assets::Icon {
         "op.recycle" | "op.delete_permanently" => Icon::Trash,
         "op.move" => Icon::Cut,
         "op.merge_pdf" => Icon::MergePdf,
-        "op.convert_image" => Icon::Image,
-        "op.compress_excel" => Icon::Zip,
         _ => Icon::Copy,
     }
 }

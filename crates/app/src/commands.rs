@@ -75,7 +75,6 @@ impl Command {
         t!(self.name).into_owned()
     }
 
-    #[cfg(test)]
     pub(crate) const fn default_keys(&self) -> &'static [&'static str] {
         self.keys
     }
@@ -401,6 +400,67 @@ pub(crate) fn find(id: &str) -> Option<&'static Command> {
     COMMANDS.iter().find(|c| c.id == id)
 }
 
+/// 动态插件命令（来自当前启用插件的清单）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PluginCommand {
+    /// 来源插件 ID。
+    pub(crate) plugin_id: String,
+    /// 来源插件显示名（命令面板 / 快捷键页的来源标签）。
+    pub(crate) plugin_name: String,
+    /// 插件内命令 ID。
+    pub(crate) command_id: String,
+    /// 显示名。
+    pub(crate) label: String,
+    /// 简介（可空）。
+    pub(crate) description: String,
+    /// 是否修改文件系统；为 `true` 时不进入集成 API 安全清单（与内置命令约定一致）。
+    pub(crate) changes_files: bool,
+}
+
+impl PluginCommand {
+    /// 设置与键位中的稳定 ID：`plugin:<plugin_id>:<command_id>`。
+    pub(crate) fn stable_id(&self) -> String {
+        format!("plugin:{}:{}", self.plugin_id, self.command_id)
+    }
+
+    /// 派发时使用的带参数 GPUI Action。
+    pub(crate) fn action(&self) -> Box<dyn Action> {
+        Box::new(crate::workspace::RunPluginCommand {
+            plugin_id: self.plugin_id.clone(),
+            command_id: self.command_id.clone(),
+        })
+    }
+}
+
+/// 读取当前启用插件声明的命令列表（无插件服务时为空）。
+pub(crate) fn plugin_commands(cx: &App) -> Vec<PluginCommand> {
+    crate::plugins::PluginService::global(cx).map_or_else(Vec::new, |service| {
+        service
+            .contributions()
+            .commands
+            .into_iter()
+            .map(|c| PluginCommand {
+                label: c.label(),
+                plugin_id: c.plugin_id.clone(),
+                plugin_name: c.plugin_name.clone(),
+                command_id: c.command.id().to_owned(),
+                description: c.command.description().to_owned(),
+                changes_files: c.command.changes_files(),
+            })
+            .collect()
+    })
+}
+
+/// 解析稳定 ID `plugin:<plugin_id>:<command_id>` 为 `(plugin_id, command_id)`。
+pub(crate) fn parse_plugin_command_id(id: &str) -> Option<(String, String)> {
+    let rest = id.strip_prefix("plugin:")?;
+    let (plugin_id, command_id) = rest.split_once(':')?;
+    if plugin_id.is_empty() || command_id.is_empty() {
+        return None;
+    }
+    Some((plugin_id.to_owned(), command_id.to_owned()))
+}
+
 /// Commands that move keyboard focus into Arke's window (a box, the palette, a page). When one is
 /// run through the integration API the window comes to the front, so typing goes where the
 /// caller expects; the others leave the foreground alone.
@@ -428,6 +488,7 @@ pub(crate) fn runnable() -> impl Iterator<Item = &'static Command> {
     COMMANDS.iter().filter(|c| !c.changes_files)
 }
 
+
 /// Stored shortcut changes: command id to keys.
 pub(crate) type Overrides = BTreeMap<String, Vec<String>>;
 
@@ -437,6 +498,21 @@ pub(crate) fn keys_of(command: &Command, overrides: &Overrides) -> Vec<String> {
         Some(keys) => keys.clone(),
         None => command.keys.iter().map(|k| (*k).to_owned()).collect(),
     }
+}
+
+/// 任意命令（内置或插件）在 `overrides` 中的键；插件命令没有默认键。
+pub(crate) fn keys_of_id(id: &str, overrides: &Overrides) -> Vec<String> {
+    if let Some(command) = find(id) {
+        return keys_of(command, overrides);
+    }
+    overrides.get(id).cloned().unwrap_or_default()
+}
+
+/// 任意命令的默认键（插件命令为空）。
+fn default_keys_of(id: &str) -> Vec<String> {
+    find(id).map_or_else(Vec::new, |command| {
+        command.keys.iter().map(|k| (*k).to_owned()).collect()
+    })
 }
 
 /// The key shown for `command`: its first one.
@@ -500,7 +576,8 @@ pub(crate) fn assignable(key: &Keystroke) -> bool {
     m.control || m.alt || m.platform || function_key || key.key == "delete"
 }
 
-/// The command whose keys include `chord`, other than `except`.
+/// The command whose keys include `chord`, other than `except`（仅内置命令；插件命令见
+/// [`holder_with_plugins`]）。
 pub(crate) fn holder(chord: &str, except: &str, overrides: &Overrides) -> Option<&'static Command> {
     COMMANDS.iter().find(|c| {
         c.id != except
@@ -510,34 +587,67 @@ pub(crate) fn holder(chord: &str, except: &str, overrides: &Overrides) -> Option
     })
 }
 
+/// 占用 `chord` 的命令（内置或插件）的 `(稳定 ID, 显示名)`，`except` 除外。
+pub(crate) fn holder_with_plugins(
+    chord: &str,
+    except: &str,
+    overrides: &Overrides,
+    plugins: &[PluginCommand],
+) -> Option<(String, String)> {
+    if let Some(command) = holder(chord, except, overrides) {
+        return Some((command.id.to_owned(), command.label()));
+    }
+    plugins.iter().find_map(|plugin| {
+        let id = plugin.stable_id();
+        (id != except
+            && overrides
+                .get(&id)
+                .is_some_and(|keys| keys.iter().any(|k| canonical(k).as_deref() == Some(chord))))
+        .then(|| (id, plugin.label.clone()))
+    })
+}
+
 /// Gives `chord` to `id` and nothing else; with `swap` the command that had it takes the key
 /// `id` gave up. Stores only what differs from the defaults.
+#[cfg(test)]
 pub(crate) fn assign(overrides: &mut Overrides, id: &str, chord: &str, swap: bool) {
-    let Some(command) = find(id) else {
+    assign_with_plugins(overrides, id, chord, swap, &[]);
+}
+
+/// 同 [`assign`]，同时识别动态插件命令的占用冲突。
+pub(crate) fn assign_with_plugins(
+    overrides: &mut Overrides,
+    id: &str,
+    chord: &str,
+    swap: bool,
+    plugins: &[PluginCommand],
+) {
+    if find(id).is_none() && !plugins.iter().any(|p| p.stable_id() == id) {
         return;
-    };
-    let before = keys_of(command, overrides);
-    if swap && let Some(other) = holder(chord, id, overrides) {
-        let mut keys: Vec<String> = keys_of(other, overrides)
+    }
+    let defaults = default_keys_of(id);
+    let before = overrides.get(id).cloned().unwrap_or_else(|| defaults.clone());
+    if swap && let Some((other, _)) = holder_with_plugins(chord, id, overrides, plugins) {
+        let other_defaults = default_keys_of(&other);
+        let mut keys: Vec<String> = overrides
+            .get(&other)
+            .cloned()
+            .unwrap_or_else(|| other_defaults.clone())
             .into_iter()
             .filter(|k| canonical(k).as_deref() != Some(chord))
             .collect();
         keys.extend(before.first().cloned());
-        set(overrides, other, keys);
+        set_keys(overrides, &other, keys, &other_defaults);
     }
-    set(overrides, command, vec![chord.to_owned()]);
+    set_keys(overrides, id, vec![chord.to_owned()], &defaults);
 }
 
-/// Keeps `keys` for `command` unless they are its defaults.
-fn set(overrides: &mut Overrides, command: &Command, keys: Vec<String>) {
-    if keys
-        .iter()
-        .map(String::as_str)
-        .eq(command.keys.iter().copied())
-    {
-        overrides.remove(command.id);
+/// Keeps `keys` for `id` unless they are its defaults.
+fn set_keys(overrides: &mut Overrides, id: &str, keys: Vec<String>, defaults: &[String]) {
+    if keys.iter().map(String::as_str).eq(defaults.iter().map(String::as_str)) {
+        overrides.remove(id);
     } else {
-        overrides.insert(command.id.to_owned(), keys);
+        overrides.insert(id.to_owned(), keys);
     }
 }
 
@@ -585,32 +695,57 @@ fn replaces(command: &Command, binding: &KeyBinding) -> bool {
 fn rebuild(overrides: &Overrides, cx: &mut App) {
     cx.clear_key_bindings();
     bind_defaults(cx);
-    if overrides.is_empty() {
-        return;
-    }
+    let plugins = plugin_commands(cx);
     let changed: Vec<&Command> = COMMANDS
         .iter()
         .filter(|c| overrides.contains_key(c.id))
         .collect();
-    let map = cx.key_bindings();
-    let kept: Vec<KeyBinding> = map
-        .borrow()
-        .bindings()
-        .filter(|b| !changed.iter().any(|c| replaces(c, b)))
-        .cloned()
-        .collect();
     let mut bindings = Vec::new();
-    for command in &changed {
-        for context in command.contexts {
-            let Ok(predicate) = KeyBindingContextPredicate::parse(context) else {
+    if !changed.is_empty() {
+        let map = cx.key_bindings();
+        let kept: Vec<KeyBinding> = map
+            .borrow()
+            .bindings()
+            .filter(|b| !changed.iter().any(|c| replaces(c, b)))
+            .cloned()
+            .collect();
+        for command in &changed {
+            for context in command.contexts {
+                let Ok(predicate) = KeyBindingContextPredicate::parse(context) else {
+                    continue;
+                };
+                let predicate = std::rc::Rc::new(predicate);
+                for key in keys_of(command, overrides) {
+                    // `load` maps keys like Shift+2 the way the keyboard produces them.
+                    if let Ok(binding) = KeyBinding::load(
+                        &key,
+                        command.action(),
+                        Some(std::rc::Rc::clone(&predicate)),
+                        false,
+                        None,
+                        cx,
+                    ) {
+                        bindings.push(binding);
+                    }
+                }
+            }
+        }
+        let mut map = map.borrow_mut();
+        map.clear();
+        map.add_bindings(kept);
+    }
+    // 插件命令：仅当存在改键时绑定，上下文固定为 Workspace（由 Workspace 派发）。
+    if let Ok(predicate) = KeyBindingContextPredicate::parse(WORKSPACE[0]) {
+        let predicate = std::rc::Rc::new(predicate);
+        for plugin in &plugins {
+            let id = plugin.stable_id();
+            let Some(keys) = overrides.get(&id) else {
                 continue;
             };
-            let predicate = std::rc::Rc::new(predicate);
-            for key in keys_of(command, overrides) {
-                // `load` maps keys like Shift+2 the way the keyboard produces them.
+            for key in keys {
                 if let Ok(binding) = KeyBinding::load(
-                    &key,
-                    command.action(),
+                    key,
+                    plugin.action(),
                     Some(std::rc::Rc::clone(&predicate)),
                     false,
                     None,
@@ -621,18 +756,22 @@ fn rebuild(overrides: &Overrides, cx: &mut App) {
             }
         }
     }
-    {
-        let mut map = map.borrow_mut();
-        map.clear();
-        map.add_bindings(kept);
+    if !bindings.is_empty() {
+        cx.bind_keys(bindings);
     }
-    cx.bind_keys(bindings);
 }
 
-/// The shortcuts last applied.
-struct Applied(Overrides);
+/// The shortcuts last applied, with the plugin contribution revision they were built for.
+struct Applied {
+    overrides: Overrides,
+    plugins_revision: u64,
+}
 
 impl Global for Applied {}
+
+fn plugins_revision(cx: &App) -> u64 {
+    crate::plugins::PluginService::global(cx).map_or(0, |service| service.revision())
+}
 
 /// Binds the keys and keeps them in step with the settings: a change of shortcuts rebinds at once.
 pub(crate) fn init(store: &Entity<SettingsStore>, cx: &mut App) {
@@ -642,11 +781,29 @@ pub(crate) fn init(store: &Entity<SettingsStore>, cx: &mut App) {
 
 fn apply(store: &Entity<SettingsStore>, cx: &mut App) {
     let overrides = store.read(cx).settings.shortcuts.clone();
-    if cx.try_global::<Applied>().is_some_and(|a| a.0 == overrides) {
+    let revision = plugins_revision(cx);
+    if cx.try_global::<Applied>().is_some_and(|a| {
+        a.overrides == overrides && a.plugins_revision == revision
+    }) {
         return;
     }
     rebuild(&overrides, cx);
-    cx.set_global(Applied(overrides));
+    cx.set_global(Applied {
+        overrides,
+        plugins_revision: revision,
+    });
+}
+
+/// 插件安装 / 启停 / 卸载后立即重建键位映射（保留 `Settings::shortcuts` 中的配置）。
+pub(crate) fn refresh(cx: &mut App) {
+    let store = SettingsStore::global(cx);
+    let overrides = store.read(cx).settings.shortcuts.clone();
+    let revision = plugins_revision(cx);
+    rebuild(&overrides, cx);
+    cx.set_global(Applied {
+        overrides,
+        plugins_revision: revision,
+    });
 }
 
 #[cfg(test)]

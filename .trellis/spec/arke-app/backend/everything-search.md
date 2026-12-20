@@ -103,8 +103,9 @@ Lifecycle contracts:
   dm:<YYYY-MM-DDThh:mm:ss` computed from `parsed.modified` `[lo, hi)` + `Clock::utc_offset`
   (`everything_query::local_stamp`). `hi` stays exclusive via `dm:<`.
 - **Ranking & caps**: Everything returns candidates unsorted (name or date order); the Rust
-  side maps them through `IndexHit::new`, `PathMatcher` (same exact/similar semantics as the
-  index), adds frecent visits, and re-ranks via `rank::merge`. Caps: `MAX_RESULTS = 2500`
+  side maps them through `IndexHit::new`, `PathMatcher` (same exact/similar and Chinese pinyin
+  semantics as the index, while Everything's query string itself stays passthrough with no pinyin
+  expansion), adds frecent visits, and re-ranks via `rank::merge`. Caps: `MAX_RESULTS = 2500`
   (asked of Everything) and `MAX_COMPUTER_HITS = 1000` (listed; the bar then says "top hits").
   Network shares merge through the same `NetIndex` path, deduplicated case-insensitively.
 - **UI**: status text `search.everything_ready/starting/loading/standby`; `index_controls`
@@ -388,3 +389,55 @@ self.query.clear();
 self.filter_input.update(cx, |i, cx| i.set_text("", cx));
 self.on_query_changed(cx); // empty query path bumps global_serial and drops the pending task
 ```
+
+## Scenario: plugin search providers alongside Everything / built-in index
+
+### 1. Scope / Trigger
+
+Input in the computer search scope (`search_global`) may also target enabled third-party plugin
+search providers (`plugin_search.rs`, `explorer_scope.rs`). Providers run independently of
+Everything/Arke's index and must never break or delay existing search.
+
+### 2. Signatures
+
+- `PluginService::query_hits_blocking(plugin_id, provider_id, text, timeout, cancel)` invokes
+  WIT `query-hits(text, scope) -> result<list<search-hit>, string>` with a 500 ms timeout.
+- `plugin_search::query_plugins(&PluginService, input, &Arc<AtomicBool>) -> PluginSearchOutcome`:
+  selected providers via `provider_prefix_text` (prefix match) or `global = true`, max 50 hits
+  per provider, errors/timeouts skipped.
+- `Explorer::run_plugin_search(cx)` bumps `plugin_search_serial`, sets the previous
+  `plugin_search_cancel` flag to `true`, and spawns a background query; results are applied only
+  when the serial still matches and scope is `Scope::Computer`.
+- `Explorer::run_plugin_search_hit(ix, window, cx)` executes `kind = "path"` (worker-thread
+  `stat` → `navigate_selecting`) or `kind = "action"` (`run-command-context` with surface
+  `"search"`, 1 s timeout, notice result).
+- `Settings::plugin_search_enabled` (`#[serde(default)]`, default `true`) gates plugin providers.
+
+### 3. Contracts
+
+- Every keystroke cancels the previous WASM call and bumps the serial; stale results never
+  overwrite newer hits.
+- Enter in the computer scope prefers the first plugin hit when the input matched a provider
+  prefix, or when the index/Everything returned no hits; otherwise the normal result list wins.
+- Plugin hits render in a separate section (`plugin-search-section`, rows
+  `plugin-search-hit-<ix>`) with title, subtitle, icon and source plugin name; missing or
+  failing providers render nothing.
+- `Settings::plugin_search_enabled` off, plugin disabled/uninstalled, missing export, timeout
+  or guest error all degrade silently: Everything, the built-in index, folder filters and
+  content search keep working unchanged.
+
+### 4. Validation & Error Matrix
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| Stale provider hits flash for an old prefix | Result applied without serial check | Compare `plugin_search_serial` and scope before writing `plugin_search_hits` |
+| Old WASM keeps burning CPU while typing | Cancel flag not shared with previous task | Store `Arc<AtomicBool>` and set it before spawning the next query |
+| UI freezes on a path hit | `Fs::stat` called on the UI thread | Probe on a worker thread (`spawn_thread`) then `navigate_selecting` on the UI thread |
+| Broken plugin breaks whole-PC search | Provider error propagated | Log at debug and skip that provider only |
+
+### 5. Tests Required
+
+- `tests_plugins_ext.rs`: prefix hit + Enter navigates to path, action hit calls
+  `run-command-context` with `search` surface and shows notice, rapid typing drops stale
+  results, broken provider/filter/extractor degrade without breaking existing name/content
+  search. Existing `tests_everything.rs` and computer-search tests remain green.

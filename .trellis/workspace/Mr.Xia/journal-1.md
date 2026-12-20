@@ -1240,3 +1240,26 @@ Dark-mode workbook cells pick text and border colours against their actual backd
 ### Next Steps
 
 - Open the reported EQ-500P707H06-JTE-HC.xlsx in Arke dark mode to confirm row 5 text reads clearly
+
+
+## Session 43: 搜索功能支持拼音搜索中文
+<!-- trellis-session: v=2 fp=46baf307654fd793 -->
+
+**Date**: 2026-12-19
+**Task**: 搜索功能支持拼音搜索中文
+**Package**: arke-core
+**Branch**: `feat/pinyin-search`
+
+### Summary
+
+引入 ib-matcher 0.4 实现 crates/core/src/pinyin.rs，打通当前文件夹过滤、子文件夹搜索、整机内置索引/Overlay/排名/访问历史、Ctrl+T 与命令面板高亮以及设置搜索的中文拼音匹配；保持 Everything 单索引与透传契约并更新 7 语种说明、第三方许可与 spec 文档。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `691b025f` | feat(search): support Chinese pinyin matching across search entries |
+
+### Status
+
+[OK] **Completed**

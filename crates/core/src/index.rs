@@ -12,10 +12,12 @@
 //!   distinct name once, with its char mask and length.
 //! - **Query** (syntax in [`crate::index_query`]): a first pass goes over the distinct names
 //!   (a name shared by many items is matched once), rejecting impossible ones with the char
-//!   mask (a single AND) and handing the rest to nucleo. Then threads take small chunks of
-//!   items (faster cores do more), apply filters and look each name up in the first pass;
-//!   per-thread top results are merged. Full paths are built only for the winners. Can search
-//!   only within the previous matches (narrowing while typing; item by item, no first pass).
+//!   mask (a single AND) and handing the rest to the hybrid literal + pinyin matcher. Chinese
+//!   names also match by full pinyin, initials and mixed pinyin; pure ASCII names stay on the
+//!   literal fast path. Then threads take small chunks of items (faster cores do more), apply
+//!   filters and look each name up in the first pass; per-thread top results are merged. Full
+//!   paths are built only for the winners. Can search only within the previous matches
+//!   (narrowing while typing; item by item, no first pass).
 //! - **Updates**: changes after the build go into an [`Overlay`] (added/removed paths) that
 //!   queries merge in; too many triggers a rebuild.
 //! - **Folder sizes** ([`Index::child_dir_sizes`]): one pass over the nodes sums every file under
@@ -32,13 +34,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use nucleo::pattern::{CaseMatching, Normalization, Pattern};
-use nucleo::{Matcher, Utf32Str};
-
 use crate::entry::{Entry, EntryKind};
 use crate::fs::Fs;
-use crate::index_query::{NameMatch, Query, exact_text, fuzzy_text};
+use crate::index_query::{NameMatch, Query};
 use crate::journal::{Cursor, LISTED_ROOT, ListSink, Listed};
+use crate::pinyin::{HybridMatcher, MatchScratch};
 
 /// No parent (root).
 const NO_PARENT: u32 = u32::MAX;
@@ -409,13 +409,11 @@ impl IndexHit {
 /// The same matching decides what an index search keeps, so a path this rejects is one the index
 /// would not have listed either (global search applies it to hits from elsewhere, Everything).
 pub struct PathMatcher {
-    name: Pattern,
-    dir: Option<Pattern>,
+    name: HybridMatcher,
+    dir: Option<HybridMatcher>,
     /// Left out ([`NameMatch::Similar`]).
     exact: Option<ExactMatch>,
-    matcher: Matcher,
-    buf: Vec<char>,
-    indices: Vec<u32>,
+    scratch: MatchScratch,
 }
 
 impl PathMatcher {
@@ -430,24 +428,19 @@ impl PathMatcher {
             name: name_pattern(name_part, query.names),
             dir: dir_part.map(|d| dir_pattern(d, query.names)),
             exact: ExactMatch::of(dir_part, name_part, query.names),
-            matcher: Matcher::new(nucleo::Config::DEFAULT.match_paths()),
-            buf: Vec::new(),
-            indices: Vec::new(),
+            scratch: MatchScratch::new(),
         })
     }
 
     /// The score and the highlighted byte ranges in the name; `None` when it doesn't match.
     pub fn matches(&mut self, path: &Path) -> Option<(u32, Vec<std::ops::Range<usize>>)> {
         let name = path.file_name()?.to_string_lossy();
-        self.indices.clear();
-        let score = self.name.indices(
-            Utf32Str::new(&name, &mut self.buf),
-            &mut self.matcher,
-            &mut self.indices,
-        )?;
+        let (score, highlights) = self.name.indices(&mut self.scratch, &name)?;
         if let Some(dir) = &self.dir {
             let parent = path.parent()?.to_string_lossy();
-            dir.score(Utf32Str::new(&parent, &mut self.buf), &mut self.matcher)?;
+            if !dir.is_match(&mut self.scratch, &parent) {
+                return None;
+            }
         }
         if let Some(exact) = &self.exact
             && exact.matches(
@@ -456,16 +449,12 @@ impl PathMatcher {
                     path.parent()
                         .map_or_default(|p| p.to_string_lossy().into_owned())
                 },
-                &mut self.matcher,
-                &mut self.buf,
+                &mut self.scratch,
             )
         {
             return None;
         }
-        Some((
-            score,
-            crate::filter::char_ranges_to_bytes(&name, &mut self.indices),
-        ))
+        Some((score, highlights))
     }
 }
 
@@ -2305,9 +2294,7 @@ impl Index {
                 }
                 let score = match m.pattern {
                     Some(pattern) => {
-                        let Some(score) = pattern
-                            .score(Utf32Str::new(entry.name, &mut work.buf), &mut work.matcher)
-                        else {
+                        let Some(score) = pattern.score(&mut work.scratch, entry.name) else {
                             continue;
                         };
                         score
@@ -2315,11 +2302,9 @@ impl Index {
                     // Filters only: newest first.
                     None => mtime,
                 };
-                let excluded = m.exclude.is_some_and(|exact| {
-                    exact
-                        .score(Utf32Str::new(entry.name, &mut work.buf), &mut work.matcher)
-                        .is_some()
-                });
+                let excluded = m
+                    .exclude
+                    .is_some_and(|exact| exact.is_match(&mut work.scratch, entry.name));
                 // Names are at most NAME_MAX bytes, so this fits.
                 (score, entry.name.len() as u16, excluded)
             };
@@ -2406,15 +2391,13 @@ impl Index {
     fn finish(
         &self,
         candidates: Vec<Rank>,
-        pattern: Option<&Pattern>,
+        pattern: Option<&HybridMatcher>,
         dir: Option<(&str, NameMatch)>,
         exact: Option<&ExactMatch>,
         limit: usize,
     ) -> Vec<IndexHit> {
-        let dir_pattern = dir.map(|(d, names)| dir_pattern(d, names));
-        let mut matcher = Matcher::new(nucleo::Config::DEFAULT.match_paths());
-        let mut buf = Vec::new();
-        let mut indices = Vec::new();
+        let dir_matcher = dir.map(|(d, names)| dir_pattern(d, names));
+        let mut scratch = MatchScratch::new();
         let mut hits = Vec::new();
         // Check each folder once (candidates often cluster in one folder).
         let mut dir_ok: HashMap<u32, bool> = HashMap::new();
@@ -2425,13 +2408,12 @@ impl Index {
                 break;
             }
             let node = &self.nodes[id as usize];
-            if let Some(dp) = &dir_pattern {
+            if let Some(dp) = &dir_matcher {
                 let parent = node.parent();
                 let ok = *dir_ok.entry(parent).or_insert_with(|| {
                     parent != NO_PARENT && {
                         let dir = self.path_of(parent).to_string_lossy().into_owned();
-                        dp.score(Utf32Str::new(&dir, &mut buf), &mut matcher)
-                            .is_some()
+                        dp.is_match(&mut scratch, &dir)
                     }
                 });
                 if !ok {
@@ -2440,11 +2422,11 @@ impl Index {
             }
             if let Some(exact) = exact {
                 let parent = node.parent();
-                let is_exact = exact.name_matches(self.name(node), &mut matcher, &mut buf)
+                let is_exact = exact.name_matches(self.name(node), &mut scratch)
                     && *dir_exact.entry(parent).or_insert_with(|| {
                         parent != NO_PARENT && {
                             let dir = self.path_of(parent).to_string_lossy().into_owned();
-                            exact.dir_matches(&dir, &mut matcher, &mut buf)
+                            exact.dir_matches(&dir, &mut scratch)
                         }
                     });
                 if is_exact {
@@ -2453,12 +2435,11 @@ impl Index {
             }
             let path = self.path_of(id);
             let name = self.name(node);
-            indices.clear();
-            if let Some(pattern) = pattern {
-                pattern.indices(Utf32Str::new(name, &mut buf), &mut matcher, &mut indices);
-            }
+            let highlights = pattern
+                .and_then(|pattern| pattern.indices(&mut scratch, name))
+                .map_or_else(Vec::new, |(_, highlights)| highlights);
             hits.push(IndexHit {
-                highlights: crate::filter::char_ranges_to_bytes(name, &mut indices),
+                highlights,
                 is_dir: node.flags() & FLAG_DIR != 0,
                 size: self.size(id as usize),
                 modified: to_system_time(self.mtimes[id as usize]),
@@ -3243,9 +3224,9 @@ impl Names {
 /// Matching state shared by a query.
 #[derive(Clone, Copy)]
 struct Matching<'a> {
-    pattern: Option<&'a Pattern>,
+    pattern: Option<&'a HybridMatcher>,
     /// Names that match this are left out ([`NameMatch::Similar`] without a folder part).
-    exclude: Option<&'a Pattern>,
+    exclude: Option<&'a HybridMatcher>,
     needle: Option<Needle>,
     /// Results kept per thread.
     keep: usize,
@@ -3276,7 +3257,7 @@ impl Piece<'_> {
     fn matches(
         &self,
         m: &Matching,
-        pattern: &Pattern,
+        pattern: &HybridMatcher,
         work: &mut Work,
         seen: &[AtomicU64],
     ) -> Vec<NameHit> {
@@ -3296,14 +3277,11 @@ impl Piece<'_> {
                 break;
             };
             if m.needle.is_none_or(|needle| needle.may_match(entry.mask))
-                && let Some(score) =
-                    pattern.score(Utf32Str::new(entry.name, &mut work.buf), &mut work.matcher)
+                && let Some(score) = pattern.score(&mut work.scratch, entry.name)
             {
-                let excluded = m.exclude.is_some_and(|exact| {
-                    exact
-                        .score(Utf32Str::new(entry.name, &mut work.buf), &mut work.matcher)
-                        .is_some()
-                });
+                let excluded = m
+                    .exclude
+                    .is_some_and(|exact| exact.is_match(&mut work.scratch, entry.name));
                 let slot = at / 4;
                 if slot / 64 != pending.0 {
                     flush(pending);
@@ -3385,8 +3363,7 @@ impl Rank {
 
 /// Per-thread scratch.
 struct Work {
-    matcher: Matcher,
-    buf: Vec<char>,
+    scratch: MatchScratch,
     top: BinaryHeap<Reverse<Rank>>,
 }
 
@@ -3399,8 +3376,7 @@ impl Work {
         #[cfg(test)]
         WORK_CREATED.fetch_add(1, Ordering::Relaxed);
         Self {
-            matcher: Matcher::new(nucleo::Config::DEFAULT.match_paths()),
-            buf: Vec::new(),
+            scratch: MatchScratch::new(),
             top: BinaryHeap::new(),
         }
     }
@@ -3471,36 +3447,24 @@ impl Needle {
     }
 }
 
-/// Name pattern. As typed for [`NameMatch::Exact`]; otherwise fuzzy from 3 chars, with shorter
-/// terms as substrings ([`crate::index_query::fuzzy_text`]).
-fn name_pattern(name_part: &str, names: NameMatch) -> Pattern {
-    let text = match names {
-        NameMatch::Exact => exact_text(name_part),
-        NameMatch::Any | NameMatch::Similar => fuzzy_text(name_part),
-    };
-    Pattern::parse(&text, CaseMatching::Smart, Normalization::Smart)
+/// Name matcher: as typed for [`NameMatch::Exact`]; otherwise fuzzy from 3 chars, with shorter
+/// terms as substrings ([`crate::index_query::fuzzy_text`]). Chinese names also match by pinyin.
+fn name_pattern(name_part: &str, names: NameMatch) -> HybridMatcher {
+    HybridMatcher::for_index_name(name_part, names)
 }
 
-/// Pattern for the folder part of a query (`docs` in `docs\report`), matched against the full
-/// path of the containing folder: as typed for [`NameMatch::Exact`], fuzzy otherwise.
-fn dir_pattern(dir_part: &str, names: NameMatch) -> Pattern {
-    match names {
-        NameMatch::Exact => Pattern::parse(
-            &exact_text(dir_part),
-            CaseMatching::Smart,
-            Normalization::Smart,
-        ),
-        NameMatch::Any | NameMatch::Similar => {
-            Pattern::parse(dir_part, CaseMatching::Smart, Normalization::Smart)
-        }
-    }
+/// Matcher for the folder part of a query (`docs` in `docs\report`), matched against the full
+/// path of the containing folder: as typed for [`NameMatch::Exact`], fuzzy otherwise, plus
+/// pinyin for Chinese folders.
+fn dir_pattern(dir_part: &str, names: NameMatch) -> HybridMatcher {
+    HybridMatcher::for_index_dir(dir_part, names)
 }
 
 /// What [`NameMatch::Similar`] leaves out: the paths an exact search finds (name and folder part
-/// both as typed), which are listed above the similar ones.
+/// both as typed, or by pinyin), which are listed above the similar ones.
 struct ExactMatch {
-    name: Pattern,
-    dir: Option<Pattern>,
+    name: HybridMatcher,
+    dir: Option<HybridMatcher>,
 }
 
 impl ExactMatch {
@@ -3512,16 +3476,14 @@ impl ExactMatch {
         })
     }
 
-    /// Whether the name has every term as typed.
-    fn name_matches(&self, name: &str, matcher: &mut Matcher, buf: &mut Vec<char>) -> bool {
-        self.name.score(Utf32Str::new(name, buf), matcher).is_some()
+    /// Whether the name has every term as typed (or by pinyin).
+    fn name_matches(&self, name: &str, scratch: &mut MatchScratch) -> bool {
+        self.name.is_match(scratch, name)
     }
 
     /// Whether the containing folder's path has the folder part as typed (always, without one).
-    fn dir_matches(&self, dir: &str, matcher: &mut Matcher, buf: &mut Vec<char>) -> bool {
-        self.dir
-            .as_ref()
-            .is_none_or(|d| d.score(Utf32Str::new(dir, buf), matcher).is_some())
+    fn dir_matches(&self, dir: &str, scratch: &mut MatchScratch) -> bool {
+        self.dir.as_ref().is_none_or(|d| d.is_match(scratch, dir))
     }
 
     /// Whether `name` in the folder `dir` (built only when the query has a folder part) is an
@@ -3530,11 +3492,10 @@ impl ExactMatch {
         &self,
         name: &str,
         dir: impl FnOnce() -> String,
-        matcher: &mut Matcher,
-        buf: &mut Vec<char>,
+        scratch: &mut MatchScratch,
     ) -> bool {
-        self.name_matches(name, matcher, buf)
-            && (self.dir.is_none() || self.dir_matches(&dir(), matcher, buf))
+        self.name_matches(name, scratch)
+            && (self.dir.is_none() || self.dir_matches(&dir(), scratch))
     }
 }
 
@@ -3898,12 +3859,10 @@ impl Overlay {
             return out;
         }
         let pattern = (!name_part.is_empty()).then(|| name_pattern(name_part, query.names));
-        let dir_pattern = dir_part.map(|d| dir_pattern(d, query.names));
+        let dir_matcher = dir_part.map(|d| dir_pattern(d, query.names));
         let exact = ExactMatch::of(dir_part, name_part, query.names);
         let needle = (!name_part.is_empty()).then(|| Needle::new(name_part));
-        let mut matcher = Matcher::new(nucleo::Config::DEFAULT.match_paths());
-        let mut buf = Vec::new();
-        let mut indices = Vec::new();
+        let mut scratch = MatchScratch::new();
         let mut fresh = Vec::new();
         // This runs under the overlay lock on every keystroke, over up to 100,000 records: the
         // cheap checks reject first, and match positions are found only for names that pass.
@@ -3925,20 +3884,17 @@ impl Overlay {
             // `score` gives the same score as `indices`; the positions are only needed for the
             // names that pass every check below.
             let score = match &pattern {
-                Some(p) => match p.score(Utf32Str::new(&name, &mut buf), &mut matcher) {
+                Some(p) => match p.score(&mut scratch, &name) {
                     Some(score) => score,
                     None => continue,
                 },
                 None => u32::try_from(info.modified).unwrap_or(u32::MAX),
             };
-            if let Some(dp) = &dir_pattern {
+            if let Some(dp) = &dir_matcher {
                 let parent = path
                     .parent()
                     .map_or_default(|p| p.to_string_lossy().into_owned());
-                if dp
-                    .score(Utf32Str::new(&parent, &mut buf), &mut matcher)
-                    .is_none()
-                {
+                if !dp.is_match(&mut scratch, &parent) {
                     continue;
                 }
             }
@@ -3949,8 +3905,7 @@ impl Overlay {
                         path.parent()
                             .map_or_default(|p| p.to_string_lossy().into_owned())
                     },
-                    &mut matcher,
-                    &mut buf,
+                    &mut scratch,
                 )
             {
                 continue;
@@ -3960,14 +3915,14 @@ impl Overlay {
             if self.is_removed(path) {
                 continue;
             }
-            indices.clear();
-            if let Some(p) = &pattern {
-                p.indices(Utf32Str::new(&name, &mut buf), &mut matcher, &mut indices);
-            }
+            let highlights = pattern
+                .as_ref()
+                .and_then(|p| p.indices(&mut scratch, &name))
+                .map_or_else(Vec::new, |(_, highlights)| highlights);
             fresh.push((
                 name.len(),
                 IndexHit {
-                    highlights: crate::filter::char_ranges_to_bytes(&name, &mut indices),
+                    highlights,
                     path: path.clone(),
                     is_dir: info.is_dir,
                     size: info.size,
@@ -5299,14 +5254,13 @@ mod tests {
     /// straight from the names, without the index).
     fn expected(truth: &[Truth], text: &str, show_hidden: bool) -> Vec<(u32, String, u64)> {
         let pattern = name_pattern(text, NameMatch::Any);
-        let mut matcher = Matcher::new(nucleo::Config::DEFAULT.match_paths());
-        let mut buf = Vec::new();
+        let mut scratch = MatchScratch::new();
         let mut out: Vec<(u32, String, u64)> = truth
             .iter()
             .filter(|t| show_hidden || !t.2)
             .filter_map(|(path, name, _, _, size)| {
                 pattern
-                    .score(Utf32Str::new(name, &mut buf), &mut matcher)
+                    .score(&mut scratch, name)
                     .map(|score| (score, path.clone(), *size))
             })
             .collect();
@@ -6010,15 +5964,12 @@ mod tests {
             "zzz",
             "c m",
         ];
-        let mut matcher = Matcher::new(nucleo::Config::DEFAULT.match_paths());
-        let mut buf = Vec::new();
+        let mut scratch = MatchScratch::new();
         for query in queries {
-            let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
+            let pattern = name_pattern(query, NameMatch::Any);
             let needle = Needle::new(query);
             for name in names {
-                let real = pattern
-                    .score(Utf32Str::new(name, &mut buf), &mut matcher)
-                    .is_some();
+                let real = pattern.is_match(&mut scratch, name);
                 if real {
                     assert!(
                         needle.may_match(char_mask(name)),
@@ -7280,5 +7231,121 @@ mod tests {
             );
             within = result.matched;
         }
+    }
+
+    /// Chinese names are found by pinyin in the index, folder part, overlay and similar/exact
+    /// modes, with the same highlights as literal matches.
+    #[test]
+    fn pinyin_matches_names_folders_overlay_and_modes() {
+        let fs = FakeFs::new();
+        let file = |name: &str| Entry::new(name, EntryKind::File, 1, None, 0);
+        let dir = |name: &str| Entry::new(name, EntryKind::Dir, 0, None, 0);
+        fs.insert_dir(r"C:\", vec![dir("项目"), dir("文档")]);
+        fs.insert_dir(
+            r"C:\项目",
+            vec![file("报告.docx"), file("总结.txt"), file("b_g.txt")],
+        );
+        fs.insert_dir(
+            r"C:\文档",
+            vec![
+                file("2026报告.pdf"),
+                file("笔记.md"),
+                file("b_a_o_g_a_o.txt"),
+            ],
+        );
+        let index = Index::build(
+            fs.as_ref(),
+            &[PathBuf::from(r"C:\")],
+            2,
+            &AtomicBool::new(false),
+            &BuildProgress::default(),
+            &|| {},
+            false,
+        );
+        let names = |text: &str| -> Vec<String> {
+            let mut out: Vec<String> = find(&index, text, 20, false)
+                .iter()
+                .map(|h| h.path.file_name().unwrap().to_string_lossy().into_owned())
+                .collect();
+            out.sort();
+            out
+        };
+        // Full pinyin, initials and partial pinyin.
+        assert_eq!(names("bg"), ["2026报告.pdf", "报告.docx"]);
+        assert_eq!(
+            names("baogao"),
+            ["2026报告.pdf", "b_a_o_g_a_o.txt", "报告.docx"]
+        );
+        assert_eq!(
+            names("baoga"),
+            ["2026报告.pdf", "b_a_o_g_a_o.txt", "报告.docx"]
+        );
+        // Multi-term, exclusion and filters.
+        assert_eq!(names("bg 2026"), ["2026报告.pdf"]);
+        assert_eq!(names("bg !zj"), ["2026报告.pdf", "报告.docx"]);
+        assert_eq!(names("bg ext:pdf"), ["2026报告.pdf"]);
+        // Folder part matches by pinyin too.
+        assert_eq!(names(r"xm\bg"), ["报告.docx"]);
+        assert_eq!(names(r"wd\bg"), ["2026报告.pdf"]);
+        assert!(names(r"xm\bg 2026").is_empty());
+        // Uppercase never matches pinyin; quoted terms are literal.
+        assert!(names("BG").is_empty());
+        assert!(names("'bg").is_empty());
+        // Chinese literal text still matches.
+        assert_eq!(names("报告"), ["2026报告.pdf", "报告.docx"]);
+        // Exact names (literal substring or contiguous pinyin) are left out of Similar.
+        // `bg` is a substring search for short ASCII in Similar too, so the scattered
+        // `b_a_o_g_a_o.txt` only appears for the longer `baogao` query.
+        let similar = Query {
+            names: NameMatch::Similar,
+            ..q("bg")
+        };
+        assert!(index.find(&similar, 20, false, 2).is_empty());
+        let similar = Query {
+            names: NameMatch::Similar,
+            ..q("baogao")
+        };
+        assert_eq!(
+            paths(&index.find(&similar, 20, false, 2)),
+            [r"C:\文档\b_a_o_g_a_o.txt"]
+        );
+        // Highlights cover the Chinese characters that the pinyin matched.
+        let hit = find(&index, "bg", 20, false)
+            .into_iter()
+            .find(|h| h.path.ends_with("报告.docx"))
+            .unwrap();
+        assert_eq!(hit.highlights, vec![0..6]);
+
+        // Overlay records added after the build match by pinyin too.
+        let seen = Some(Seen {
+            is_dir: false,
+            hidden: false,
+            size: 1,
+            modified: 0,
+        });
+        let mut overlay = Overlay::default();
+        overlay.record(PathBuf::from(r"C:\新目录\年度报告.md"), seen);
+        overlay.record(PathBuf::from(r"C:\新目录\年度总结.md"), seen);
+        overlay.record(PathBuf::from(r"C:\新目录\年度总结报告.md"), seen);
+        assert_eq!(
+            paths(&overlay.apply(Vec::new(), &q(r"xml\bg !zj"), 10, false)),
+            [r"C:\新目录\年度报告.md"]
+        );
+        assert!(overlay.apply(Vec::new(), &q("BG"), 10, false).is_empty());
+        let added = overlay.apply(Vec::new(), &q(r"xml\年度报告"), 10, false);
+        assert_eq!(added.len(), 2);
+        // Highlights are offsets into the file name.
+        let added = added
+            .into_iter()
+            .find(|h| h.path.ends_with("年度报告.md"))
+            .unwrap();
+        assert_eq!(added.highlights, vec![0..12]);
+        let added = overlay.apply(Vec::new(), &q(r"xml\bg"), 10, false);
+        let report: Vec<_> = added
+            .iter()
+            .filter(|h| h.path.ends_with("年度报告.md"))
+            .collect();
+        assert_eq!(report.len(), 1);
+        assert_eq!(report[0].highlights, vec![6..12]);
     }
 }

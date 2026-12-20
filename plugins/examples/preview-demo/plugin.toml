@@ -1,0 +1,12 @@
+[plugin]
+id = "example.preview-demo"
+name = "Preview Demo"
+version = "1.0.0"
+description = "Renders .demo files as a Markdown summary"
+author = "Arke"
+api_version = "1"
+
+[contributions.preview]
+label = "Demo Preview"
+extensions = ["demo"]
+priority = "fallback"

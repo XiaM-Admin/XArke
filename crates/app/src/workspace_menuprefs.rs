@@ -110,25 +110,11 @@ pub(crate) const MENU_PREFS: &[MenuPref] = &[
         note: None,
     },
     MenuPref {
-        key: "compress_excel",
-        switch_id: Some("menu-pref-compress_excel"),
-        icon: Icon::Zip,
-        label: "menupref.compress_excel",
-        note: Some("menupref.compress_excel_note"),
-    },
-    MenuPref {
         key: "merge_pdf",
         switch_id: Some("menu-pref-merge_pdf"),
         icon: Icon::MergePdf,
         label: "menupref.merge_pdf",
         note: Some("menupref.multi_images"),
-    },
-    MenuPref {
-        key: "convert_image",
-        switch_id: Some("menu-pref-convert_image"),
-        icon: Icon::Image,
-        label: "menu.convert_image",
-        note: Some("menupref.images"),
     },
     MenuPref {
         key: "set_background",

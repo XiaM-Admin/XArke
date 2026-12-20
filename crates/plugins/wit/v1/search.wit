@@ -1,0 +1,41 @@
+package arke:plugin@1.0.0;
+
+interface search {
+    use types.{file-ref};
+
+    /// 结构化搜索命中项。
+    record search-hit {
+        title: string,
+        subtitle: string,
+        icon: string,
+        /// 命中类型：`"path"` 表示本地路径，`"action"` 表示执行插件命令。
+        kind: string,
+        path: option<string>,
+        action-id: option<string>,
+        payload: option<string>,
+    }
+
+    /// 文本查询，返回命中项。
+    query: func(text: string, scope: option<string>) -> result<list<string>, string>;
+
+    /// 结构化查询，返回命中项；`scope` 为提供者 ID（可空）。
+    query-hits: func(text: string, scope: option<string>) -> result<list<search-hit>, string>;
+
+    /// 运行命令。
+    run-command: func(cmd-id: string) -> result<_, string>;
+
+    /// 带上下文运行命令：`dir` 为当前目录、`selected` 为选中路径、`surface` 为调用面
+    ///（`workspace` / `file-list` / `search`）。
+    run-command-context: func(
+        cmd-id: string,
+        dir: string,
+        selected: list<string>,
+        surface: string,
+    ) -> result<string, string>;
+
+    /// 判断文件是否匹配过滤器。
+    match-filter: func(file: file-ref) -> bool;
+
+    /// 抽取文件全文。
+    extract-text: func(file: file-ref) -> result<string, string>;
+}

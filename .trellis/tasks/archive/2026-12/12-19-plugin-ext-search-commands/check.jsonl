@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/arke-app/backend/everything-search.md", "reason": "Verify non-blocking search aggregation and stale query discard"}
+{"file": ".trellis/spec/arke-app/backend/key-bindings.md", "reason": "Verify shortcut persistence and changes_files safety flag"}

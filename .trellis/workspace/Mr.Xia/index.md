@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 42
+- **Total Sessions**: 43
 - **Last Active**: 2026-12-19
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1242 | Active |
+| `journal-1.md` | ~1265 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 43 | 2026-12-19 | 搜索功能支持拼音搜索中文 | `691b025f` | `feat/pinyin-search` |
 | 42 | 2026-12-19 | Fix Excel preview contrast in dark mode | `f584946e` | `main` |
 | 41 | 2026-12-15 | Preview Outlook .msg mail with Space | `87ded433`, `965e196f` | `main` |
 | 40 | 2026-12-14 | Update downloads run in parallel pieces with a speed readout | `9322f3a2` | `main` |

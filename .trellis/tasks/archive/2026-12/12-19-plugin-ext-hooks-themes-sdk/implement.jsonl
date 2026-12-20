@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/arke-app/backend/plugins.md", "reason": "Spec update target for full plugin platform"}
+{"file": ".trellis/spec/arke-app/backend/file-ops-results.md", "reason": "File operation hook emission points without blocking main flow"}
+{"file": ".trellis/spec/arke-app/backend/error-handling.md", "reason": "Non-blocking hook fault isolation and theme/icon fallback"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "SDK builder and WIT single-source-of-truth checks"}

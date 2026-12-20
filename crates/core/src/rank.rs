@@ -3,8 +3,9 @@
 //! The index picks its top hits by fuzzy score (`crate::index`). This pass reorders those hits
 //! (and visited items the index didn't return, [`frecent_hits`]) in O(results):
 //!
-//! 1. **Match class** ([`MatchClass`]): exact name > prefix > substring > fuzzy. It always comes
-//!    first, so no amount of use lifts a fuzzy match above an exact one.
+//! 1. **Match class** ([`MatchClass`]): literal exact > prefix > substring > pinyin exact >
+//!    pinyin prefix > pinyin substring > fuzzy. It always comes first, so no amount of use
+//!    lifts a fuzzy match above an exact one, and literal matches always rank above pinyin ones.
 //! 2. Within a class, the fuzzy score plus small bonuses:
 //!    - **frecency** ([`frecency_bonus`], capped at [`MAX_FRECENCY_BONUS`]): the copy of
 //!      `report.docx` the user keeps opening beats the other 30;
@@ -31,6 +32,12 @@ use crate::index_query::Query;
 pub enum MatchClass {
     /// Letters in order with gaps (`rprt` in `report`).
     Fuzzy,
+    /// Every term matches by pinyin, not at the start (`bg` for `工作报告.docx`).
+    PinyinContains,
+    /// The first term matches from the start by pinyin (`bg` for `报告2026.docx`).
+    PinyinPrefix,
+    /// The whole name or stem matches by pinyin (`bg` for `报告.docx`).
+    PinyinExact,
     /// Every term appears as typed, not at the start.
     Contains,
     /// The name starts with the first term (and contains the others).
@@ -40,7 +47,8 @@ pub enum MatchClass {
 }
 
 /// Class of `name` for the name part of a query (`!` exclusions and `^'$` markers ignored,
-/// letter case ignored).
+/// letter case ignored). Literal classes come first; when the letters don't all appear as
+/// typed, Chinese names are classified by pinyin ([`crate::pinyin::pinyin_match_class`]).
 #[must_use]
 pub fn match_class(name: &str, name_query: &str) -> MatchClass {
     let atoms: Vec<String> = name_query
@@ -56,18 +64,21 @@ pub fn match_class(name: &str, name_query: &str) -> MatchClass {
     let Some(first) = atoms.first() else {
         return MatchClass::Fuzzy;
     };
-    let name = name.to_lowercase();
-    if !atoms.iter().all(|a| name.contains(a.as_str())) {
-        return MatchClass::Fuzzy;
+    let lower = name.to_lowercase();
+    if !atoms.iter().all(|a| lower.contains(a.as_str())) {
+        if lower.is_ascii() {
+            return MatchClass::Fuzzy;
+        }
+        return crate::pinyin::pinyin_match_class(name, name_query);
     }
     let whole = atoms.join(" ");
-    let stem = match name.rsplit_once('.') {
+    let stem = match lower.rsplit_once('.') {
         Some((stem, _)) if !stem.is_empty() => stem,
-        _ => name.as_str(),
+        _ => lower.as_str(),
     };
-    if name == whole || stem == whole {
+    if lower == whole || stem == whole {
         MatchClass::Exact
-    } else if name.starts_with(first.as_str()) {
+    } else if lower.starts_with(first.as_str()) {
         MatchClass::Prefix
     } else {
         MatchClass::Contains
@@ -345,6 +356,50 @@ mod tests {
         assert_eq!(match_class("季報告.xlsx", "季報告"), MatchClass::Exact);
         assert!(MatchClass::Exact > MatchClass::Prefix);
         assert!(MatchClass::Contains > MatchClass::Fuzzy);
+        // Literal classes stay above pinyin classes, pinyin classes above fuzzy.
+        assert!(MatchClass::Contains > MatchClass::PinyinExact);
+        assert!(MatchClass::PinyinExact > MatchClass::PinyinPrefix);
+        assert!(MatchClass::PinyinPrefix > MatchClass::PinyinContains);
+        assert!(MatchClass::PinyinContains > MatchClass::Fuzzy);
+    }
+
+    #[test]
+    fn pinyin_match_classes() {
+        assert_eq!(match_class("报告.docx", "bg"), MatchClass::PinyinExact);
+        assert_eq!(match_class("报告.docx", "baogao"), MatchClass::PinyinExact);
+        assert_eq!(match_class("报告2026.docx", "bg"), MatchClass::PinyinPrefix);
+        assert_eq!(
+            match_class("工作报告.docx", "bg"),
+            MatchClass::PinyinContains
+        );
+        assert_eq!(match_class("报告.docx", "BG"), MatchClass::Fuzzy);
+        assert_eq!(match_class("说明.txt", "bg"), MatchClass::Fuzzy);
+    }
+
+    #[test]
+    fn rerank_puts_literal_matches_above_pinyin_matches() {
+        // Input order is the index's fuzzy-score order: all reports first, literal `bg_notes`
+        // last with a tiny score.
+        let mut hits = vec![
+            hit(r"C:\x\年度报告.docx", 300),
+            hit(r"C:\x\报告2026.docx", 300),
+            hit(r"C:\x\工作报告.docx", 300),
+            hit(r"C:\x\报告.docx", 300),
+            hit(r"C:\x\bg_notes.txt", 1),
+        ];
+        rerank(&mut hits, &q("bg"), &signals(&[]));
+        assert_eq!(
+            paths(&hits),
+            [
+                // Literal Contains beats every pinyin class regardless of score.
+                r"C:\x\bg_notes.txt",
+                // PinyinExact > PinyinPrefix > PinyinContains (ties keep input order).
+                r"C:\x\报告.docx",
+                r"C:\x\报告2026.docx",
+                r"C:\x\年度报告.docx",
+                r"C:\x\工作报告.docx",
+            ]
+        );
     }
 
     #[test]
@@ -527,5 +582,26 @@ mod tests {
             frecent_hits(&snap, &q(r"me\notes"), false, 10, covers, stat).len(),
             1
         );
+    }
+
+    #[test]
+    fn frecent_hits_match_chinese_names_by_pinyin() {
+        let mut f = Frecency::default();
+        f.record(Path::new(r"C:\Users\me\报告.docx"), false, NOW);
+        f.record(Path::new(r"C:\Users\me\总结.txt"), false, NOW);
+        let snap = f.snapshot(NOW);
+        let stat = |_: &Path| {
+            Some(Stat {
+                is_dir: false,
+                size: 10,
+                modified: None,
+                hidden: false,
+            })
+        };
+        let covers = |p: &Path| p.starts_with(r"C:\");
+        let found = frecent_hits(&snap, &q("bg"), false, 10, covers, stat);
+        assert_eq!(paths(&found), [r"C:\Users\me\报告.docx"]);
+        // Highlights are offsets into the file name.
+        assert_eq!(found[0].highlights, vec![0..6]);
     }
 }

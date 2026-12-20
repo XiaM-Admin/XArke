@@ -1,0 +1,3 @@
+{"file": ".trellis/spec/arke-app/backend/quality-guidelines.md", "reason": "Async listing generation isolation, cancellation, and caching rules"}
+{"file": ".trellis/spec/arke-app/backend/settings-json.md", "reason": "Forward-compatible column order/width persistence"}
+{"file": ".trellis/spec/arke-app/backend/directory-structure.md", "reason": "Explorer details and properties module boundaries"}

@@ -54,8 +54,8 @@ pub(crate) enum Target {
     Tab(usize),
     /// Open a saved workspace by name
     Workspace(String),
-    /// Run a command (`commands.rs` id)
-    Command(&'static str),
+    /// Run a command (`commands.rs` id, including `plugin:<plugin>:<cmd>`)
+    Command(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,10 +72,12 @@ pub(crate) enum Source {
 /// A command the palette can run, in the order to list them (recent first).
 #[derive(Clone, Debug)]
 pub(crate) struct Command {
-    pub(crate) id: &'static str,
+    pub(crate) id: String,
     pub(crate) label: String,
     /// Its key, as shown
     pub(crate) shortcut: Option<String>,
+    /// 来源标签（插件命令显示来源插件名；内置命令为 `None`）
+    pub(crate) tag: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -101,6 +103,8 @@ struct Row {
     highlights: Vec<std::ops::Range<usize>>,
     /// Commands: the key that runs it
     shortcut: Option<String>,
+    /// 命令来源标签（插件名）
+    tag: Option<String>,
 }
 
 pub(crate) struct LocationPalette {
@@ -176,7 +180,14 @@ impl LocationPalette {
 
     /// Rows for the text after ">": commands matching it, the ones run lately first.
     fn refresh_commands(&mut self, query: &str, cx: &mut Context<Self>) {
-        let labels: Vec<String> = self.commands.iter().map(|c| c.label.clone()).collect();
+        let labels: Vec<String> = self
+            .commands
+            .iter()
+            .map(|c| match &c.tag {
+                Some(tag) if !tag.is_empty() => format!("{} {tag}", c.label),
+                _ => c.label.clone(),
+            })
+            .collect();
         self.rows = rank_paths(&labels, query)
             .into_iter()
             .take(COMMAND_ROWS)
@@ -186,11 +197,12 @@ impl LocationPalette {
                     candidate: Candidate {
                         label: command.label.clone(),
                         icon: None,
-                        target: Target::Command(command.id),
+                        target: Target::Command(command.id.clone()),
                         source: Source::Command,
                     },
                     highlights: m.highlights,
                     shortcut: command.shortcut.clone(),
+                    tag: command.tag.clone(),
                 }
             })
             .collect();
@@ -217,6 +229,7 @@ impl LocationPalette {
                 },
                 highlights: Vec::new(),
                 shortcut: None,
+                tag: None,
             });
         } else if looks_like_path(query) {
             let expanded = self.shell.expand_env(query);
@@ -230,6 +243,7 @@ impl LocationPalette {
                     },
                     highlights: Vec::new(),
                     shortcut: None,
+                    tag: None,
                 });
             }
         }
@@ -241,6 +255,7 @@ impl LocationPalette {
                     candidate: self.candidates[m.index].clone(),
                     highlights: m.highlights,
                     shortcut: None,
+                    tag: None,
                 })
                 .take(MAX_ROWS.saturating_sub(rows.len())),
         );
@@ -350,6 +365,17 @@ impl LocationPalette {
                             .child(parent)
                     })),
             )
+            .children(row.tag.clone().filter(|tag| !tag.is_empty()).map(|tag| {
+                div()
+                    .flex_none()
+                    .px(theme::s_6())
+                    .rounded(theme::r_4())
+                    .border_1()
+                    .border_color(theme::line())
+                    .text_size(theme::fs_12())
+                    .text_color(theme::text_subtle())
+                    .child(tag)
+            }))
             .child(
                 div()
                     .flex_none()
@@ -578,6 +604,81 @@ impl Render for LocationPalette {
 #[cfg(test)]
 mod label_tests {
     use super::{clip, split_label};
+    use arke_core::filter::rank_paths;
+
+    /// Highlight ranges are valid UTF-8, ordered and non-overlapping, and apply to the name
+    /// part of Chinese labels (pinyin hits) without leaving the label.
+    #[test]
+    fn pinyin_path_and_command_highlights_are_valid_utf8_ranges() {
+        let check = |label: &str, highlights: &[std::ops::Range<usize>]| {
+            assert!(!highlights.is_empty(), "{label}");
+            let mut end = 0;
+            for range in highlights {
+                assert!(range.start < range.end, "{label} {highlights:?}");
+                assert!(range.start >= end, "ordered, no overlap: {highlights:?}");
+                assert!(range.end <= label.len());
+                assert!(label.is_char_boundary(range.start));
+                assert!(label.is_char_boundary(range.end));
+                end = range.end;
+            }
+        };
+
+        // Ctrl+T paths: pinyin initials find Chinese folders and files.
+        let paths: Vec<String> = [
+            r"C:\项目\报告.docx",
+            r"C:\文档\年度报告.md",
+            r"C:\用户\笔记.txt",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        let hits = rank_paths(&paths, "bg");
+        assert_eq!(hits.len(), 2, "{hits:?}");
+        for hit in &hits {
+            let label = &paths[hit.index];
+            check(label, &hit.highlights);
+            let (name_start, _) = split_label(label);
+            let clipped = clip(&hit.highlights, name_start..label.len());
+            assert!(!clipped.is_empty(), "{label} highlights {clipped:?}");
+            for range in &clipped {
+                let absolute = name_start + range.start..name_start + range.end;
+                assert!(label.is_char_boundary(absolute.start));
+                assert!(label.is_char_boundary(absolute.end));
+            }
+            assert!(
+                clipped
+                    .iter()
+                    .map(|r| &label[name_start + r.start..name_start + r.end])
+                    .collect::<String>()
+                    .contains("报告")
+            );
+        }
+        // Mixed path query with a Chinese folder.
+        let hits = rank_paths(&paths, r"xm\bg");
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(paths[hits[0].index], r"C:\项目\报告.docx");
+        check(&paths[hits[0].index], &hits[0].highlights);
+
+        // The command palette uses the same ranker for Chinese command labels.
+        let commands: Vec<String> = ["切换主题", "打开设置", "新建标签页"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let hits = rank_paths(&commands, "qhzt");
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(commands[hits[0].index], "切换主题");
+        check(&commands[hits[0].index], &hits[0].highlights);
+        let marked: String = hits[0]
+            .highlights
+            .iter()
+            .map(|r| &commands[hits[0].index][r.clone()])
+            .collect();
+        assert_eq!(marked, "切换主题");
+        let hits = rank_paths(&commands, "sz");
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(commands[hits[0].index], "打开设置");
+        check(&commands[hits[0].index], &hits[0].highlights);
+    }
 
     #[test]
     fn splits_paths_into_name_and_parent() {

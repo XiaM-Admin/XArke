@@ -26,7 +26,6 @@ use rust_i18n::t;
 use crate::a11y::A11yExt as _;
 use crate::batch_rename;
 use crate::bench::Bench;
-use crate::compress_excel;
 use crate::explorer::{Explorer, ExplorerEvent, PaneInfo, Services, StartClock, kind_icon};
 use crate::net_dialog::{NetDialog, NetDialogEvent, NetDialogKind};
 use crate::palette::{Candidate, Command, LocationPalette, PaletteEvent, Source, Target};
@@ -48,6 +47,10 @@ mod pages;
 pub(crate) mod pindrop;
 #[path = "workspace_placename.rs"]
 mod place_rename;
+#[path = "plugin_dialogs.rs"]
+mod plugin_dialogs;
+#[path = "plugin_form.rs"]
+mod plugin_form;
 #[path = "workspace_plugins.rs"]
 mod plugins_page;
 #[path = "workspace_rail.rs"]
@@ -128,6 +131,17 @@ actions!(
     ]
 );
 
+/// 动态插件命令的唯一带参数 Action：按 `plugin_id` + `command_id` 派发，
+/// 避免为每个插件命令生成编译期静态 Action。
+#[derive(Clone, PartialEq, Eq, Debug, gpui::Action)]
+#[action(namespace = workspace, no_json)]
+pub(crate) struct RunPluginCommand {
+    /// 来源插件 ID。
+    pub(crate) plugin_id: String,
+    /// 插件内命令 ID。
+    pub(crate) command_id: String,
+}
+
 /// Closed tabs remembered for Ctrl+Shift+T.
 const CLOSED_TABS_MAX: usize = 20;
 
@@ -149,6 +163,7 @@ fn pane_min() -> gpui::Pixels {
 pub(crate) fn bind_keys(cx: &mut App) {
     settings_panel::bind_keys(cx);
     uninstall_page::bind_keys(cx);
+    plugin_dialogs::bind_keys(cx);
     welcome::bind_keys(cx);
     crate::net_dialog::bind_keys(cx);
     crate::archive_password::bind_keys(cx);
@@ -481,8 +496,8 @@ pub(crate) struct Workspace {
     tab_compare_result: Option<(Entity<tabcompare::TabCompareResultDialog>, Subscription)>,
     /// The batch rename dialog: the rules and the preview over the panes.
     batch_rename: Option<BatchRenameSlot>,
-    /// The Excel compress options panel over the panes.
-    compress_excel: Option<CompressExcelSlot>,
+    /// 插件动作的声明式参数表单（打开时显示为模态，绑定发起的标签页）。
+    plugin_form: Option<PluginFormSlot>,
     /// The saved workspace this window was opened from or saved as last (#269).
     saved_shown: Option<saved::ShownWorkspace>,
     _saved_workspaces: Subscription,
@@ -558,6 +573,8 @@ pub(crate) struct Workspace {
     look_seen: u32,
     /// How this window's start is timed; handed to the pane its first frame shows.
     start_clock: StartClock,
+    /// 插件侧边面板宿主状态（展开、宽度、会话、控件状态与节流）。
+    pub(crate) plugin_ui: crate::plugin_ui::PanelHost,
 }
 
 /// Open archive password dialog, and the pane and archive it extracts.
@@ -585,15 +602,14 @@ struct BatchRenameSlot {
     _source: Subscription,
 }
 
-/// Open Excel compress panel, kept tied to the tab whose workbook it compresses: the choice is
-/// handed back to `view`, which runs the job. The tab's release takes the panel down; `view` is
-/// weak for exactly that reason (a strong handle would keep the tab's pane alive and the release
-/// observer would never fire).
-struct CompressExcelSlot {
-    dialog: Entity<compress_excel::CompressExcelDialog>,
+/// 插件动作表单，跟随发起右键的标签页（关闭标签页时弹窗一起消失）。
+struct PluginFormSlot {
+    dialog: Entity<plugin_form::PluginFormDialog>,
     view: WeakEntity<Explorer>,
-    /// The workbook the panel was opened for.
-    path: PathBuf,
+    plugin_id: String,
+    action_id: String,
+    label: String,
+    files: Vec<PathBuf>,
     _events: Subscription,
     _source: Subscription,
 }
@@ -831,17 +847,6 @@ impl Workspace {
         self.batch_rename.as_ref().map(|slot| slot.dialog.clone())
     }
 
-    #[cfg(test)]
-    #[allow(
-        dead_code,
-        reason = "the Excel compress window tests reach the panel through it"
-    )]
-    pub(crate) fn compress_excel_for_test(
-        &self,
-    ) -> Option<Entity<compress_excel::CompressExcelDialog>> {
-        self.compress_excel.as_ref().map(|slot| slot.dialog.clone())
-    }
-
     fn on_net_dialog(
         &mut self,
         _: &Entity<NetDialog>,
@@ -960,6 +965,8 @@ pub(crate) fn chosen_accent(accent: crate::settings::Accent) -> Option<u32> {
 /// Applies light/dark mode and accent. Mode priority: ARKE_THEME, then settings, then system.
 /// With Mica the window frame follows too, so Mica picks up the same color.
 pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
+    // 插件主题包 / 图标包状态可能随安装、启停或设置变化：先同步再计算外观。
+    crate::plugin_theme::sync(cx);
     let forced = std::env::var("ARKE_THEME")
         .ok()
         .and_then(|v| match v.as_str() {
@@ -1125,6 +1132,7 @@ impl Workspace {
         let bounds = cx.observe_window_bounds(window, |this: &mut Self, window, cx| {
             this.remember_bounds(window, cx);
         });
+        let plugin_ui = crate::plugin_ui::PanelHost::from_settings(&store.read(cx).settings);
         let mut this = Self {
             closed: Vec::new(),
             services,
@@ -1151,7 +1159,7 @@ impl Workspace {
             tab_compare_picker: None,
             tab_compare_result: None,
             batch_rename: None,
-            compress_excel: None,
+            plugin_form: None,
             saved_shown: None,
             _saved_workspaces: saved_workspaces,
             settings_panel: None,
@@ -1198,6 +1206,7 @@ impl Workspace {
             bounds_task: None,
             look_seen: theme::look(),
             start_clock: StartClock::for_window(started_at),
+            plugin_ui,
         };
         let pane = this.make_pane(start_path, bench, started_at, window, cx);
         this.tabs.push(Tab::new(pane));
@@ -1868,8 +1877,19 @@ impl Workspace {
             ExplorerEvent::LeaveComputerSearch { scope, text } => {
                 self.leave_computer_search(*scope, text.clone(), window, cx);
             }
-            ExplorerEvent::CompressExcel { path } => {
-                self.open_compress_excel(source, path.clone(), window, cx);
+            ExplorerEvent::PluginAction {
+                plugin_id,
+                action_id,
+                files,
+            } => {
+                self.open_plugin_action(
+                    source,
+                    plugin_id.clone(),
+                    action_id.clone(),
+                    files.clone(),
+                    window,
+                    cx,
+                );
             }
             ExplorerEvent::BatchRename { items } => {
                 self.open_batch_rename(source, items.clone(), window, cx);
@@ -1951,52 +1971,6 @@ impl Workspace {
         });
         self.batch_rename = Some(BatchRenameSlot {
             dialog,
-            _events: sub,
-            _source: release,
-        });
-        cx.notify();
-    }
-
-    /// Opens the Excel compress options panel over this window for the workbook the explorer sent.
-    /// One panel at a time; it hands its choice back to that pane and closes at once (nothing is
-    /// awaited).
-    fn open_compress_excel(
-        &mut self,
-        source: &Entity<Explorer>,
-        path: PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.compress_excel.is_some() {
-            return;
-        }
-        let name = path.file_name().map_or_else(
-            || path.display().to_string(),
-            |n| n.to_string_lossy().into_owned(),
-        );
-        let dialog = cx.new(|cx| compress_excel::CompressExcelDialog::new(name, window, cx));
-        let release = cx.observe_release(source, |this, _, cx| {
-            // The tab went away with the panel up: the choice has nowhere to go.
-            this.compress_excel = None;
-            cx.notify();
-        });
-        let sub = cx.subscribe_in(&dialog, window, move |this, _, event, window, cx| {
-            let Some(slot) = this.compress_excel.take() else {
-                return;
-            };
-            if let compress_excel::CompressExcelEvent::Submit(choice) = event {
-                // The tab went away meanwhile: nothing is left to compress for.
-                let _ = slot.view.update(cx, |explorer, cx| {
-                    explorer.start_compress_excel(slot.path.clone(), choice.clone(), cx);
-                });
-            }
-            this.focus_active(window, cx);
-            cx.notify();
-        });
-        self.compress_excel = Some(CompressExcelSlot {
-            dialog,
-            view: source.downgrade(),
-            path,
             _events: sub,
             _source: release,
         });
@@ -3252,22 +3226,122 @@ impl Workspace {
         }
     }
 
+    /// 插件命令在面板 / 快捷键页显示的键（无改键则为空）。
+    fn plugin_shortcut(id: &str, overrides: &crate::commands::Overrides) -> Option<String> {
+        crate::commands::keys_of_id(id, overrides)
+            .first()
+            .map(|k| crate::commands::display(k))
+    }
+
+    /// 执行带参数的插件命令 Action（命令面板与快捷键统一走这里）。
+    fn run_plugin_command(
+        &mut self,
+        action: &RunPluginCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.execute_plugin_command(&action.plugin_id, &action.command_id, window, cx);
+    }
+
+    /// 按当前上下文调用插件的 `run-command-context`：传入当前目录、选中项与调用面。
+    pub(crate) fn execute_plugin_command(
+        &mut self,
+        plugin_id: &str,
+        command_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let stable = format!("plugin:{plugin_id}:{command_id}");
+        if !crate::commands::plugin_commands(cx)
+            .iter()
+            .any(|p| p.stable_id() == stable)
+        {
+            return;
+        }
+        let Some(service) = crate::plugins::PluginService::global(cx) else {
+            return;
+        };
+        let view = self.active_view().clone();
+        let (dir, selected, surface) = view.read(cx).plugin_command_context(window);
+        let dir = dir.display().to_string();
+        let selected: Vec<String> = selected
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect();
+        let plugin_id = plugin_id.to_owned();
+        let command_id = command_id.to_owned();
+        let view = view.clone();
+        cx.spawn_in(window, async move |_, cx| {
+            let worker = service.clone();
+            let (plugin_id, command_id) = (plugin_id.clone(), command_id.clone());
+            let result = cx
+                .background_spawn(async move {
+                    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    worker.run_search_command_blocking(
+                        &plugin_id,
+                        &command_id,
+                        &dir,
+                        &selected,
+                        surface,
+                        std::time::Duration::from_secs(2),
+                        &cancel,
+                    )
+                })
+                .await;
+            let _ = view.update_in(cx, |explorer, _window, cx| {
+                let text = match result {
+                    Ok(message) if !message.is_empty() => message,
+                    Ok(_) => t!("search.plugin_action_done").into_owned(),
+                    Err(err) => {
+                        log::warn!("plugin command {stable} failed: {err}");
+                        t!("search.plugin_action_done").into_owned()
+                    }
+                };
+                explorer.show_notice(text, cx);
+            });
+        })
+        .detach();
+    }
+
     /// Runs a command from the palette: the box closes first, so it runs where focus returns to
     /// (the active pane).
     fn run_command(id: &str, window: &mut Window, cx: &mut App) {
-        let Some(command) = crate::commands::find(id) else {
+        if let Some(command) = crate::commands::find(id) {
+            SettingsStore::global(cx).update(cx, |store, cx| {
+                store.update(
+                    |s| crate::commands::remember(&mut s.recent_commands, id),
+                    cx,
+                );
+            });
+            let action = command.action();
+            window.defer(cx, move |window, cx| window.dispatch_action(action, cx));
+            return;
+        }
+        // 动态插件命令：`plugin:<plugin_id>:<command_id>`；禁用/卸载后已不在列表中，直接忽略。
+        let Some((plugin_id, command_id)) = crate::commands::parse_plugin_command_id(id) else {
             return;
         };
+        let stable = format!("plugin:{plugin_id}:{command_id}");
+        if !crate::commands::plugin_commands(cx)
+            .iter()
+            .any(|p| p.stable_id() == stable)
+        {
+            return;
+        }
         SettingsStore::global(cx).update(cx, |store, cx| {
             store.update(
-                |s| crate::commands::remember(&mut s.recent_commands, id),
+                |s| crate::commands::remember(&mut s.recent_commands, &stable),
                 cx,
             );
         });
-        let action = command.action();
+        let action = Box::new(RunPluginCommand {
+            plugin_id,
+            command_id,
+        });
         window.defer(cx, move |window, cx| window.dispatch_action(action, cx));
     }
 
+    #[allow(clippy::too_many_lines, reason = "command palette assembles built-in and plugin commands, recents and order")]
     fn show_palette(&mut self, commands: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {
             return;
@@ -3334,14 +3408,42 @@ impl Workspace {
         }
         let shell = Arc::clone(&self.services.shell);
         let settings = SettingsStore::global(cx).read(cx).settings.clone();
-        let command_rows = crate::commands::palette_order(&settings.recent_commands)
-            .into_iter()
-            .map(|c| Command {
-                id: c.id,
+        let plugins = crate::commands::plugin_commands(cx);
+        let mut command_rows: Vec<Command> = Vec::new();
+        let push_builtin = |c: &crate::commands::Command, rows: &mut Vec<Command>| {
+            rows.push(Command {
+                id: c.id.to_owned(),
                 label: c.label(),
                 shortcut: crate::commands::shown_key(c, &settings.shortcuts),
-            })
-            .collect();
+                tag: None,
+            });
+        };
+        for id in &settings.recent_commands {
+            if let Some(p) = plugins.iter().find(|p| p.stable_id() == *id) {
+                command_rows.push(Command {
+                    id: p.stable_id(),
+                    label: p.label.clone(),
+                    shortcut: Self::plugin_shortcut(&p.stable_id(), &settings.shortcuts),
+                    tag: Some(p.plugin_name.clone()),
+                });
+            }
+        }
+        for c in crate::commands::palette_order(&settings.recent_commands) {
+            if !command_rows.iter().any(|row| row.id == c.id) {
+                push_builtin(c, &mut command_rows);
+            }
+        }
+        for p in &plugins {
+            let id = p.stable_id();
+            if !command_rows.iter().any(|row| row.id == id) {
+                command_rows.push(Command {
+                    shortcut: Self::plugin_shortcut(&id, &settings.shortcuts),
+                    id,
+                    label: p.label.clone(),
+                    tag: Some(p.plugin_name.clone()),
+                });
+            }
+        }
         let palette = cx.new(|cx| {
             let mut palette =
                 LocationPalette::new(current, candidates, command_rows, shell, window, cx);
@@ -3791,6 +3893,7 @@ impl Render for Workspace {
         Self::whats_new_on_startup(window, cx);
         self.save_session_if_changed(window, cx);
         self.refresh_compare(cx);
+        self.sync_plugin_panel(cx);
         let horizontal = Self::horizontal_tabs(cx);
         // Left column: title row (window drag area) and sidebar, or the column of icons it
         // collapses to.
@@ -3837,6 +3940,7 @@ impl Render for Workspace {
                     },
                 },
             })
+            .children(self.render_plugin_panel(window, cx))
             .children(self.render_sidebar_edge(cx));
         // A transition drawn in the sidebar (rows dropping in) is still playing.
         if self.sidebar_ui.frame_wanted.take() {
@@ -3885,6 +3989,7 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(Self::open_palette))
             .on_action(cx.listener(Self::open_command_palette))
+            .on_action(cx.listener(Self::run_plugin_command))
             .on_action(cx.listener(Self::open_settings))
             .on_action(cx.listener(Self::close_active))
             .on_action(cx.listener(Self::reopen_closed_tab))
@@ -4028,11 +4133,7 @@ impl Render for Workspace {
             .children(
                 self.batch_rename.as_ref().map(|slot| slot.dialog.clone()),
             )
-            .children(
-                self.compress_excel
-                    .as_ref()
-                    .map(|slot| slot.dialog.clone()),
-            )
+            .children(self.plugin_form.as_ref().map(|slot| slot.dialog.clone()))
             .children(self.palette.as_ref().map(|(palette, _)| {
                 // Ctrl+T: clicking the backdrop closes it.
                 let veil = div()
@@ -4551,3 +4652,4 @@ fn tooltip_card(text: &SharedString) -> AnyElement {
     )
     .into_any_element()
 }
+

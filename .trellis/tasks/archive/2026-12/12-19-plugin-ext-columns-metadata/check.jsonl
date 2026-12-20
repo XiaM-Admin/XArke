@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/arke-app/backend/quality-guidelines.md", "reason": "Verify visible-window batching, cancellation, and zero UI-thread blocking"}
+{"file": ".trellis/spec/arke-app/backend/settings-json.md", "reason": "Verify ColKey persistence and graceful hiding when disabled"}

@@ -300,6 +300,12 @@ impl AssetSource for Assets {
         if path.starts_with("ring/") {
             return Ok(ring_svg(path).map(|svg| Cow::Owned(svg.into_bytes())));
         }
+        if path.starts_with("pluginui/") {
+            return Ok(crate::plugin_ui::svg_cache::plugin_svg_source(path));
+        }
+        if path.starts_with("pluginicon/") {
+            return Ok(crate::plugin_theme::icon_svg_source(path));
+        }
         let name = path
             .strip_prefix("icons/")
             .and_then(|p| p.strip_suffix(".svg"));

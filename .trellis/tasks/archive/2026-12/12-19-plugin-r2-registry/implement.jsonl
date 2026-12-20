@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/arke-app/backend/capability-packs.md", "reason": "Existing Cloudflare R2 distribution, hash checks, and download progress model"}
+{"file": ".trellis/spec/arke-app/backend/update-download.md", "reason": "R2 mirror download, minisign verification, and proxy/retry handling"}
+{"file": ".trellis/spec/arke-app/backend/settings-json.md", "reason": "Forward-compatible settings.json schema and export/import migrations"}
+{"file": ".trellis/spec/arke-app/backend/modal-dialogs.md", "reason": "Modal dialog contract for permission confirmation and custom source management"}
+{"file": ".trellis/spec/arke-app/backend/plugins.md", "reason": "Settings Plugins page layout and compatibility"}
+{"file": ".trellis/spec/xtask/backend/index.md", "reason": "xtask CLI conventions for plugin publish subcommands"}

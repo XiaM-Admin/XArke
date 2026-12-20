@@ -40,6 +40,7 @@ use sha2::{Digest, Sha256};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::{Explorer, Services, caption_buttons, kind_icon, spawn_thread};
+use crate::plugins::PluginService;
 use crate::settings::{PropertiesPlace, SettingsStore};
 use crate::shell::{ATTR_HIDDEN, ATTR_READONLY, FileDetails, FileOp, OpOutcome, Place};
 use crate::text_input::{InputEvent, TextInput};
@@ -181,6 +182,25 @@ enum Msg {
     TableTime(String, crate::settings::TableTime),
     /// An action from the quick row that failed.
     Action(Result<(), String>),
+    /// 插件属性元数据查询结果（按插件分组）。
+    PluginMeta {
+        /// Properties 窗口实例代号，丢弃过期结果。
+        generation: u64,
+        /// 来源插件 ID。
+        plugin_id: String,
+        /// 键值对或错误信息。
+        result: Result<Vec<(String, String)>, String>,
+    },
+}
+
+/// 属性卡片里一个插件元数据分组的运行状态。
+struct PluginMetaGroup {
+    plugin_id: String,
+    /// 分组标题（插件显示名）。
+    title: String,
+    rows: Vec<(String, String)>,
+    loading: bool,
+    failed: bool,
 }
 
 pub(crate) struct Properties {
@@ -219,6 +239,10 @@ pub(crate) struct Properties {
     estimate: Cell<f32>,
     /// How many columns the cards were last laid out in.
     columns: Cell<u8>,
+    /// 插件属性元数据分组（打开窗口后后台异步填充）。
+    plugin_meta: Vec<PluginMetaGroup>,
+    /// 插件元数据查询代号（窗口重建 / 关闭后丢弃旧结果）。
+    plugin_meta_gen: u64,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -445,7 +469,7 @@ impl Properties {
             }),
             cx.observe_window_bounds(window, |this, window, cx| this.bounds_changed(window, cx)),
         ];
-        let this = Self {
+        let mut this = Self {
             services,
             index: crate::global_search::GlobalSearch::local_service(cx),
             table_times: crate::settings::SettingsStore::global(cx)
@@ -476,6 +500,8 @@ impl Properties {
             user_sized,
             estimate: Cell::new(0.),
             columns: Cell::new(0),
+            plugin_meta: Vec::new(),
+            plugin_meta_gen: 0,
             _subscriptions: subscriptions,
         };
         cx.spawn(async move |this, cx| {
@@ -493,7 +519,89 @@ impl Properties {
         })
         .detach();
         this.start_loading();
+        this.start_plugin_metadata(cx);
         this
+    }
+
+    /// 后台查询匹配插件的 `get-properties`（单文件 1.5 秒超时；失败不影响原生属性）。
+    fn start_plugin_metadata(&mut self, cx: &mut Context<Self>) {
+        self.plugin_meta.clear();
+        self.plugin_meta_gen = self.plugin_meta_gen.wrapping_add(1);
+        let generation = self.plugin_meta_gen;
+        let Some(service) = PluginService::global(cx) else {
+            return;
+        };
+        let [(path, is_dir)] = self.targets.as_slice() else {
+            return;
+        };
+        let ext = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase());
+        let contributions = service.contributions();
+        let mut jobs = Vec::new();
+        for item in contributions.properties {
+            if !arke_plugins::properties_matches(&item.properties, *is_dir, ext.as_deref()) {
+                continue;
+            }
+            // 按插件名分组；清单里的 label 留作可选补充标题。
+            let title = if item.plugin_name.trim().is_empty() {
+                item.plugin_id.clone()
+            } else {
+                item.plugin_name.clone()
+            };
+            jobs.push(item.plugin_id.clone());
+            self.plugin_meta.push(PluginMetaGroup {
+                plugin_id: item.plugin_id,
+                title,
+                rows: Vec::new(),
+                loading: true,
+                failed: false,
+            });
+        }
+        if jobs.is_empty() {
+            return;
+        }
+        let path = path.clone();
+        let is_dir = *is_dir;
+        let cancel = Arc::clone(&self.cancel);
+        let tx = self.tx.clone();
+        spawn_thread("properties-plugin-meta", move || {
+            let metadata = std::fs::metadata(&path).ok();
+            let size = metadata.as_ref().map_or(0, std::fs::Metadata::len);
+            let mtime = metadata
+                .as_ref()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_secs());
+            let name = path
+                .file_name()
+                .map_or_default(|n| n.to_string_lossy().into_owned());
+            let file = arke_plugins::FileRef {
+                path: path.to_string_lossy().into_owned(),
+                name,
+                size,
+                mtime,
+                is_dir,
+            };
+            for plugin_id in jobs {
+                if cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                let result = service
+                    .get_properties_blocking(
+                        &plugin_id,
+                        &file,
+                        Duration::from_millis(1500),
+                        Arc::clone(&cancel),
+                    )
+                    .map_err(|err| err.to_string());
+                let _ = tx.send(Msg::PluginMeta {
+                    generation,
+                    plugin_id,
+                    result,
+                });
+            }
+        });
     }
 
     // ───────────────────────────── Window ─────────────────────────────
@@ -684,6 +792,29 @@ impl Properties {
                 Err(error) => self.unblock_error = Some(error),
             },
             Msg::Action(result) => self.action_error = result.err(),
+            Msg::PluginMeta {
+                generation,
+                plugin_id,
+                result,
+            } => {
+                if generation != self.plugin_meta_gen {
+                    return;
+                }
+                if let Some(group) = self
+                    .plugin_meta
+                    .iter_mut()
+                    .find(|group| group.plugin_id == plugin_id)
+                {
+                    group.loading = false;
+                    match result {
+                        Ok(rows) => group.rows = rows,
+                        Err(error) => {
+                            log::warn!("plugin {plugin_id} get-properties failed: {error}");
+                            group.failed = true;
+                        }
+                    }
+                }
+            }
         }
         cx.notify();
     }
@@ -2590,6 +2721,46 @@ impl Properties {
         card(Icon::Info, t!("props.general").into_owned(), rows)
     }
 
+    /// 插件元数据卡片：每个成功返回非空数据的插件追加一个只读分组。
+    fn plugin_metadata_cards(&self) -> Vec<(AnyElement, f32)> {
+        self.plugin_meta
+            .iter()
+            .filter(|group| !group.loading && !group.failed && !group.rows.is_empty())
+            .enumerate()
+            .map(|(gi, group)| {
+                let rows: Vec<CardRow> = group
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .map(|(ri, (key, value))| {
+                        let id = format!("props-plugin-{gi}-{ri}");
+                        let selector = id.clone();
+                        let value = div()
+                            .id(id)
+                            .debug_selector(move || selector)
+                            .min_w_0()
+                            .truncate()
+                            .text_size(theme::fs_13())
+                            .child(value.clone())
+                            .into_any_element();
+                        field(key.clone(), value, ROW_H)
+                    })
+                    .collect();
+                card(Icon::Info, group.title.clone(), rows)
+            })
+            .collect()
+    }
+
+    /// Tests: 已加载的插件元数据分组 `(插件名, 键值对列表)`。
+    #[cfg(test)]
+    pub(crate) fn plugin_metadata_for_test(&self) -> Vec<(String, Vec<(String, String)>)> {
+        self.plugin_meta
+            .iter()
+            .filter(|group| !group.loading && !group.failed)
+            .map(|group| (group.title.clone(), group.rows.clone()))
+            .collect()
+    }
+
     fn drive_rows(drive: &Drive) -> Vec<CardRow> {
         let used = drive.total.saturating_sub(drive.free);
         let fraction = if drive.total == 0 {
@@ -3123,6 +3294,8 @@ impl Render for Properties {
                 left.extend(security);
                 right.extend(space);
             }
+            // 插件属性元数据分组（后台异步，超时/报错不影响原生属性）。
+            right.extend(self.plugin_metadata_cards());
             let stack = |cards: Vec<(AnyElement, f32)>| {
                 let height = cards.iter().map(|(_, h)| h).sum::<f32>();
                 let element = div()

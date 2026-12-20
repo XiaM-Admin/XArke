@@ -149,6 +149,17 @@ pub(super) struct SettingsPage {
     slider_drag: std::rc::Rc<std::cell::Cell<bool>>,
     /// "Remove Arke from this PC" confirmation, when open.
     pub(super) uninstall: Option<super::uninstall_page::UninstallAsk>,
+    /// Settings › Plugins: selected tab (built-in / installed / market).
+    pub(super) plugin_tab: super::plugins_page::PluginTab,
+    /// Settings › Plugins: the filter box over the plugin lists.
+    pub(super) plugin_search: Entity<TextInput>,
+    _plugin_search: Subscription,
+    /// The open plugin dialog (consent, sources, uninstall), drawn over the settings page.
+    pub(super) plugin_dialog: Option<super::plugin_dialogs::PluginDialog>,
+    /// Last install / import / refresh error shown above the plugin lists.
+    pub(super) plugin_notice: Option<String>,
+    /// 迁移提示条「一键安装」排队中的官方插件（市场条目与目标版本）。
+    pub(super) plugin_migration_queue: Vec<(crate::plugins::MarketEntry, arke_plugins::RegistryVersion)>,
     /// The search box in the title bar and what it found (#400).
     search: search::Search,
 }
@@ -178,6 +189,10 @@ pub(super) enum Browse {
     ImportSettings,
     /// An offline capability pack (zip) for the engine that needs it.
     PackArchive(crate::packs::PackId),
+    /// An offline plugin package (`.xarke-plugin`), sideloaded without a signature check.
+    PluginPackage,
+    /// A local plugin development folder to mount (developer mode, hot reload).
+    PluginDevDir,
 }
 
 impl Browse {
@@ -211,13 +226,29 @@ impl Browse {
                 "*.zip",
                 downloads,
             ),
+            Self::PluginPackage => (
+                t!("plugins.load_local_title"),
+                t!("plugins.load_local_filter"),
+                "*.xarke-plugin",
+                downloads,
+            ),
+            Self::PluginDevDir => (
+                t!("plugins.dev_dir_title"),
+                t!("plugins.dev_dir_filter"),
+                "*.*",
+                None,
+            ),
+        };
+        let target = match self {
+            Self::PluginDevDir => crate::shell::PickTarget::Folders,
+            _ => crate::shell::PickTarget::SingleFile,
         };
         crate::shell::PickRequest {
             title: title.into_owned(),
             filter_name: filter_name.into_owned(),
             patterns: patterns.to_owned(),
             folder,
-            target: crate::shell::PickTarget::SingleFile,
+            target,
         }
     }
 }
@@ -479,6 +510,22 @@ impl Workspace {
             let _ = this.update(cx, |_, cx| cx.notify());
         })
         .detach();
+        let plugin_search = cx.new(|cx| {
+            TextInput::new(t!("plugins.search_placeholder").to_string(), cx).key_stop()
+        });
+        let plugin_search_sub = cx.subscribe_in(
+            &plugin_search,
+            window,
+            |_this: &mut Self,
+             _input: &Entity<TextInput>,
+             event: &InputEvent,
+             _window: &mut Window,
+             cx: &mut Context<Self>| {
+                if *event == InputEvent::Changed {
+                    cx.notify();
+                }
+            },
+        );
         self.settings_panel = Some(SettingsPage {
             focus,
             nav_focus: stop_handle(cx),
@@ -521,6 +568,12 @@ impl Workspace {
             backdrop: None,
             slider_drag: std::rc::Rc::default(),
             uninstall: None,
+            plugin_tab: super::plugins_page::PluginTab::default(),
+            plugin_search,
+            _plugin_search: plugin_search_sub,
+            plugin_dialog: None,
+            plugin_notice: None,
+            plugin_migration_queue: Vec::new(),
             search,
         });
         self.sync_backdrop_thumb(cx);
@@ -617,11 +670,13 @@ impl Workspace {
         crate::explorer::spawn_thread("pick-file", move || {
             let _ = tx.send(shell.pick_file(&request, owner));
         });
-        cx.spawn(async move |this, cx| match rx.recv_async().await {
+        cx.spawn_in(window, async move |this, cx| match rx.recv_async().await {
             Ok(Ok(paths)) => {
                 // Browse buttons pick one file; the extra ones of a multi-select are dropped.
                 if let Some(path) = paths.into_iter().next() {
-                    let _ = this.update(cx, |_, cx| Self::picked(what, path, cx));
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.picked(what, path, window, cx);
+                    });
                 }
             }
             Ok(Err(err)) => log::warn!("file dialog failed: {err}"),
@@ -630,7 +685,13 @@ impl Workspace {
         .detach();
     }
 
-    fn picked(what: Browse, path: PathBuf, cx: &mut Context<Self>) {
+    fn picked(
+        &mut self,
+        what: Browse,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match what {
             Browse::BackgroundImage => set(cx, |s| s.background_image = Some(path)),
             Browse::OpenWithProgram => set(cx, |s| {
@@ -640,6 +701,8 @@ impl Workspace {
             }),
             Browse::ImportSettings => Self::import_settings(path, cx),
             Browse::PackArchive(id) => Self::install_pack(id, path, cx),
+            Browse::PluginPackage => self.import_plugin_package(path, window, cx),
+            Browse::PluginDevDir => self.import_plugin_dev_dir(path, window, cx),
         }
         cx.notify();
     }
@@ -1462,7 +1525,8 @@ impl Workspace {
                             page.scroll.clone(),
                             Rc::clone(&page.scrollbar_drag),
                         ))
-                        .children(self.render_uninstall_dialog(cx)),
+                        .children(self.render_uninstall_dialog(cx))
+                        .children(self.render_plugin_dialog(window, cx)),
                 )
                 .into_any_element(),
         )
@@ -1564,6 +1628,7 @@ impl Workspace {
             theme_body(s, &page.radios[0], keys(&page.radios[0])),
             cx,
         )];
+        appearance.extend(plugin_theme_card(s, cx));
         appearance.extend(material);
         appearance.extend([
             expander(
@@ -2239,7 +2304,7 @@ impl Workspace {
         search::page(SHORTCUTS);
         let shortcuts = super::shortcuts::section(&s.shortcuts, &page.shortcuts, window, cx);
         search::page(PLUGINS);
-        let plugins = super::plugins_page::section(s);
+        let plugins = super::plugins_page::section(s, page, window, cx);
         vec![
             (t!("settings.appearance"), Icon::Theme, appearance),
             (t!("settings.files"), Icon::FileExt, files),
@@ -3671,6 +3736,94 @@ pub(super) fn tile_with(
 /// Theme options: light, dark, and follow Windows (half light, half dark).
 fn theme_body(s: &Settings, focus: &FocusHandle, held: Held) -> AnyElement {
     theme_tiles(s, focus, held, THEME_TILE)
+}
+
+/// 插件主题包卡片：有已启用的主题包插件时出现在「外观」里，可选默认主题或任一插件主题。
+fn plugin_theme_card(s: &Settings, cx: &App) -> Option<AnyElement> {
+    let choices = crate::plugin_theme::theme_choices(cx);
+    if choices.is_empty() {
+        return None;
+    }
+    let mut rows = Vec::new();
+    rows.push(plugin_theme_row(
+        0,
+        t!("settings.plugin_theme_default").into_owned(),
+        None,
+        s.plugin_theme.is_none(),
+    ));
+    for (ix, choice) in choices.iter().enumerate() {
+        rows.push(plugin_theme_row(
+            ix + 1,
+            choice.name.clone(),
+            Some(choice.plugin_id.clone()),
+            s.plugin_theme.as_deref() == Some(choice.plugin_id.as_str()),
+        ));
+    }
+    let controls = div()
+        .flex()
+        .flex_col()
+        .gap(theme::s_4())
+        .w(theme::scaled_px(200.))
+        .children(rows);
+    Some(card(
+        Icon::Theme,
+        t!("settings.plugin_themes"),
+        Some(t!("settings.plugin_themes_desc")),
+        controls.into_any_element(),
+    ))
+}
+
+/// 插件主题列表中的一行（单选按钮语义，点击写入 `Settings::plugin_theme`）。
+fn plugin_theme_row(
+    ix: usize,
+    label: String,
+    value: Option<String>,
+    selected: bool,
+) -> AnyElement {
+    div()
+        .id(("plugin-theme", ix))
+        .debug_selector(move || format!("plugin-theme-{ix}"))
+        .a11y_lazy(gpui::Role::RadioButton, || label.clone())
+        .aria_toggled(crate::a11y::toggled(selected))
+        .h(theme::h_row())
+        .px(theme::s_12())
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(theme::s_8())
+        .rounded(theme::r_8())
+        .border_1()
+        .cursor_pointer()
+        .text_color(theme::text())
+        .text_size(theme::fs_13())
+        .when(selected, |d| {
+            d.border_color(theme::signal()).bg(theme::selection())
+        })
+        .when(!selected, |d| {
+            d.border_color(theme::line()).hover(|s| s.bg(theme::wash()))
+        })
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .when(selected, |d| d.font_weight(theme::FW_STRONG))
+                .child(label),
+        )
+        .when(selected, |d| {
+            d.child(
+                div()
+                    .flex_none()
+                    .text_color(theme::signal())
+                    .child("\u{2713}"),
+            )
+        })
+        .on_click(move |_, _, cx| {
+            let value = value.clone();
+            set(cx, move |st| st.plugin_theme = value);
+        })
+        .into_any_element()
 }
 
 /// The theme tiles at `size` (preview width and height), which the setup guide draws smaller.

@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/arke-app/backend/plugins.md", "reason": "Current plugin registry conventions and boundaries"}
+{"file": ".trellis/spec/arke-app/backend/error-handling.md", "reason": "Typed error handling and fail-fast rules"}
+{"file": ".trellis/spec/arke-app/backend/logging-guidelines.md", "reason": "Logging boundaries without hot-loop noise"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Crate boundary and contract design"}

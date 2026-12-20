@@ -1,0 +1,19 @@
+{
+  "name": "Ocean",
+  "light": {
+    "ground": "#eef2f7",
+    "surface": "#fbfcfe",
+    "overlay": "#ffffff",
+    "ink": "#16202c",
+    "signal": "#0b5fd0",
+    "on_signal": "#ffffff"
+  },
+  "dark": {
+    "ground": "#0d1219",
+    "surface": "#141b24",
+    "overlay": "#1c2633",
+    "ink": "#e6edf5",
+    "signal": "#6cb6ff",
+    "on_signal": "#0c1520"
+  }
+}

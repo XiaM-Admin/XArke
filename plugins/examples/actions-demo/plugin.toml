@@ -1,0 +1,27 @@
+[plugin]
+id = "example.actions-demo"
+name = "Actions Demo"
+version = "1.0.0"
+description = "Greets the selected files using a declarative form"
+author = "Arke"
+api_version = "1"
+
+[contributions.actions.hello]
+label = "Hello Demo"
+description = "Greet the selected files with the form values"
+extensions = ["txt"]
+target = "files"
+min_selection = 1
+
+[[contributions.actions.hello.form]]
+id = "greeting"
+label = "Greeting"
+kind = "text"
+required = true
+default = "Hello"
+
+[[contributions.actions.hello.form]]
+id = "exclaim"
+label = "Add an exclamation mark"
+kind = "checkbox"
+default = "true"

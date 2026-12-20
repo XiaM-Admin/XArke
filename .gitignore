@@ -1,4 +1,5 @@
 /target
 *.pdb
 /dist
+/plugins/target
 .trellis/tasks/**/evidence/probe/target/

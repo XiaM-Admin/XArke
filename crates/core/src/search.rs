@@ -15,6 +15,9 @@
 //! - The name text matches as [`Query::names`] says (#396): exact searches use substring terms;
 //!   [`NameMatch::Similar`] matches fuzzily and lists the exact matches first, the others after
 //!   them ([`SearchResults::similar`]). Switching between them only reparses, no rewalk.
+//! - Chinese names also match by pinyin (`bg` → `报告`): the walker sends every non-ASCII item to
+//!   a side channel, the coordinator keeps their pinyin matches (incrementally while walking)
+//!   and merges them after the literal hits in [`snapshot`]. ASCII trees never touch pinyin.
 
 use std::borrow::Cow;
 use std::io;
@@ -32,6 +35,7 @@ use crate::filter::entry_accepted;
 use crate::fs::Fs;
 use crate::index::IndexedTree;
 use crate::index_query::{Clock, NameMatch, Query, exact_text, fuzzy_text};
+use crate::pinyin::{HybridMatcher, MatchScratch};
 use crate::service::Gen;
 
 /// Maximum hits sent to the UI (top by score).
@@ -248,9 +252,20 @@ struct Active {
     show_hidden: bool,
     query: Query,
     walk: Walk,
+    /// Non-ASCII hits as the walker pushes them, for the pinyin side track.
+    non_ascii_rx: flume::Receiver<Arc<SearchHit>>,
 }
 
 type Notify = Arc<dyn Fn() + Send + Sync>;
+
+/// A non-ASCII item that matched the current query on the pinyin side track.
+struct PinyinHit {
+    score: u32,
+    /// True when at least one positive term matched by pinyin; only these are merged into
+    /// snapshots (literal matches are already in nucleo).
+    pinyin: bool,
+    hit: Arc<SearchHit>,
+}
 
 /// Coordinator thread state.
 struct Coordinator {
@@ -265,6 +280,14 @@ struct Coordinator {
     last_sent: Option<Instant>,
     /// Walk and match done and final result sent: block for the next command.
     idle: bool,
+    /// Non-ASCII items walked so far (their names or paths may match pinyin).
+    non_ascii: Vec<Arc<SearchHit>>,
+    /// Current query's matches among `non_ascii` (literal or pinyin), rescored on query change.
+    pinyin_hits: Vec<PinyinHit>,
+    /// Matcher for the current query when it has pinyin-eligible terms.
+    pinyin_matcher: Option<HybridMatcher>,
+    /// Scratch for the coordinator's pinyin matching.
+    scratch: MatchScratch,
 }
 
 fn coordinator(
@@ -298,6 +321,10 @@ fn coordinator(
         dirty: false,
         last_sent: None,
         idle: true,
+        non_ascii: Vec::new(),
+        pinyin_hits: Vec::new(),
+        pinyin_matcher: None,
+        scratch: MatchScratch::new(),
     };
     loop {
         let cmd = if c.active.is_some() && !c.idle {
@@ -333,7 +360,7 @@ impl Coordinator {
                 query,
             } => self.restart(generation, root, show_hidden, query),
             Cmd::Query { generation, query } => {
-                let Some(a) = self.active.as_mut() else {
+                let Some(a) = self.active.as_ref() else {
                     return;
                 };
                 if !a.query.same_filters(&query) {
@@ -342,24 +369,62 @@ impl Coordinator {
                     self.restart(generation, root, show_hidden, query);
                     return;
                 }
-                if let Some(nucleo) = self.nucleo.as_mut() {
-                    // Only appended to the previous text: nucleo can refine the last results.
-                    {
-                        let (old, new) = (pattern_text(&a.query), pattern_text(&query));
-                        let append = !old.is_empty()
-                            && a.query.names == query.names
-                            && new.starts_with(&*old)
-                            && is_path_query(&new) == is_path_query(&old);
-                        reparse(nucleo, &new, append);
+                let Self {
+                    active,
+                    nucleo,
+                    pinyin_hits,
+                    pinyin_matcher,
+                    scratch,
+                    non_ascii,
+                    dirty,
+                    last_sent,
+                    ..
+                } = self;
+                let Some(a) = active.as_mut() else {
+                    return;
+                };
+                let Some(nucleo) = nucleo.as_mut() else {
+                    return;
+                };
+                // Only appended to the previous text: nucleo can refine the last results.
+                let (old, new) = (pattern_text(&a.query), pattern_text(&query));
+                let append = !old.is_empty()
+                    && a.query.names == query.names
+                    && new.starts_with(&*old)
+                    && is_path_query(&new) == is_path_query(&old);
+                reparse(nucleo, &new, append);
+                // Pinyin side track: update the matcher and its cached hits. Narrowing by
+                // appending plain letters keeps matches a subset of the old ones, so the cached
+                // hits can just be filtered; any `!`, `$`, or `\` syntax (including extending an
+                // existing `!` exclusion, which loosens it) triggers a rescore of non-ASCII items.
+                let can_narrow_pinyin = append
+                    && query.text.starts_with(&a.query.text)
+                    && !a.query.text.contains(['!', '$', '\\'])
+                    && !query.text.contains(['!', '$', '\\'])
+                    && !query.text.ends_with('\'');
+                let had_pinyin = pinyin_matcher.is_some();
+                let path_query = is_path_query(&query.text);
+                *pinyin_matcher = build_pinyin_matcher(&query);
+                match pinyin_matcher.as_ref() {
+                    None => pinyin_hits.clear(),
+                    Some(matcher) => {
+                        if can_narrow_pinyin && had_pinyin {
+                            retain_pinyin_hits(pinyin_hits, matcher, path_query, scratch);
+                        } else {
+                            *pinyin_hits = score_non_ascii(non_ascii, matcher, path_query, scratch);
+                        }
                     }
-                    a.query = query;
-                    a.generation = generation;
-                    self.dirty = true;
-                    self.last_sent = None;
                 }
+                a.query = query;
+                a.generation = generation;
+                *dirty = true;
+                *last_sent = None;
             }
             Cmd::Stop => {
                 self.active = None;
+                self.non_ascii.clear();
+                self.pinyin_hits.clear();
+                self.pinyin_matcher = None;
                 if let Some(nucleo) = self.nucleo.as_mut() {
                     nucleo.restart(true);
                 }
@@ -375,6 +440,10 @@ impl Coordinator {
     fn restart(&mut self, generation: Gen, root: PathBuf, show_hidden: bool, query: Query) {
         // Stop the old walk first (dropping Walk cancels it), then clear nucleo.
         drop(self.active.take());
+        self.non_ascii.clear();
+        self.pinyin_hits.clear();
+        self.pinyin_matcher = build_pinyin_matcher(&query);
+        let (non_ascii_tx, non_ascii_rx) = flume::unbounded();
         let notify = Arc::clone(&self.notify);
         let nucleo = self.nucleo.get_or_insert_with(|| {
             Nucleo::new(Config::DEFAULT.match_paths(), notify, None, COLUMNS)
@@ -390,6 +459,7 @@ impl Coordinator {
                 index: self.index.clone(),
             },
             nucleo.injector(),
+            non_ascii_tx,
             Arc::clone(&self.notify),
         );
         self.active = Some(Active {
@@ -398,28 +468,102 @@ impl Coordinator {
             show_hidden,
             query,
             walk,
+            non_ascii_rx,
         });
         self.dirty = true;
         self.last_sent = None;
     }
 
+    /// Drains non-ASCII items pushed by the walker into `non_ascii` and, when the query can
+    /// match pinyin, matches only the newly arrived ones incrementally. Returns whether anything
+    /// arrived.
+    fn drain_non_ascii(&mut self) -> bool {
+        let Some(a) = self.active.as_ref() else {
+            return false;
+        };
+        let mut fresh = Vec::new();
+        while let Ok(hit) = a.non_ascii_rx.try_recv() {
+            fresh.push(hit);
+        }
+        if fresh.is_empty() {
+            return false;
+        }
+        let path_query = is_path_query(&a.query.text);
+        let Self {
+            non_ascii,
+            pinyin_hits,
+            pinyin_matcher,
+            scratch,
+            ..
+        } = self;
+        for hit in fresh {
+            if let Some(matcher) = pinyin_matcher {
+                let haystack: &str = if path_query {
+                    &hit.rel
+                } else {
+                    &hit.entry.name
+                };
+                if let Some(found) = matcher.score_with_kind(scratch, haystack) {
+                    pinyin_hits.push(PinyinHit {
+                        score: found.score,
+                        pinyin: found.pinyin,
+                        hit: Arc::clone(&hit),
+                    });
+                }
+            }
+            non_ascii.push(hit);
+        }
+        true
+    }
+
     fn tick(&mut self, sink: &SearchSink) {
-        let (Some(a), Some(nucleo)) = (self.active.as_ref(), self.nucleo.as_mut()) else {
+        self.drain_non_ascii();
+        let (changed, running) = {
+            let (Some(_), Some(nucleo)) = (self.active.as_ref(), self.nucleo.as_mut()) else {
+                return;
+            };
+            let status = nucleo.tick(10);
+            (status.changed, status.running)
+        };
+        // Drain again after nucleo ticked: the walker queues a non-ASCII hit before injecting it,
+        // so everything nucleo has seen is in the channel by now (no hit missed on settle).
+        let fresh = self.drain_non_ascii();
+        let Self {
+            nucleo,
+            active,
+            pinyin_hits,
+            pinyin_matcher,
+            scratch,
+            dirty,
+            last_sent,
+            idle,
+            ..
+        } = self;
+        let Some(a) = active.as_ref() else {
             return;
         };
-        let status = nucleo.tick(10);
         let walking = !a.walk.progress.done.load(Ordering::Acquire);
-        self.dirty |= status.changed || walking;
-        let settled = !walking && !status.running;
-        let due = self.last_sent.is_none_or(|t| t.elapsed() >= SEND_INTERVAL);
-        if self.dirty && (due || settled) {
-            sink(snapshot(nucleo, a, !settled));
-            self.last_sent = Some(Instant::now());
-            self.dirty = false;
+        *dirty |= changed || fresh || walking;
+        let settled = !walking && !running;
+        let due = last_sent.is_none_or(|t| t.elapsed() >= SEND_INTERVAL);
+        if *dirty && (due || settled) {
+            let Some(nucleo) = nucleo.as_ref() else {
+                return;
+            };
+            sink(snapshot(
+                nucleo,
+                a,
+                pinyin_hits,
+                pinyin_matcher.as_ref(),
+                scratch,
+                !settled,
+            ));
+            *last_sent = Some(Instant::now());
+            *dirty = false;
         }
-        if settled && !self.dirty {
+        if settled && !*dirty {
             // Keep nucleo's items (a new query needn't rewalk) and wait for the next command.
-            self.idle = true;
+            *idle = true;
         }
     }
 }
@@ -445,23 +589,75 @@ fn pattern_text(query: &Query) -> Cow<'_, str> {
     }
 }
 
-/// `hits` (in score order) with the exact matches of `text` first, then the others, and how many
-/// the others are.
-fn exact_first(hits: Vec<Arc<SearchHit>>, text: &str) -> (Vec<Arc<SearchHit>>, usize) {
-    let path = is_path_query(text);
-    let pattern = nucleo::pattern::Pattern::parse(
-        &exact_text(text),
-        CaseMatching::Smart,
-        Normalization::Smart,
-    );
-    let mut matcher = nucleo::Matcher::new(Config::DEFAULT.match_paths());
-    let mut buf = Vec::new();
-    let (mut exact, similar): (Vec<_>, Vec<_>) = hits.into_iter().partition(|hit| {
-        let haystack: &str = if path { &hit.rel } else { &hit.entry.name };
-        pattern
-            .score(nucleo::Utf32Str::new(haystack, &mut buf), &mut matcher)
-            .is_some()
+/// Pinyin matcher for the query, `None` when the text has no pinyin-eligible term.
+fn build_pinyin_matcher(query: &Query) -> Option<HybridMatcher> {
+    if query.text.trim().is_empty() {
+        return None;
+    }
+    let matcher = HybridMatcher::new(&query.text, query.names, is_path_query(&query.text));
+    matcher.has_pinyin().then_some(matcher)
+}
+
+/// Haystack a hit is matched on: the relative path for path queries, otherwise the file name.
+fn hit_haystack(hit: &SearchHit, path_query: bool) -> &str {
+    if path_query {
+        &hit.rel
+    } else {
+        &hit.entry.name
+    }
+}
+
+/// Scores every non-ASCII item with `matcher` (a full rescan on query change).
+fn score_non_ascii(
+    non_ascii: &[Arc<SearchHit>],
+    matcher: &HybridMatcher,
+    path_query: bool,
+    scratch: &mut MatchScratch,
+) -> Vec<PinyinHit> {
+    non_ascii
+        .iter()
+        .filter_map(|hit| {
+            let found = matcher.score_with_kind(scratch, hit_haystack(hit, path_query))?;
+            Some(PinyinHit {
+                score: found.score,
+                pinyin: found.pinyin,
+                hit: Arc::clone(hit),
+            })
+        })
+        .collect()
+}
+
+/// Keeps the cached hits still matching `matcher` and refreshes their scores (narrowing).
+fn retain_pinyin_hits(
+    hits: &mut Vec<PinyinHit>,
+    matcher: &HybridMatcher,
+    path_query: bool,
+    scratch: &mut MatchScratch,
+) {
+    hits.retain_mut(|entry| {
+        let Some(found) = matcher.score_with_kind(scratch, hit_haystack(&entry.hit, path_query))
+        else {
+            return false;
+        };
+        entry.score = found.score;
+        entry.pinyin = found.pinyin;
+        true
     });
+}
+
+/// `hits` (in score order) with the exact matches of `text` first, then the others, and how many
+/// the others are. Exact uses the hybrid matcher so contiguous pinyin matches count as exact
+/// (main results) rather than similar.
+fn exact_first(
+    hits: Vec<Arc<SearchHit>>,
+    text: &str,
+    scratch: &mut MatchScratch,
+) -> (Vec<Arc<SearchHit>>, usize) {
+    let path = is_path_query(text);
+    let matcher = HybridMatcher::new(text, NameMatch::Exact, path);
+    let (mut exact, similar): (Vec<_>, Vec<_>) = hits
+        .into_iter()
+        .partition(|hit| matcher.is_match(scratch, hit_haystack(hit, path)));
     let count = similar.len();
     exact.extend(similar);
     (exact, count)
@@ -490,15 +686,23 @@ fn reparse(nucleo: &mut Nucleo<Arc<SearchHit>>, query: &str, append: bool) {
     );
 }
 
-fn snapshot(nucleo: &Nucleo<Arc<SearchHit>>, a: &Active, searching: bool) -> SearchResults {
+fn snapshot(
+    nucleo: &Nucleo<Arc<SearchHit>>,
+    a: &Active,
+    pinyin_hits: &[PinyinHit],
+    matcher: Option<&HybridMatcher>,
+    scratch: &mut MatchScratch,
+    searching: bool,
+) -> SearchResults {
+    let path_query = is_path_query(&a.query.text);
     let snap = nucleo.snapshot();
     // Blank query: nucleo would match everything; show nothing instead. Filters alone list what
     // passed them.
-    let (hits, matched) = if a.query.is_empty() {
+    let (mut hits, mut total) = if a.query.is_empty() {
         (Vec::new(), 0)
     } else {
-        let matched = snap.matched_item_count();
-        let take = matched.min(MAX_HITS as u32);
+        let total = snap.matched_item_count();
+        let take = total.min(MAX_HITS as u32);
         let mut hits: Vec<Arc<SearchHit>> = snap
             .matched_items(0..take)
             .map(|item| Arc::clone(item.data))
@@ -508,11 +712,38 @@ fn snapshot(nucleo: &Nucleo<Arc<SearchHit>>, a: &Active, searching: bool) -> Sea
         if a.query.text.trim().is_empty() && a.query.content_needle().is_none() {
             hits.sort_by_key(|h| std::cmp::Reverse(h.entry.modified));
         }
-        (hits, matched)
+        (hits, total)
     };
+    if let Some(matcher) = matcher {
+        // A negated term can also exclude by pinyin (`2026 !bg`): drop such literal hits too and
+        // keep `total` in sync with the dropped items.
+        if matcher.has_pinyin_negation() {
+            let before = hits.len();
+            hits.retain(|hit| !matcher.is_excluded_by_pinyin(hit_haystack(hit, path_query)));
+            let dropped = before.saturating_sub(hits.len());
+            total = total.saturating_sub(u32::try_from(dropped).unwrap_or(u32::MAX));
+        }
+        // Literal hits stay first; pinyin hits not already listed follow sorted by score.
+        let mut known: std::collections::HashSet<*const SearchHit> =
+            hits.iter().map(Arc::as_ptr).collect();
+        let mut extra: Vec<(&PinyinHit, Arc<SearchHit>)> = Vec::new();
+        for entry in pinyin_hits {
+            if !entry.pinyin
+                || matcher.is_excluded_by_pinyin(hit_haystack(&entry.hit, path_query))
+                || !known.insert(Arc::as_ptr(&entry.hit))
+            {
+                continue;
+            }
+            extra.push((entry, Arc::clone(&entry.hit)));
+        }
+        extra.sort_by_key(|entry| std::cmp::Reverse(entry.0.score));
+        total = total.saturating_add(u32::try_from(extra.len()).unwrap_or(u32::MAX));
+        hits.extend(extra.into_iter().map(|(_, hit)| hit));
+    }
+    hits.truncate(MAX_HITS);
     let similar_wanted = a.query.names == NameMatch::Similar && !a.query.text.trim().is_empty();
     let (hits, similar) = if similar_wanted {
-        exact_first(hits, &a.query.text)
+        exact_first(hits, &a.query.text, scratch)
     } else {
         (hits, 0)
     };
@@ -521,7 +752,7 @@ fn snapshot(nucleo: &Nucleo<Arc<SearchHit>>, a: &Active, searching: bool) -> Sea
         generation: a.generation,
         root: a.root.clone(),
         hits: Arc::new(hits),
-        matched,
+        matched: total,
         scanned: p.scanned.load(Ordering::Relaxed),
         errors: p.errors.load(Ordering::Relaxed),
         searching,
@@ -545,6 +776,7 @@ fn spawn_walk(
     fs: Arc<dyn Fs>,
     spec: WalkSpec,
     injector: Injector<Arc<SearchHit>>,
+    non_ascii_tx: flume::Sender<Arc<SearchHit>>,
     notify: Notify,
 ) -> Walk {
     let cancel = Arc::new(AtomicBool::new(false));
@@ -556,7 +788,7 @@ fn spawn_walk(
     let spawned = std::thread::Builder::new()
         .name("search-walk".into())
         .spawn(move || {
-            walk_tree(&fs, &spec, &injector, &cancel, &progress);
+            walk_tree(&fs, &spec, &injector, &non_ascii_tx, &cancel, &progress);
             progress.done.store(true, Ordering::Release);
             notify();
         });
@@ -567,8 +799,17 @@ fn spawn_walk(
     walk
 }
 
-fn push_hit(injector: &Injector<Arc<SearchHit>>, hit: SearchHit) {
-    injector.push(Arc::new(hit), |hit, cols| {
+/// Pushes `hit` to nucleo, and sends non-ASCII hits to the pinyin side track as well.
+fn push_hit(
+    injector: &Injector<Arc<SearchHit>>,
+    non_ascii_tx: &flume::Sender<Arc<SearchHit>>,
+    hit: SearchHit,
+) {
+    let hit = Arc::new(hit);
+    if !hit.rel.is_ascii() {
+        let _ = non_ascii_tx.send(Arc::clone(&hit));
+    }
+    injector.push(hit, |hit, cols| {
         cols[COL_NAME] = hit.entry.name.as_ref().into();
         cols[COL_PATH] = hit.rel.as_ref().into();
     });
@@ -580,6 +821,7 @@ fn walk_tree(
     fs: &Arc<dyn Fs>,
     spec: &WalkSpec,
     injector: &Injector<Arc<SearchHit>>,
+    non_ascii_tx: &flume::Sender<Arc<SearchHit>>,
     cancel: &Arc<AtomicBool>,
     progress: &Progress,
 ) {
@@ -611,21 +853,14 @@ fn walk_tree(
             list_threads,
             cancel,
             progress,
-            &mut |hit| push_hit(injector, hit),
+            &mut |hit| push_hit(injector, non_ascii_tx, hit),
         );
         return;
     };
-    // Name text with a content search: only open files whose name matches too.
-    let name_pattern = (!spec.query.text.trim().is_empty() && !is_path_query(&spec.query.text))
-        .then(|| {
-            nucleo::pattern::Pattern::parse(
-                &spec.query.text,
-                CaseMatching::Smart,
-                Normalization::Smart,
-            )
-        });
-    let mut name_matcher = nucleo::Matcher::default();
-    let mut buf = Vec::new();
+    // Name text with a content search: only open files whose name matches too (pinyin included).
+    let name_matcher = (!spec.query.text.trim().is_empty() && !is_path_query(&spec.query.text))
+        .then(|| HybridMatcher::new(&spec.query.text, spec.query.names, false));
+    let mut name_scratch = MatchScratch::plain();
     std::thread::scope(|scope| {
         let (tx, rx) = flume::bounded::<SearchHit>(1024);
         for _ in 0..read_threads {
@@ -640,7 +875,7 @@ fn walk_tree(
                     progress.read.fetch_add(1, Ordering::Relaxed);
                     if let Some(line) = found {
                         hit.snippet = Some(Arc::from(line));
-                        push_hit(injector, hit);
+                        push_hit(injector, non_ascii_tx, hit);
                     }
                 }
             });
@@ -657,12 +892,8 @@ fn walk_tree(
                 if !crate::content::worth_reading(&hit.entry) {
                     return;
                 }
-                if let Some(p) = &name_pattern
-                    && p.score(
-                        nucleo::Utf32Str::new(&hit.entry.name, &mut buf),
-                        &mut name_matcher,
-                    )
-                    .is_none()
+                if let Some(name_matcher) = &name_matcher
+                    && !name_matcher.is_match(&mut name_scratch, &hit.entry.name)
                 {
                     return;
                 }
@@ -971,6 +1202,152 @@ mod tests {
             (rels(&r), r.similar),
             (vec![r"tools\validrive.exe".to_owned()], 1)
         );
+    }
+
+    fn sorted_rels(r: &SearchResults) -> Vec<String> {
+        let mut found = rels(r);
+        found.sort();
+        found
+    }
+
+    /// Pinyin search inside the current folder: full/initials/path queries, pinyin exclusions
+    /// and `content:` combined with a pinyin file name all find Chinese names.
+    #[test]
+    fn pinyin_matches_names_and_paths() {
+        let fs = FakeFs::new();
+        fs.insert_dir(
+            r"C:\q",
+            vec![
+                dir("项目"),
+                file("报告.docx"),
+                file("工作总结.txt"),
+                file("2026报告.pdf"),
+                file("2026总结.txt"),
+            ],
+        );
+        fs.insert_dir(r"C:\q\项目", vec![file("报告.docx")]);
+        let (sink, rx) = collect();
+        let svc = SearchService::new(Arc::clone(&fs) as Arc<dyn Fs>, sink);
+        let g = svc.start(PathBuf::from(r"C:\q"), false, "bg", Clock::default());
+        assert_eq!(
+            sorted_rels(&settle(&rx, g)),
+            [r"2026报告.pdf", r"报告.docx", r"项目\报告.docx"]
+        );
+        let g = svc.set_query("baogao", Clock::default());
+        assert_eq!(
+            sorted_rels(&settle(&rx, g)),
+            [r"2026报告.pdf", r"报告.docx", r"项目\报告.docx"]
+        );
+        // Path query: initials of the folder and the file together.
+        let g = svc.set_query(r"xm\bg", Clock::default());
+        assert_eq!(rels(&settle(&rx, g)), [r"项目\报告.docx"]);
+        // Literal `'bg` does not expand pinyin.
+        let g = svc.set_query("'bg", Clock::default());
+        assert!(settle(&rx, g).hits.is_empty());
+        // A negated pinyin term removes names that matched `2026` literally and updates `matched`.
+        let g = svc.set_query("2026 !bg", Clock::default());
+        let r = settle(&rx, g);
+        assert_eq!(rels(&r), ["2026总结.txt"]);
+        assert_eq!(r.matched, 1);
+        // Extending a `!` exclusion loosens it (`2026 !b` → `2026 !bx`), bringing excluded items back.
+        let g = svc.set_query("2026 !b", Clock::default());
+        assert_eq!(rels(&settle(&rx, g)), ["2026总结.txt"]);
+        let g = svc.set_query("2026 !bx", Clock::default());
+        assert_eq!(
+            sorted_rels(&settle(&rx, g)),
+            ["2026总结.txt", "2026报告.pdf"]
+        );
+        // `content:` with a pinyin name: only the Chinese-named file with the word is opened.
+        let fs = FakeFs::new();
+        fs.insert_dir(
+            r"C:\cq",
+            vec![file("报告.txt"), file("2026报告.txt"), file("总结.txt")],
+        );
+        fs.set_content(r"C:\cq\报告.txt", b"please pay invoice 7".to_vec());
+        fs.set_content(r"C:\cq\2026报告.txt", b"nothing here".to_vec());
+        fs.set_content(r"C:\cq\总结.txt", b"invoice".to_vec());
+        let (sink, rx) = collect();
+        let svc = SearchService::new(fs, sink);
+        let g = svc.start(
+            PathBuf::from(r"C:\cq"),
+            false,
+            "bg content:invoice",
+            Clock::default(),
+        );
+        let r = settle(&rx, g);
+        assert!(r.contents);
+        assert_eq!(rels(&r), ["报告.txt"]);
+        // Both `报告.txt` and `2026报告.txt` match the name prefilter and are read; `总结.txt`
+        // is skipped without opening.
+        assert_eq!(r.read, 2);
+    }
+
+    /// Similar mode: pinyin matches are exact (main) results, not counted or duplicated as
+    /// similar, and they rank before fuzzy literal matches.
+    #[test]
+    fn similar_mode_keeps_pinyin_hits_as_main_results() {
+        let fs = FakeFs::new();
+        fs.insert_dir(
+            r"C:\s",
+            vec![
+                file("报告.docx"),
+                file("2026报告.pdf"),
+                file("b_a_o_g_a_o.txt"),
+            ],
+        );
+        let (sink, rx) = collect();
+        let svc = SearchService::new(fs, sink);
+        let query = |text: &str, names: NameMatch| Query {
+            names,
+            ..Query::parse(text, Clock::default())
+        };
+        let g = svc.start_parsed(
+            PathBuf::from(r"C:\s"),
+            false,
+            query("baogao", NameMatch::Similar),
+        );
+        let r = settle(&rx, g);
+        let found = rels(&r);
+        assert_eq!(r.similar, 1, "{found:?}");
+        let mut main = found[..found.len() - r.similar].to_vec();
+        main.sort();
+        assert_eq!(main, ["2026报告.pdf", "报告.docx"]);
+        assert_eq!(found.last().map(String::as_str), Some("b_a_o_g_a_o.txt"));
+    }
+
+    /// Typing one pinyin letter at a time narrows the cached side-track hits without walking
+    /// again and never loses a Chinese match.
+    #[test]
+    fn typing_pinyin_incrementally_needs_no_rewalk() {
+        let fs = FakeFs::new();
+        fs.insert_dir(
+            r"C:\t",
+            vec![
+                file("报告.docx"),
+                file("年度报告.md"),
+                file("2026报告.pdf"),
+                file("总结.txt"),
+            ],
+        );
+        let (sink, rx) = collect();
+        let svc = SearchService::new(Arc::clone(&fs) as Arc<dyn Fs>, sink);
+        let g = svc.start(PathBuf::from(r"C:\t"), false, "b", Clock::default());
+        let r = settle(&rx, g);
+        assert_eq!(
+            sorted_rels(&r),
+            [r"2026报告.pdf", r"年度报告.md", r"报告.docx"]
+        );
+        let walks = fs.read_dir_calls();
+        for prefix in ["ba", "bao", "baog", "baoga", "baogao"] {
+            let g = svc.set_query(prefix, Clock::default());
+            let r = settle(&rx, g);
+            assert_eq!(
+                sorted_rels(&r),
+                [r"2026报告.pdf", r"年度报告.md", r"报告.docx"],
+                "prefix {prefix}"
+            );
+        }
+        assert_eq!(fs.read_dir_calls(), walks, "same filters: no rewalk");
     }
 
     /// A tab that never searches has no search thread, and what it is told before its first search

@@ -1,0 +1,9 @@
+{
+  "extensions": {
+    "rs": "icons/rust.svg",
+    "toml": "icons/config.svg"
+  },
+  "names": {
+    "Cargo.lock": "icons/config.svg"
+  }
+}

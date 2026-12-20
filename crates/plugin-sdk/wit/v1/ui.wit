@@ -1,0 +1,9 @@
+package arke:plugin@1.0.0;
+
+interface ui {
+    /// 渲染面板，返回序列化的 UI 树。
+    render-panel: func(panel-id: string, ctx: string) -> result<string, string>;
+
+    /// 处理面板交互事件。
+    handle-event: func(panel-id: string, event: string) -> result<string, string>;
+}

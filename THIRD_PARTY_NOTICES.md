@@ -24,6 +24,16 @@ gpui-pre) and at <https://www.apache.org/licenses/LICENSE-2.0>
 Used unmodified from crates.io for fuzzy matching. MPL-2.0 is a file-level copyleft and is
 compatible with Arke's AGPL-3.0 license. Source is available at the link above or on crates.io.
 
+## ib-matcher (0.4)
+
+- License: MIT License
+- Copyright © Chaoses-Ib
+- Source: <https://github.com/Chaoses-Ib/ib-matcher>
+
+Used unmodified from crates.io (with the `std`, `perf` and `pinyin` features only) to match
+Chinese names by full pinyin, initials and mixed pinyin, including polyphonic characters. MIT is
+permissive and compatible with Arke's AGPL-3.0 license; the pinyin data is part of the crate.
+
 ## acadrust (0.6.9, DWG/DXF drawing parsing)
 
 - License: Mozilla Public License 2.0

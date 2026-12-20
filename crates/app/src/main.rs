@@ -58,7 +58,6 @@ mod build_info;
 mod caption;
 mod cloud_places;
 mod commands;
-mod compress_excel;
 mod crashlog;
 mod elevation;
 mod everything;
@@ -93,6 +92,10 @@ mod pdf_runtime;
 mod pdf_session;
 mod pdfium;
 mod place_names;
+mod plugin_hooks;
+mod plugin_search;
+mod plugin_theme;
+mod plugin_ui;
 mod plugins;
 mod popup;
 mod prefs;
@@ -732,6 +735,15 @@ fn app_main(mut args: Args) {
                 None
             } else {
                 shelf::default_path()
+            },
+            cx,
+        );
+        // Cloud plugins: store under %LOCALAPPDATA%\Xarke\plugins; benchmarks keep it in memory only
+        plugins::PluginService::init(
+            if bench.is_some() {
+                None
+            } else {
+                paths::local_file("plugins")
             },
             cx,
         );

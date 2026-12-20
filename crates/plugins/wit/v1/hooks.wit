@@ -1,0 +1,6 @@
+package arke:plugin@1.0.0;
+
+interface hooks {
+    /// 文件系统或导航事件发生后的异步广播。
+    on-event: func(event: string);
+}

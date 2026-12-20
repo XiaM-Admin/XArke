@@ -60,6 +60,22 @@ impl Drop for ContentFilter {
     }
 }
 
+/// 插件目录过滤器结果的缓存键：代际、模型版本、排序、查询文本与激活的芯片键。
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct PluginFilterKey {
+    generation: arke_core::Gen,
+    version: u64,
+    sorted_by: arke_core::SortSpec,
+    query: String,
+    filters: Vec<String>,
+}
+
+/// 一次插件目录过滤器求值的结果。
+pub(crate) struct PluginFiltered {
+    pub(crate) key: PluginFilterKey,
+    pub(crate) entries: Arc<Vec<Entry>>,
+}
+
 enum Found {
     /// A matching file and its place among the files read.
     Match(usize, Entry),
@@ -498,6 +514,78 @@ impl Explorer {
                     .children(buttons),
             )
             .child(self.contents_row(cursor == Some(PanelItem::Contents), cx))
+            .child(self.plugin_filter_row(cx))
+            .into_any_element()
+    }
+
+    /// 插件声明的目录过滤器以芯片形式列出；点击切换激活状态（与名称/拼音过滤正交叠加）。
+    fn plugin_filter_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.plugin_filters.is_empty() {
+            return div().into_any_element();
+        }
+        let chips = self.plugin_filters.iter().map(|filter| {
+            let key = filter.stable_id();
+            let active = self.active_plugin_filters.contains(&key);
+            let label = filter.filter.label.clone();
+            let click_key = key.clone();
+            let tip = if filter.filter.description.is_empty() {
+                format!("{} · {}", filter.plugin_name, label)
+            } else {
+                filter.filter.description.clone()
+            };
+            div()
+                .id(format!("plugin-filter-{key}"))
+                .debug_selector({
+                    let selector = format!("plugin-filter-{key}");
+                    move || selector
+                })
+                .a11y(gpui::Role::Button, label.clone())
+                .aria_toggled(crate::a11y::toggled(active))
+                .flex()
+                .items_center()
+                .h(theme::s_24())
+                .px(theme::s_8())
+                .rounded(theme::r_4())
+                .border_1()
+                .border_color(if active {
+                    theme::signal_line()
+                } else {
+                    theme::line()
+                })
+                .bg(if active {
+                    theme::signal_wash()
+                } else {
+                    theme::clear()
+                })
+                .cursor_pointer()
+                .text_size(theme::fs_12())
+                .text_color(if active {
+                    theme::text()
+                } else {
+                    theme::text_muted()
+                })
+                .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
+                .tooltip(crate::workspace::tooltip(tip))
+                .child(label)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                    cx.stop_propagation();
+                    this.toggle_plugin_filter(&click_key, cx);
+                }))
+        });
+        div()
+            .id("plugin-filter-group")
+            .a11y(gpui::Role::Group, t!("filters.plugins"))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(theme::s_8())
+            .child(
+                div()
+                    .text_size(theme::fs_12())
+                    .text_color(theme::text_subtle())
+                    .child(t!("filters.plugins").into_owned()),
+            )
+            .children(chips)
             .into_any_element()
     }
 
@@ -844,6 +932,7 @@ impl Explorer {
 
     /// Starts reading this folder's files for `query`'s content text; matches stream into the
     /// filtered list. Replacing or dropping `content_filter` stops it.
+    #[allow(clippy::too_many_lines, reason = "content filter entry strings cancel, state and read task setup")]
     pub(super) fn start_content_filter(
         &mut self,
         key: FilterKey,
@@ -887,16 +976,35 @@ impl Explorer {
         });
         self.filter_inflight = Some(key.clone());
         let fs = Arc::clone(&self.services.fs);
+        // 插件文本抽取器快照随内容过滤线程走：只对内置不支持的扩展名调用。
+        let service = crate::plugins::PluginService::global(cx);
+        let extractors = Arc::new(
+            service
+                .as_ref()
+                .map_or_else(Vec::new, |s| s.contributions().extractors),
+        );
         let (tx, rx) = flume::unbounded::<Found>();
         spawn_thread("content-filter", move || {
             let candidates: Vec<Entry> = filter_by_query(&entries, &query)
                 .unwrap_or_default()
                 .into_iter()
-                .filter(worth_reading)
+                .filter(|entry| {
+                    worth_reading(entry) || extractor_for(entry, &extractors).is_some()
+                })
                 .collect();
             total.store(candidates.len(), Ordering::Relaxed);
             let _ = tx.send(Found::Progress);
-            read_candidates(&*fs, &matcher, &dir, &candidates, &cancel, &read, &tx);
+            read_candidates(
+                &*fs,
+                &matcher,
+                &dir,
+                &candidates,
+                &cancel,
+                &read,
+                &tx,
+                service.as_ref(),
+                &extractors,
+            );
             if !cancel.load(Ordering::Relaxed) {
                 let _ = tx.send(Found::Done);
             }
@@ -938,19 +1046,293 @@ impl Explorer {
             }
         }));
     }
+
+    /// 同步插件声明的目录过滤器（修订号变化时刷新）；插件禁用/卸载后失效的激活芯片被移除并取消求值。
+    pub(super) fn sync_plugin_filters(&mut self, cx: &mut Context<Self>) {
+        let service = crate::plugins::PluginService::global(cx);
+        let revision = service
+            .as_ref()
+            .map_or(0, crate::plugins::PluginService::revision);
+        if self.plugin_filters_revision == Some(revision) {
+            return;
+        }
+        self.plugin_filters_revision = Some(revision);
+        let contributions = service.as_ref().map_or_else(
+            crate::plugins::PluginContributions::default,
+            crate::plugins::PluginService::contributions,
+        );
+        self.plugin_filters = contributions.filters;
+        let keys: std::collections::BTreeSet<String> = self
+            .plugin_filters
+            .iter()
+            .map(crate::plugins::PluginFilterContribution::stable_id)
+            .collect();
+        let before = self.active_plugin_filters.len();
+        self.active_plugin_filters.retain(|key| keys.contains(key));
+        if self.active_plugin_filters.len() != before {
+            if let Some(cancel) = self.plugin_filter_cancel.take() {
+                cancel.store(true, Ordering::SeqCst);
+            }
+            self.plugin_filter_results = None;
+            self.plugin_filter_inflight = None;
+            self.plugin_filter_task = None;
+            self.plugin_filter_serial += 1;
+        }
+    }
+
+    /// 当前激活插件过滤器对应的求值键；搜索模式、列视图、无模型或没有激活过滤器时为 `None`。
+    pub(super) fn plugin_filter_key(&self) -> Option<PluginFilterKey> {
+        if self.search_mode || self.active_plugin_filters.is_empty() {
+            return None;
+        }
+        let model = self.model.as_ref()?;
+        let filters: Vec<String> = self
+            .plugin_filters
+            .iter()
+            .map(crate::plugins::PluginFilterContribution::stable_id)
+            .filter(|key| self.active_plugin_filters.contains(key))
+            .collect();
+        if filters.is_empty() {
+            return None;
+        }
+        Some(PluginFilterKey {
+            generation: model.generation,
+            version: model.version,
+            sorted_by: model.sorted_by,
+            query: self.query.clone(),
+            filters,
+        })
+    }
+
+    /// 切换插件过滤器芯片：更新激活集合，立即取消旧求值并重新在后台求值。
+    pub(crate) fn toggle_plugin_filter(&mut self, key: &str, cx: &mut Context<Self>) {
+        if !self.active_plugin_filters.remove(key) {
+            self.active_plugin_filters.insert(key.to_owned());
+        }
+        if let Some(cancel) = self.plugin_filter_cancel.take() {
+            cancel.store(true, Ordering::SeqCst);
+        }
+        self.plugin_filter_results = None;
+        self.plugin_filter_inflight = None;
+        self.plugin_filter_task = None;
+        self.plugin_filter_serial += 1;
+        self.ensure_plugin_filters(cx);
+        if let Some(view) = self.view() {
+            self.selection.retain_visible(&view);
+            self.click_select = None;
+        }
+        self.resolve_cursor();
+        cx.notify();
+    }
+
+    /// 确保当前目录的插件过滤器正在求值或已有最新结果；超时、报错或禁用时静默降级为不过滤。
+    pub(super) fn ensure_plugin_filters(&mut self, cx: &mut Context<Self>) {
+        let Some(key) = self.plugin_filter_key() else {
+            if let Some(cancel) = self.plugin_filter_cancel.take() {
+                cancel.store(true, Ordering::SeqCst);
+            }
+            self.plugin_filter_task = None;
+            self.plugin_filter_inflight = None;
+            self.plugin_filter_results = None;
+            return;
+        };
+        if self
+            .plugin_filter_results
+            .as_ref()
+            .is_some_and(|result| result.key == key)
+            || self.plugin_filter_inflight.as_ref() == Some(&key)
+        {
+            return;
+        }
+        let Some(service) = crate::plugins::PluginService::global(cx) else {
+            return;
+        };
+        let Some(model) = self.model.as_ref() else {
+            return;
+        };
+        let entries = Arc::clone(&model.entries);
+        let dir = model.path.clone();
+        let query_text = self.query.clone();
+        let active: Vec<crate::plugins::PluginFilterContribution> = self
+            .plugin_filters
+            .iter()
+            .filter(|filter| self.active_plugin_filters.contains(&filter.stable_id()))
+            .cloned()
+            .collect();
+        if active.is_empty() {
+            return;
+        }
+        if let Some(cancel) = self.plugin_filter_cancel.take() {
+            cancel.store(true, Ordering::SeqCst);
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.plugin_filter_cancel = Some(Arc::clone(&cancel));
+        self.plugin_filter_serial += 1;
+        let serial = self.plugin_filter_serial;
+        self.plugin_filter_inflight = Some(key.clone());
+        self.plugin_filter_task = Some(cx.spawn(async move |this, cx| {
+            let worker = service.clone();
+            let eval_key = key.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    evaluate_plugin_filters(
+                        &worker,
+                        &dir,
+                        &entries,
+                        &query_text,
+                        &active,
+                        &cancel,
+                    )
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.plugin_filter_serial != serial
+                    || this.plugin_filter_inflight.as_ref() != Some(&eval_key)
+                {
+                    return;
+                }
+                this.plugin_filter_inflight = None;
+                this.plugin_filter_task = None;
+                if this.plugin_filter_key().as_ref() == Some(&eval_key) {
+                    this.plugin_filter_results = Some(PluginFiltered {
+                        key: eval_key,
+                        entries: Arc::new(result),
+                    });
+                    if let Some(view) = this.view() {
+                        this.selection.retain_visible(&view);
+                        this.click_select = None;
+                    }
+                    this.resolve_cursor();
+                }
+                cx.notify();
+            });
+        }));
+    }
+}
+
+/// 后台求值启用的插件过滤器：对每个插件一次性批量调用 `match-filter`（500 ms 超时）；
+/// 不适用（扩展名/目标类型不符）的条目视为通过，超时或失败时该插件整体降级为不过滤。
+fn evaluate_plugin_filters(
+    service: &crate::plugins::PluginService,
+    dir: &std::path::Path,
+    entries: &[Entry],
+    query_text: &str,
+    active: &[crate::plugins::PluginFilterContribution],
+    cancel: &Arc<AtomicBool>,
+) -> Vec<Entry> {
+    // 先与内置名称/拼音过滤正交叠加，再套用插件过滤器谓词。
+    let base: Vec<Entry> = if query_text.trim().is_empty() {
+        entries.to_vec()
+    } else {
+        let parsed = Query::parse(query_text, crate::win::clock());
+        if parsed.is_empty() {
+            entries.to_vec()
+        } else {
+            filter_by_query(entries, &parsed).unwrap_or_else(|| entries.to_vec())
+        }
+    };
+    let mut keep: Vec<bool> = vec![true; base.len()];
+    // 按插件分组：同一插件的多个激活过滤器共享一次批量调用。
+    let mut plugins: Vec<&str> = Vec::new();
+    for filter in active {
+        if !plugins.contains(&filter.plugin_id.as_str()) {
+            plugins.push(filter.plugin_id.as_str());
+        }
+    }
+    for plugin_id in plugins {
+        let plugin_filters: Vec<&crate::plugins::PluginFilterContribution> = active
+            .iter()
+            .filter(|filter| filter.plugin_id == plugin_id)
+            .collect();
+        let mut indices = Vec::new();
+        let mut files = Vec::new();
+        for (ix, entry) in base.iter().enumerate() {
+            if !keep[ix] || cancel.load(Ordering::Relaxed) {
+                continue;
+            }
+            let is_dir = entry.is_dir_like();
+            let ext = entry_extension(entry);
+            let applicable = plugin_filters
+                .iter()
+                .any(|filter| arke_plugins::filter_matches(&filter.filter, is_dir, ext));
+            if applicable {
+                indices.push(ix);
+                files.push(super::plugin_columns::file_ref(dir, entry));
+            }
+        }
+        if files.is_empty() {
+            continue;
+        }
+        match service.match_filter_blocking(
+            plugin_id,
+            &files,
+            arke_plugins::SEARCH_QUERY_TIMEOUT,
+            cancel,
+        ) {
+            Ok(verdicts) if verdicts.len() == files.len() => {
+                for (ix, verdict) in indices.into_iter().zip(verdicts) {
+                    if !verdict {
+                        keep[ix] = false;
+                    }
+                }
+            }
+            Ok(_) => {
+                log::debug!("plugin filter {plugin_id}: verdict count mismatch, keeping all");
+            }
+            Err(err) => {
+                log::debug!("plugin filter {plugin_id} unavailable: {err}");
+            }
+        }
+    }
+    base.into_iter()
+        .zip(keep)
+        .filter(|(_, keep)| *keep)
+        .map(|(entry, _)| entry)
+        .collect()
+}
+
+/// 条目的扩展名（目录或无扩展名时为 `None`）。
+fn entry_extension(entry: &Entry) -> Option<&str> {
+    if entry.is_dir_like() {
+        return None;
+    }
+    let ext = entry.extension();
+    (!ext.is_empty()).then_some(ext)
+}
+
+/// 匹配该条目的文本抽取器：仅限本地普通文件、大小 1..=4 MiB。
+fn extractor_for<'a>(
+    entry: &Entry,
+    extractors: &'a [crate::plugins::PluginTextExtractorContribution],
+) -> Option<&'a crate::plugins::PluginTextExtractorContribution> {
+    if entry.kind != arke_core::EntryKind::File
+        || entry.is_cloud_placeholder()
+        || entry.size == 0
+        || entry.size > arke_plugins::MAX_EXTRACT_TEXT_BYTES as u64
+    {
+        return None;
+    }
+    let ext = entry_extension(entry);
+    extractors
+        .iter()
+        .find(|extractor| arke_plugins::text_extractor_matches(&extractor.extractor, ext))
 }
 
 /// Reads `candidates` (files in `dir`) for `matcher`, sending matches and progress to `tx`. On a
 /// file server each file waits on a round trip: several are read at once. Matches carry their
 /// place in the folder, so the list keeps the folder's order.
+#[allow(clippy::too_many_arguments, reason = "candidate reader needs shared progress, cancel and extractor config")]
 fn read_candidates(
     fs: &dyn arke_core::Fs,
     matcher: &ContentMatcher,
     dir: &std::path::Path,
     candidates: &[Entry],
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
     read: &AtomicUsize,
     tx: &flume::Sender<Found>,
+    service: Option<&crate::plugins::PluginService>,
+    extractors: &[crate::plugins::PluginTextExtractorContribution],
 ) {
     let readers = if arke_core::fs::is_network_path(dir) {
         NET_READERS
@@ -971,7 +1353,32 @@ fn read_candidates(
                     if cancel.load(Ordering::Relaxed) {
                         return;
                     }
-                    let hit = matcher.find_in(fs, &dir.join(&*entry.name), cancel);
+                    let path = dir.join(&*entry.name);
+                    let hit = if worth_reading(entry) {
+                        matcher.find_in(fs, &path, cancel.as_ref())
+                    } else if let Some(ext) = extractor_for(entry, extractors) {
+                        // 内置不支持的扩展名：交给匹配的文本抽取器（1 s 超时），失败回退忽略。
+                        if let Some(service) = service
+                            && let Ok(text) = service.extract_text_blocking(
+                                &ext.plugin_id,
+                                &super::plugin_columns::file_ref(dir, entry),
+                                arke_plugins::EXTRACT_TEXT_TIMEOUT,
+                                cancel,
+                            )
+                        {
+                            matcher.find_in_text(&text)
+                        } else {
+                            log::debug!(
+                                "text extractor {} ({}) skipped {}",
+                                ext.extractor.id,
+                                ext.plugin_name,
+                                entry.name
+                            );
+                            None
+                        }
+                    } else {
+                        None
+                    };
                     read.fetch_add(1, Ordering::Relaxed);
                     if hit.is_some() {
                         let _ = tx.send(Found::Match(at, entry.clone()));
@@ -1061,13 +1468,26 @@ fn switch_look(on: bool, usable: bool) -> impl IntoElement {
 
 #[cfg(test)]
 impl Explorer {
-    /// The search panel's bounds and `facet`'s button, as last drawn.
+    /// 搜索面板的 bounds 和 `facet` 的按钮，取上一帧绘制值。
     pub(crate) fn panel_geometry_for_test(
         &self,
         facet: Facet,
     ) -> (Option<Bounds<Pixels>>, Option<Bounds<Pixels>>) {
         let g = self.panel_geometry.borrow();
         (g.panel, g.buttons[facet_slot(facet)])
+    }
+
+    /// 当前已同步的插件过滤器稳定键（`plugin:<plugin_id>:<filter_id>`）。
+    pub(crate) fn plugin_filter_keys_for_test(&self) -> Vec<String> {
+        self.plugin_filters
+            .iter()
+            .map(crate::plugins::PluginFilterContribution::stable_id)
+            .collect()
+    }
+
+    /// 插件过滤器求值结束（结果已落地，或已降级）。
+    pub(crate) fn plugin_filter_done_for_test(&self) -> bool {
+        self.plugin_filter_inflight.is_none() && self.plugin_filter_results.is_some()
     }
 }
 

@@ -28,12 +28,6 @@ use std::time::{Duration, Instant};
 use arke_core::archive::{
     self, ExtractOptions, ExtractProgress, ExtractSummary, archive_kind, folder_name_for,
 };
-use arke_core::excel_compress::{
-    self, ExcelCompressError, ExcelCompressSummary, ExcelOptions, ExcelProgress,
-};
-use arke_core::image_convert::{
-    self, ConvertError, ConvertFormat, ConvertProgress, ConvertSummary,
-};
 use arke_core::pdf_merge;
 use gpui::{
     AnimationExt, AnyElement, AnyWindowHandle, App, Bounds, ClickEvent, Context, ElementId,
@@ -49,9 +43,7 @@ use super::ops::{
 use super::{AppEvent, Explorer, ExplorerEvent, Refresh, ViewDetails, ViewMode, spawn_thread};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::compress_excel::ExcelChoice;
 use crate::media::MenuIcon;
-use crate::plugins::{self, PluginId};
 use crate::settings::SettingsStore;
 
 use crate::shell::{OpProgress, ShellMenu, ShellMenuEntry};
@@ -64,13 +56,10 @@ mod parts;
 use crate::theme::{self, UiFont as _};
 pub(crate) use parts::ShellMenuEvent;
 
-/// Which plugin-backed entries the context menu may include, read from the plugin switches
-/// ("compress_excel" and "convert_image") when the menu is built. The right-click menu
-/// settings' own hide switches apply on top of these.
-#[derive(Clone, Copy)]
+/// 已按当前选中匹配好的插件动作（建菜单时只做清单匹配，零 WASM 调用）。
+#[derive(Clone)]
 struct MenuPlugins {
-    compress_excel: bool,
-    convert_image: bool,
+    actions: Vec<crate::plugins::PluginActionRef>,
 }
 
 actions!(
@@ -149,12 +138,10 @@ pub(crate) enum MenuCommand {
     OpenTerminal,
     /// Compress the selection into one zip.
     Compress,
-    /// Compress this Excel workbook in place (its options come first, then the background job).
-    CompressExcel,
     /// Merge several images into one PDF, a page each.
     MergePdf,
-    /// Convert every selected image to this format, a new file each.
-    ConvertImage(ConvertFormat),
+    /// 插件动作：下标指向 `PluginService` 最近一次菜单匹配的动作快照。
+    PluginAction(usize),
     /// Move the selection into a new folder.
     MoveToNewFolder,
     /// Split view: copy the selection to the other pane's folder (Alt+C).
@@ -212,6 +199,8 @@ pub(crate) enum MenuCommand {
     GoToLinkTarget,
     /// Column header menu: show or hide a Details column.
     ToggleColumn(crate::prefs::Col),
+    /// 切换插件自定义列的显隐（参数为 `plugin_columns.columns` 下标）。
+    TogglePluginColumn(usize),
     /// Column header menu: put the columns back in their default order.
     ResetColumnOrder,
     /// Folder on the network: add to or remove from whole-PC search. Local folder: exclude or
@@ -272,9 +261,10 @@ const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::Undo => Icon::Undo,
         C::Redo => Icon::Redo,
         C::OpenTerminal => Icon::Terminal,
-        C::Compress | C::CompressExcel => Icon::Zip,
+        C::Compress => Icon::Zip,
         C::MergePdf => Icon::MergePdf,
-        C::SetBackground | C::ConvertImage(_) => Icon::Image,
+        C::SetBackground => Icon::Image,
+        C::PluginAction(_) => Icon::Bolt,
         C::Refresh => Icon::Refresh,
         C::ViewDetails => Icon::ViewList,
         C::ViewIcons => Icon::ViewGrid,
@@ -1296,28 +1286,6 @@ impl ContextMenu {
             .collect()
     }
 
-    /// Test helper: the item labels of Arke's own top-level submenu with `label`.
-    #[cfg(test)]
-    pub(crate) fn own_submenu_for_test(&self, label: &str) -> Option<Vec<String>> {
-        self.entries.iter().find_map(|entry| match entry {
-            MenuEntry::Submenu {
-                label: own,
-                children,
-                shell: false,
-                ..
-            } if own.as_ref() == label => Some(
-                children
-                    .iter()
-                    .filter_map(|c| match c {
-                        MenuEntry::Item(i) => Some(i.label.to_string()),
-                        _ => None,
-                    })
-                    .collect(),
-            ),
-            _ => None,
-        })
-    }
-
     /// Test helper: labels at `level`.
     #[cfg(test)]
     pub(crate) fn labels_at(&self, level: usize) -> Vec<String> {
@@ -1465,9 +1433,6 @@ pub(crate) struct ExtractJob {
     /// The folder each new file or folder goes in, and that name (lowercase): taken for the jobs
     /// queued after it, before it exists.
     claims: Vec<(PathBuf, String)>,
-    /// The file an in-place job rewrites (Excel compression). Refuses a second run on the same
-    /// file while this one is in flight; the jobs that make a new file leave it `None`.
-    source: Option<PathBuf>,
 }
 
 /// What an archive job does, for its progress center entry and its toast.
@@ -1476,10 +1441,6 @@ pub(crate) enum ArchiveKind {
     Extract,
     Compress,
     MergePdf,
-    /// Images converted to another format, a new file each.
-    ConvertImage,
-    /// An in-place workbook compression (`.xlsx`): the panel's options, no new file.
-    CompressExcel,
 }
 
 impl ArchiveKind {
@@ -1489,8 +1450,6 @@ impl ArchiveKind {
             Self::Extract => "op.extract",
             Self::Compress => "op.compress",
             Self::MergePdf => "op.merge_pdf",
-            Self::ConvertImage => "op.convert_image",
-            Self::CompressExcel => "op.compress_excel",
         }
     }
 }
@@ -1762,6 +1721,10 @@ impl Explorer {
 
     /// The menu for the selected items (or the folder background), with its Windows menu and
     /// pinned commands' sources asked for.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the context menu is one long build sequence: targets, plugin actions, entries"
+    )]
     fn make_context_menu(
         &mut self,
         position: Point<Pixels>,
@@ -1786,13 +1749,21 @@ impl Explorer {
             .map(|e| t!("menu.redo_op", op = t!(e.verb)).into_owned());
         let (hidden, order, plugin_entries) = {
             let settings = &SettingsStore::global(cx).read(cx).settings;
+            let selection: Vec<arke_plugins::SelectionItem> = targets
+                .iter()
+                .map(|(path, is_dir)| arke_plugins::SelectionItem::new(*is_dir, path))
+                .collect();
+            let actions = if self.search_mode {
+                Vec::new()
+            } else {
+                crate::plugins::PluginService::global(cx).map_or_else(Vec::new, |service| {
+                    service.matching_actions(&selection, &settings.menu_hidden)
+                })
+            };
             (
                 settings.menu_hidden.clone(),
                 crate::menu_order::ranks(&settings.menu_order),
-                MenuPlugins {
-                    compress_excel: plugins::enabled(PluginId::CompressExcel, settings),
-                    convert_image: plugins::enabled(PluginId::ConvertImage, settings),
-                },
+                MenuPlugins { actions },
             )
         };
         let apps = open_with_list(&SettingsStore::global(cx).read(cx).settings);
@@ -2019,67 +1990,6 @@ impl Explorer {
         }
     }
 
-    /// The formats a selection can be converted to: every target when every target is an image
-    /// Arke reads, less those every target already is. Empty when the selection can't convert.
-    fn convert_targets(targets: &[(PathBuf, bool)]) -> Vec<ConvertFormat> {
-        let convertible = !targets.is_empty()
-            && targets.iter().all(|(path, dir)| {
-                !*dir
-                    && path.file_name().is_some_and(|name| {
-                        image_convert::can_convert_name(&name.to_string_lossy())
-                    })
-            });
-        if !convertible {
-            return Vec::new();
-        }
-        ConvertFormat::ALL
-            .into_iter()
-            .filter(|format| {
-                targets.iter().any(|(path, _)| {
-                    let extension = path
-                        .extension()
-                        .and_then(|ext| ext.to_str())
-                        .unwrap_or_default();
-                    !format.matches_extension(extension)
-                })
-            })
-            .collect()
-    }
-
-    /// "Convert format": the target formats, each a row.
-    fn convert_submenu(formats: Vec<ConvertFormat>) -> MenuEntry {
-        use MenuCommand as C;
-        let mut children: Vec<MenuEntry> = formats
-            .into_iter()
-            .map(|format| {
-                let (name, label) = match format {
-                    ConvertFormat::Png => ("convert_png", t!("menu.convert_png")),
-                    ConvertFormat::Jpeg => ("convert_jpeg", t!("menu.convert_jpeg")),
-                    ConvertFormat::WebP => ("convert_webp", t!("menu.convert_webp")),
-                    ConvertFormat::Bmp => ("convert_bmp", t!("menu.convert_bmp")),
-                    ConvertFormat::Tiff => ("convert_tiff", t!("menu.convert_tiff")),
-                    ConvertFormat::Ico => ("convert_ico", t!("menu.convert_ico")),
-                };
-                item(lab(name, label), None, C::ConvertImage(format))
-            })
-            .collect();
-        decorate(&mut children);
-        let label = t!("menu.convert_image");
-        let access = own_access("convert_image", &label, None);
-        MenuEntry::Submenu {
-            label: label.into(),
-            access,
-            enabled: true,
-            icon: None,
-            glyph: Some(Icon::Image),
-            children,
-            shell: false,
-            lazy: None,
-            key: Some("convert_image"),
-            pin: None,
-        }
-    }
-
     #[allow(
         clippy::too_many_lines,
         reason = "One section per menu kind (background, single, multi), listed top to bottom as on screen"
@@ -2254,21 +2164,10 @@ impl Explorer {
                 C::ExtractHere,
             ));
         }
-        // Images Arke can read: write a copy in another format beside each source. A target every
-        // source already is isn't offered. Search results may span folders: no conversion there.
-        let converts = if self.search_mode || !plugin_entries.convert_image {
-            Vec::new()
-        } else {
-            Self::convert_targets(targets)
-        };
+        // Search results may span folders: no conversion there (images are handled by plugins).
         let backdrop = single && !*is_dir && is_backdrop_image(&name);
-        if !converts.is_empty() || backdrop {
-            entries.push(MenuEntry::Separator);
-        }
-        if !converts.is_empty() {
-            entries.push(Self::convert_submenu(converts));
-        }
         if backdrop {
+            entries.push(MenuEntry::Separator);
             entries.push(item(
                 lab("set_bg", t!("menu.set_background")),
                 None,
@@ -2297,21 +2196,6 @@ impl Explorer {
                 None,
                 C::Compress,
             ));
-            // A single workbook is compressed in place: its label names no file, the row keeps
-            // the one that was right-clicked (the options panel asks for the rest).
-            let xlsx = single
-                && !*is_dir
-                && path
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("xlsx"));
-            if xlsx && plugin_entries.compress_excel {
-                entries.push(item(
-                    lab("compress_excel", t!("menu.compress_excel")),
-                    None,
-                    C::CompressExcel,
-                ));
-            }
             // Every selected item an image Arke can read: one PDF, a page each.
             let images = !single
                 && targets.iter().all(|(path, dir)| {
@@ -2429,6 +2313,55 @@ impl Explorer {
                 true,
             )
         });
+        // 插件动作（纯清单匹配）：按 group 归入子菜单，其余作为一级菜单项。
+        if !plugin_entries.actions.is_empty() {
+            entries.push(MenuEntry::Separator);
+            let mut ungrouped: Vec<MenuEntry> = Vec::new();
+            let mut grouped: Vec<(String, Vec<MenuEntry>)> = Vec::new();
+            for (ix, plugin_action) in plugin_entries.actions.iter().enumerate() {
+                let entry = MenuEntry::Item(MenuItem {
+                    label: SharedString::from(plugin_action.label.clone()),
+                    access: None,
+                    shortcut: None,
+                    command: C::PluginAction(ix),
+                    enabled: true,
+                    icon: None,
+                    glyph: Some(Icon::Bolt),
+                    checked: false,
+                    bold: false,
+                    danger: false,
+                    pin: None,
+                    verb: None,
+                });
+                match &plugin_action.group {
+                    Some(group) => {
+                        if let Some((_, children)) = grouped.iter_mut().find(|(g, _)| g == group) {
+                            children.push(entry);
+                        } else {
+                            grouped.push((group.clone(), vec![entry]));
+                        }
+                    }
+                    None => ungrouped.push(entry),
+                }
+            }
+            entries.extend(ungrouped);
+            for (group, children) in grouped {
+                let label: SharedString = SharedString::from(group);
+                let access = own_access("plugin_group", &label, None);
+                entries.push(MenuEntry::Submenu {
+                    label,
+                    access,
+                    enabled: true,
+                    icon: None,
+                    glyph: Some(Icon::Bolt),
+                    children,
+                    shell: false,
+                    lazy: None,
+                    key: None,
+                    pin: None,
+                });
+            }
+        }
         entries.extend([
             item(
                 lab("reveal", t!("menu.reveal_in_explorer")),
@@ -2874,25 +2807,18 @@ impl Explorer {
             }
             C::OpenTerminal => self.open_terminal(&targets, cx),
             C::Compress => self.start_compress(&targets, cx),
-            C::CompressExcel => {
-                // The panel is the workspace's (like the batch rename dialog): the file is here,
-                // `targets.first()`, and the options come back to this pane from there. A menu
-                // opened before the plugin was turned off does nothing.
-                if plugins::enabled(
-                    PluginId::CompressExcel,
-                    &SettingsStore::global(cx).read(cx).settings,
-                ) && let Some((path, false)) = targets.first()
-                {
-                    cx.emit(ExplorerEvent::CompressExcel { path: path.clone() });
-                }
-            }
             C::MergePdf => self.start_merge_pdf(&targets, cx),
-            C::ConvertImage(format) => {
-                if plugins::enabled(
-                    PluginId::ConvertImage,
-                    &SettingsStore::global(cx).read(cx).settings,
-                ) {
-                    self.start_convert(&targets, format, cx);
+            C::PluginAction(ix) => {
+                // 菜单可能开到一半插件被禁用：运行前按 `action_at` 快照 + 启用态二次校验。
+                if let Some(action) = crate::plugins::PluginService::global(cx)
+                    .and_then(|service| service.action_at(ix))
+                {
+                    let files: Vec<PathBuf> = targets.iter().map(|(p, _)| p.clone()).collect();
+                    cx.emit(ExplorerEvent::PluginAction {
+                        plugin_id: action.plugin_id,
+                        action_id: action.action_id,
+                        files,
+                    });
                 }
             }
             C::MoveToNewFolder => self.move_into_new_folder(cx),
@@ -2989,6 +2915,32 @@ impl Explorer {
                         |st| {
                             if let Some(on) = col.setting(st) {
                                 *on = !*on;
+                            }
+                        },
+                        cx,
+                    );
+                });
+            }
+            C::TogglePluginColumn(ix) => {
+                let Some(key_string) = self
+                    .plugin_columns
+                    .columns
+                    .get(ix)
+                    .map(|def| def.key().key())
+                else {
+                    return;
+                };
+                SettingsStore::global(cx).update(cx, |store, cx| {
+                    store.update(
+                        |st| {
+                            if let Some(pos) = st
+                                .plugin_columns_hidden
+                                .iter()
+                                .position(|k| k == &key_string)
+                            {
+                                st.plugin_columns_hidden.remove(pos);
+                            } else {
+                                st.plugin_columns_hidden.push(key_string);
                             }
                         },
                         cx,
@@ -3281,9 +3233,24 @@ impl Explorer {
                 })
             })
             .collect();
+        // 已启用插件声明的自定义列：全部列出，勾选状态来自设置持久化。
+        let plugin_entries: Vec<MenuEntry> = self
+            .plugin_columns
+            .columns
+            .iter()
+            .enumerate()
+            .map(|(ix, def)| {
+                let label = def.column.label.clone();
+                MenuEntry::Item(MenuItem {
+                    checked: crate::prefs::plugin_column_shown(&def.key().key()),
+                    ..action(label, MenuCommand::TogglePluginColumn(ix), true)
+                })
+            })
+            .collect();
+        entries.extend(plugin_entries);
         entries.push(MenuEntry::Separator);
         entries.push(item_if(
-            crate::prefs::order() != Col::MOVABLE,
+            !crate::prefs::order_is_default(),
             lab("reset_cols", t!("menu.reset_column_order")),
             None,
             MenuCommand::ResetColumnOrder,
@@ -3719,7 +3686,6 @@ impl Explorer {
                 ops,
                 progress: ExtractProgress::default(),
                 claims: claim.into_iter().collect(),
-                source: None,
             },
             "extract",
             move |shell, progress, ops| {
@@ -3781,7 +3747,6 @@ impl Explorer {
                 ops,
                 progress: ExtractProgress::default(),
                 claims: claim,
-                source: None,
             },
             "compress",
             move |shell, progress, ops| {
@@ -3841,7 +3806,6 @@ impl Explorer {
                 ops,
                 progress: ExtractProgress::default(),
                 claims: claim,
-                source: None,
             },
             "merge-pdf",
             move |_shell, progress, ops| {
@@ -3866,182 +3830,6 @@ impl Explorer {
                     name,
                     dest,
                 }
-            },
-            cx,
-        );
-    }
-
-    /// Converts the selected images to `format`, each into a new file beside its source (made
-    /// unique among the listing and this tab's queued jobs). Images already in that format are
-    /// skipped. Background, cancellable, queued with this tab's other archive jobs.
-    fn start_convert(
-        &mut self,
-        targets: &[(PathBuf, bool)],
-        format: ConvertFormat,
-        cx: &mut Context<Self>,
-    ) {
-        if !plugins::enabled(
-            PluginId::ConvertImage,
-            &SettingsStore::global(cx).read(cx).settings,
-        ) {
-            return;
-        }
-        let mut taken: HashMap<PathBuf, std::collections::HashSet<String>> = HashMap::new();
-        let mut plan: Vec<(PathBuf, PathBuf)> = Vec::new();
-        let mut claims: Vec<(PathBuf, String)> = Vec::new();
-        let mut skipped = 0u64;
-        let mut first_name = None;
-        for (path, dir) in targets {
-            if *dir {
-                continue;
-            }
-            let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
-                continue;
-            };
-            if !image_convert::can_convert_name(&name) {
-                continue;
-            }
-            first_name.get_or_insert_with(|| name.clone());
-            let extension = path
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .unwrap_or_default();
-            if format.matches_extension(extension) {
-                skipped += 1;
-                continue;
-            }
-            let Some(parent) = path.parent() else {
-                continue;
-            };
-            let entries = taken
-                .entry(parent.to_path_buf())
-                .or_insert_with(|| self.taken_names(parent));
-            let stem = path
-                .file_stem()
-                .map_or_else(|| name.clone(), |n| n.to_string_lossy().into_owned());
-            let dest_name = arke_core::path::unique_file_name(&stem, format.extension(), |n| {
-                entries.contains(n)
-            });
-            entries.insert(dest_name.to_lowercase());
-            plan.push((path.clone(), parent.join(&dest_name)));
-            claims.push((parent.to_path_buf(), dest_name.to_lowercase()));
-        }
-        let Some(first_name) = first_name else {
-            return;
-        };
-        if plan.is_empty() {
-            self.notice = Some(t!("convert.all_skipped").into_owned());
-            cx.notify();
-            return;
-        }
-        let count = plan.len();
-        let (job, ops) = crate::op_center::OpCenter::begin(
-            cx,
-            "op.convert_image",
-            Some((first_name.clone(), count)),
-        );
-        self.queue_archive_job(
-            ExtractJob {
-                name: first_name.clone(),
-                archive: None,
-                kind: ArchiveKind::ConvertImage,
-                job,
-                ops,
-                progress: ExtractProgress::default(),
-                claims,
-                source: None,
-            },
-            "convert-image",
-            move |_shell, progress, ops| {
-                let report = |p: ConvertProgress| {
-                    progress(ExtractProgress {
-                        done: p.done,
-                        total: p.total_bytes,
-                        files: p.files,
-                    });
-                };
-                let result = image_convert::convert(
-                    &plan,
-                    format,
-                    &image_convert::ConvertOptions {
-                        cancel: &ops.cancel,
-                        progress: &report,
-                    },
-                );
-                AppEvent::ConvertImagesDone {
-                    job,
-                    result,
-                    name: first_name,
-                    skipped,
-                }
-            },
-            cx,
-        );
-    }
-
-    /// Compresses the workbook at `path` in place, with the options the panel handed back: the
-    /// original is kept as a numbered `.bak` and stays untouched when the rewrite would not be
-    /// smaller. Background, cancellable, queued with this tab's other archive jobs; a second run
-    /// of the same file is refused while the first one is in flight.
-    pub(crate) fn start_compress_excel(
-        &mut self,
-        path: PathBuf,
-        choice: ExcelChoice,
-        cx: &mut Context<Self>,
-    ) {
-        // The options panel may have been opened before the plugin was turned off: its submit
-        // must not run the compression then.
-        if !plugins::enabled(
-            PluginId::CompressExcel,
-            &SettingsStore::global(cx).read(cx).settings,
-        ) {
-            return;
-        }
-        let name = path.file_name().map_or_else(
-            || "workbook.xlsx".to_owned(),
-            |n| n.to_string_lossy().into_owned(),
-        );
-        if self.extract_jobs.iter().any(|j| {
-            j.kind == ArchiveKind::CompressExcel && j.source.as_deref() == Some(path.as_path())
-        }) {
-            self.notice = Some(t!("excel.busy", name = name).into_owned());
-            cx.notify();
-            return;
-        }
-        let (job, ops) =
-            crate::op_center::OpCenter::begin(cx, "op.compress_excel", Some((name.clone(), 1)));
-        self.queue_archive_job(
-            ExtractJob {
-                name: name.clone(),
-                archive: None,
-                kind: ArchiveKind::CompressExcel,
-                job,
-                ops,
-                progress: ExtractProgress::default(),
-                claims: Vec::new(),
-                source: Some(path.clone()),
-            },
-            "compress-excel",
-            move |_shell, progress, ops| {
-                let core_progress = |p: ExcelProgress| {
-                    progress(ExtractProgress {
-                        done: p.done,
-                        total: p.total,
-                        files: p.files,
-                    });
-                };
-                let result = excel_compress::compress_in_place(
-                    &path,
-                    &ExcelOptions {
-                        cancel: &ops.cancel,
-                        progress: &core_progress,
-                        trim: choice.trim,
-                        optimize_types: choice.optimize_types,
-                        keep_hidden: choice.keep_hidden,
-                        image: choice.image,
-                    },
-                );
-                AppEvent::CompressExcelDone { job, result, name }
             },
             cx,
         );
@@ -4218,139 +4006,6 @@ impl Explorer {
         cx.notify();
     }
 
-    /// A conversion ended: the progress center entry closes, the new files are one undo step, and
-    /// a single one is selected and named like a new archive. Skips and failures are reported.
-    pub(super) fn handle_convert_done(
-        &mut self,
-        id: u64,
-        result: Result<ConvertSummary, ConvertError>,
-        name: String,
-        skipped: u64,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(job) = self.take_extract_job(id) {
-            // The count the job ends with, not the last progress tick the writer got to.
-            if let Ok(s) = &result {
-                job.ops
-                    .done
-                    .store(s.converted + s.failed, Ordering::Relaxed);
-            }
-            let state = outcome(result.as_ref().map(|s| s.cancelled));
-            crate::op_center::OpCenter::finish(cx, job.job, "op.convert_image", &state);
-        }
-        match result {
-            Err(e) => {
-                self.error = Some(t!("convert.failed", name = name, error = e).into_owned());
-            }
-            Ok(s) if s.cancelled => {
-                self.notice = Some(t!("convert.cancelled").into_owned());
-            }
-            Ok(s) if s.converted == 0 => {
-                if skipped > 0 {
-                    self.notice = Some(t!("convert.all_skipped").into_owned());
-                }
-            }
-            Ok(s) => {
-                // A clean run is in the operation center only; skips and failures are worth a toast.
-                if skipped > 0 || s.failed > 0 {
-                    let mut msg = tn!(
-                        "convert.done",
-                        usize::try_from(s.converted).unwrap_or(usize::MAX)
-                    )
-                    .into_owned();
-                    if skipped > 0 {
-                        msg.push_str(&t!("convert.skipped", count = skipped));
-                    }
-                    if s.failed > 0 {
-                        let error = s.first_error.clone().unwrap_or_default();
-                        msg.push_str(&t!("convert.failed_count", count = s.failed, error = error));
-                    }
-                    self.notice = Some(msg);
-                }
-                self.finish_converted(s.outputs, cx);
-            }
-        }
-        cx.notify();
-    }
-
-    /// The files a conversion made: Ctrl+Z removes them all. A single one is selected, and named
-    /// once the list shows it, like a new archive; a batch is left as it is.
-    fn finish_converted(&mut self, outputs: Vec<PathBuf>, cx: &mut Context<Self>) {
-        if outputs.is_empty() {
-            return;
-        }
-        super::ops::UndoHistory::push(
-            cx,
-            "op.convert_image",
-            crate::shell::Undo::Remove(outputs.clone()),
-            None,
-            true,
-        );
-        let [dest] = outputs.as_slice() else {
-            return;
-        };
-        if dest.parent() == self.current_path()
-            && let Some(name) = dest.file_name()
-        {
-            let name = name.to_string_lossy().into_owned();
-            self.selection.select_name(Arc::from(name.as_str()));
-            self.scroll_to_cursor = Some(gpui::ScrollStrategy::Nearest);
-            self.resolve_cursor();
-            if !self.search_mode {
-                self.rename_after_new_file = Some(Arc::from(name.as_str()));
-            }
-        }
-    }
-
-    /// An in-place workbook compression ended: the progress center entry closes and the summary
-    /// is shown. The file was replaced where it was, so nothing is selected, nothing goes into
-    /// the undo history, and the folder showing it is relisted to show the new size.
-    pub(super) fn handle_compress_excel_done(
-        &mut self,
-        id: u64,
-        result: Result<ExcelCompressSummary, ExcelCompressError>,
-        name: String,
-        cx: &mut Context<Self>,
-    ) {
-        let source = self.take_extract_job(id).and_then(|job| {
-            let state = outcome(result.as_ref().map(|s| s.cancelled));
-            crate::op_center::OpCenter::finish(cx, job.job, "op.compress_excel", &state);
-            job.source
-        });
-        match result {
-            Err(e) => {
-                self.error = Some(t!("excel.failed", name = name, error = e).into_owned());
-            }
-            Ok(s) if s.cancelled => {
-                self.notice = Some(t!("excel.cancelled").into_owned());
-            }
-            Ok(s) if s.kept_original => {
-                self.notice = Some(t!("excel.kept_original", name = name).into_owned());
-            }
-            Ok(s) => {
-                let saved_pct = if s.before > 0 {
-                    (s.before.saturating_sub(s.after) as f64 / s.before as f64) * 100.0
-                } else {
-                    0.0
-                };
-                self.notice = Some(
-                    t!(
-                        "excel.done",
-                        name = name,
-                        before = arke_core::format::format_size(s.before),
-                        after = arke_core::format::format_size(s.after),
-                        percent = format!("{saved_pct:.1}")
-                    )
-                    .into_owned(),
-                );
-                if let Some(parent) = source.as_deref().and_then(Path::parent) {
-                    self.reload_if_showing(parent, cx);
-                }
-            }
-        }
-        cx.notify();
-    }
-
     /// A new file (zip or PDF) was written: Ctrl+Z removes it, it is selected, and it is named
     /// once the list shows it (#409).
     fn finish_new_file(
@@ -4491,21 +4146,6 @@ impl Explorer {
         if let Some(job) = self.extract_jobs.first() {
             job.ops.cancel.store(true, Ordering::Relaxed);
         }
-    }
-
-    /// A compress-Excel result without its job: only the end is delivered.
-    #[cfg(test)]
-    #[allow(
-        dead_code,
-        reason = "the Excel compress tests inject results through it"
-    )]
-    pub(crate) fn compress_excel_done_for_test(
-        &mut self,
-        result: Result<ExcelCompressSummary, ExcelCompressError>,
-        name: &str,
-        cx: &mut Context<Self>,
-    ) {
-        self.handle_compress_excel_done(0, result, name.to_owned(), cx);
     }
 
     // ───────────────────────── Rendering ─────────────────────────
@@ -5256,9 +4896,7 @@ fn pref_key(entry: &MenuEntry) -> Option<&'static str> {
             C::TogglePin => Some("pin"),
             C::OpenTerminal => Some("terminal"),
             C::Compress | C::ExtractToFolder | C::ExtractHere => Some("archive"),
-            C::CompressExcel => Some("compress_excel"),
             C::MergePdf => Some("merge_pdf"),
-            C::ConvertImage(_) => Some("convert_image"),
             C::OpenWith(_) | C::ChooseApp => Some("open_with"),
             C::CopyPath => Some("copy_path"),
             C::CopyRelativePath => Some("relative_path"),
@@ -5307,7 +4945,6 @@ const fn local_only(command: &MenuCommand) -> bool {
         command,
         C::OpenTerminal
             | C::Compress
-            | C::CompressExcel
             | C::MergePdf
             | C::ExtractToFolder
             | C::ExtractHere
@@ -5749,11 +5386,11 @@ mod access_tests {
         (
             "file_image",
             "open compress move_new choose_app shelf copy_path reveal props more cut copy rename \
-         delete set_bg copy_rel link keep free convert_image",
+         delete set_bg copy_rel link keep free",
         ),
         (
             "files_images",
-            "open compress convert_image move_new batch_rename shelf copy_path reveal props more \
+            "open compress move_new batch_rename shelf copy_path reveal props more \
          cut copy rename delete copy_rel keep free",
         ),
         (
@@ -5768,7 +5405,7 @@ mod access_tests {
         ),
         (
             "file_xlsx",
-            "open compress compress_excel move_new choose_app shelf copy_path reveal props more \
+            "open compress move_new choose_app shelf copy_path reveal props more \
          cut copy rename delete copy_rel link keep free",
         ),
         (
@@ -5784,10 +5421,6 @@ mod access_tests {
         ("view_sub", "view_details view_icons view_columns"),
         ("new_bg", "new_folder new_text"),
         ("new_in", "new_file_in new_folder_in"),
-        (
-            "convert_sub",
-            "convert_png convert_jpeg convert_webp convert_bmp convert_tiff convert_ico",
-        ),
         ("sort_sub", "asc desc"),
         (
             "path",
@@ -5815,11 +5448,7 @@ mod access_tests {
          terminal=menu.open_terminal extract_to=menu.extract_to extract_each=menu.extract_each \
          extract_here=menu.extract_here set_bg=menu.set_background \
          import=menu.import_settings compress=menu.compress \
-         compress_excel=menu.compress_excel move_new=menu.move_to_new_folder \
-         convert_image=menu.convert_image convert_png=menu.convert_png \
-         convert_jpeg=menu.convert_jpeg convert_webp=menu.convert_webp \
-         convert_bmp=menu.convert_bmp convert_tiff=menu.convert_tiff \
-         convert_ico=menu.convert_ico \
+         move_new=menu.move_to_new_folder \
          batch_rename=menu.batch_rename \
          new_window=menu.open_new_window link=menu.go_to_link_target \
          file_location=menu.open_file_location choose_app=menu.choose_app \

@@ -5,6 +5,7 @@
 //! App-wide like theme and accent: changes are stored here and all windows redraw (`theme::look`
 //! bumps). Rows read from here while drawing, so tabs don't each keep a copy.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use gpui::{Pixels, px};
@@ -41,8 +42,73 @@ static VIDEO_MUTED: AtomicBool = AtomicBool::new(false);
 static VIDEO_RATE: AtomicU64 = AtomicU64::new(1.0f64.to_bits());
 /// Column view widths (px, 0 = default), in [`ViewColumn`] order.
 static VIEW_COLUMN_W: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
-/// The columns after Name, left to right.
-static ORDER: RwLock<[Col; Col::MOVABLE.len()]> = RwLock::new(Col::MOVABLE);
+/// The columns after Name, left to right (built-in and plugin columns).
+static ORDER: RwLock<Option<Vec<ColKey>>> = RwLock::new(None);
+/// User-resized widths of plugin columns (keyed by `plugin:<plugin-id>:<column-id>`).
+static PLUGIN_WIDTHS: RwLock<BTreeMap<String, u16>> = RwLock::new(BTreeMap::new());
+/// Plugin columns the user switched off in the header menu.
+static PLUGIN_HIDDEN: RwLock<BTreeSet<String>> = RwLock::new(BTreeSet::new());
+
+/// Column identity in the Details view: a built-in column or one contributed by a plugin.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ColKey {
+    /// Built-in Details column.
+    Builtin(Col),
+    /// Plugin-contributed column, serialized as `plugin:<plugin-id>:<column-id>`.
+    Plugin {
+        /// Plugin manifest id.
+        plugin_id: String,
+        /// Column id declared in the plugin manifest.
+        column_id: String,
+    },
+}
+
+impl ColKey {
+    /// Serialized key in `settings.json` (`column_order`, plugin width/hidden maps).
+    pub(crate) fn key(&self) -> String {
+        match self {
+            Self::Builtin(col) => col.key().to_owned(),
+            Self::Plugin {
+                plugin_id,
+                column_id,
+            } => format!("plugin:{plugin_id}:{column_id}"),
+        }
+    }
+
+    /// Parse a serialized key; unknown non-plugin keys return `None`.
+    pub(crate) fn from_key(key: &str) -> Option<Self> {
+        if let Some(col) = Col::from_key(key) {
+            return Some(Self::Builtin(col));
+        }
+        let rest = key.strip_prefix("plugin:")?;
+        let (plugin_id, column_id) = rest.split_once(':')?;
+        if plugin_id.is_empty() || column_id.is_empty() {
+            return None;
+        }
+        Some(Self::Plugin {
+            plugin_id: plugin_id.to_owned(),
+            column_id: column_id.to_owned(),
+        })
+    }
+
+    /// Built-in column, if this key is one.
+    pub(crate) const fn builtin(&self) -> Option<Col> {
+        match self {
+            Self::Builtin(col) => Some(*col),
+            Self::Plugin { .. } => None,
+        }
+    }
+}
+
+/// Default ordering of built-in movable columns (Name is always first).
+fn default_order() -> Vec<ColKey> {
+    Col::MOVABLE.into_iter().map(ColKey::Builtin).collect()
+}
+
+/// Whether the column order is still the default (no plugin columns moved in either).
+pub(crate) fn order_is_default() -> bool {
+    order() == default_order()
+}
 
 /// Columns in Details view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -425,64 +491,103 @@ pub(crate) fn stored_view_column_widths() -> crate::settings::ColumnViewWidths {
     }
 }
 
-/// The columns after Name, left to right (shown or not).
-pub(crate) fn order() -> [Col; Col::MOVABLE.len()] {
-    *ORDER.read()
+/// The columns after Name, left to right (shown or not), built-in and plugin columns included.
+pub(crate) fn order() -> Vec<ColKey> {
+    ORDER
+        .read()
+        .clone()
+        .unwrap_or_else(default_order)
 }
 
-/// Reads `column_order` from settings: known keys in their saved order, then any column the list
-/// doesn't mention at its default place (right after the default neighbor that precedes it).
-pub(crate) fn parse_order(keys: &[String]) -> [Col; Col::MOVABLE.len()] {
-    let mut order: Vec<Col> = Vec::with_capacity(Col::MOVABLE.len());
-    for col in keys.iter().filter_map(|k| Col::from_key(k)) {
-        if col != Col::Name && !order.contains(&col) {
-            order.push(col);
-        }
-    }
-    for (ix, col) in Col::MOVABLE.into_iter().enumerate() {
-        if order.contains(&col) {
+/// Reads `column_order` from settings: known keys in their saved order, then any built-in column
+/// the list doesn't mention at its default place (right after the default neighbor that precedes
+/// it). Plugin keys are kept as-is (even if the plugin is currently gone), so their place survives
+/// plugins being disabled or uninstalled.
+pub(crate) fn parse_order(keys: &[String]) -> Vec<ColKey> {
+    let mut order: Vec<ColKey> = Vec::with_capacity(Col::MOVABLE.len());
+    for key in keys {
+        let Some(key) = ColKey::from_key(key) else {
+            continue;
+        };
+        if key.builtin() == Some(Col::Name) || order.contains(&key) {
             continue;
         }
-        let after = Col::MOVABLE[..ix]
-            .iter()
-            .rev()
-            .find_map(|prev| order.iter().position(|c| c == prev));
-        order.insert(after.map_or(0, |at| at + 1), col);
+        order.push(key);
     }
-    let mut out = Col::MOVABLE;
-    out.copy_from_slice(&order);
-    out
+    for (ix, col) in Col::MOVABLE.into_iter().enumerate() {
+        let key = ColKey::Builtin(col);
+        if order.contains(&key) {
+            continue;
+        }
+        let after = Col::MOVABLE[..ix].iter().rev().find_map(|prev| {
+            let prev = ColKey::Builtin(*prev);
+            order.iter().position(|c| *c == prev)
+        });
+        order.insert(after.map_or(0, |at| at + 1), key);
+    }
+    order
 }
 
 /// `order` with `moved` placed where `target` is: before it when moving left, after it when moving
 /// right (what dragging a header onto another does). `target` Name means the first place.
-pub(crate) fn reordered(
-    order: [Col; Col::MOVABLE.len()],
-    moved: Col,
-    target: Col,
-) -> [Col; Col::MOVABLE.len()] {
-    let Some(from) = order.iter().position(|c| *c == moved) else {
+pub(crate) fn reordered(order: Vec<ColKey>, moved: &ColKey, target: &ColKey) -> Vec<ColKey> {
+    let Some(from) = order.iter().position(|c| c == moved) else {
         return order;
     };
-    let to = if target == Col::Name {
+    let to = if target.builtin() == Some(Col::Name) {
         0
     } else {
-        match order.iter().position(|c| *c == target) {
+        match order.iter().position(|c| c == target) {
             Some(to) => to,
             None => return order,
         }
     };
-    let mut list = order.to_vec();
+    let mut list = order;
     let col = list.remove(from);
     list.insert(to, col);
-    let mut out = order;
-    out.copy_from_slice(&list);
-    out
+    list
 }
 
 /// Settings value for `order`.
-pub(crate) fn order_keys(order: &[Col]) -> Vec<String> {
-    order.iter().map(|c| c.key().to_owned()).collect()
+pub(crate) fn order_keys(order: &[ColKey]) -> Vec<String> {
+    order.iter().map(ColKey::key).collect()
+}
+
+/// Width of a plugin column: user-dragged value, else the manifest's `default_width`, else 120 px.
+pub(crate) fn plugin_width(key: &str, default_width: Option<u16>) -> Pixels {
+    let stored = PLUGIN_WIDTHS.read().get(key).copied();
+    px(f32::from(
+        stored.or(default_width).unwrap_or(120).clamp(48, 1200),
+    ))
+}
+
+
+/// All stored plugin column widths.
+pub(crate) fn stored_plugin_widths() -> BTreeMap<String, u16> {
+    PLUGIN_WIDTHS.read().clone()
+}
+
+/// Set a plugin column's width; `None` resets it to the manifest default.
+pub(crate) fn set_plugin_width(key: &str, width: Option<Pixels>) {
+    let value = width.map(|w| {
+        u16::try_from(f32::from(w).round().max(0.) as i32)
+            .unwrap_or(1200)
+            .clamp(48, 1200)
+    });
+    let mut widths = PLUGIN_WIDTHS.write();
+    let old = match value {
+        Some(w) => widths.insert(key.to_owned(), w),
+        None => widths.remove(key),
+    };
+    if old != value {
+        drop(widths);
+        theme::touch();
+    }
+}
+
+/// Whether a plugin column is shown (shown by default until switched off).
+pub(crate) fn plugin_column_shown(key: &str) -> bool {
+    !PLUGIN_HIDDEN.read().contains(key)
 }
 
 /// Apply settings; redraws all windows on change.
@@ -526,9 +631,30 @@ pub(crate) fn apply(settings: &Settings) {
         changed |= VIEW_COLUMN_W[col as usize].swap(value, Ordering::Relaxed) != value;
     }
     let order = parse_order(&settings.column_order);
-    if *ORDER.read() != order {
-        *ORDER.write() = order;
-        changed = true;
+    {
+        let mut current = ORDER.write();
+        if current.as_ref() != Some(&order) {
+            *current = Some(order);
+            changed = true;
+        }
+        drop(current);
+    }
+    {
+        let mut widths = PLUGIN_WIDTHS.write();
+        if *widths != settings.plugin_column_widths {
+            *widths = settings.plugin_column_widths.clone();
+            changed = true;
+        }
+        drop(widths);
+    }
+    {
+        let mut hidden = PLUGIN_HIDDEN.write();
+        let next: BTreeSet<String> = settings.plugin_columns_hidden.iter().cloned().collect();
+        if *hidden != next {
+            *hidden = next;
+            changed = true;
+        }
+        drop(hidden);
     }
     // Size units are set in core, where the formatting lives.
     changed |= arke_core::format::set_decimal_sizes(settings.decimal_sizes);
@@ -586,39 +712,86 @@ mod tests {
     }
 
     /// Saved orders load as saved; unknown keys, Name and repeats are dropped, and columns the file
-    /// doesn't know yet appear at their default place.
+    /// doesn't know yet appear at their default place. Plugin keys survive uninstalled plugins.
     #[test]
     fn column_order_loads_leniently() {
-        assert_eq!(parse_order(&[]), Col::MOVABLE);
+        let mut expected: Vec<ColKey> =
+            Col::MOVABLE.into_iter().map(ColKey::Builtin).collect();
+        assert_eq!(parse_order(&[]), expected);
         let order = parse_order(&keys(&[
-            "size", "type", "name", "hologram", "type", "modified",
+            "size",
+            "type",
+            "name",
+            "hologram",
+            "type",
+            "modified",
+            "plugin:com.arke.cad:layer",
         ]));
-        assert_eq!(
-            order,
-            [
-                Col::Size,
-                Col::Type,
-                Col::Extension,
-                Col::Attributes,
-                Col::LinkTarget,
-                Col::Modified,
-                Col::Created,
-            ]
-        );
+        expected = vec![
+            ColKey::Builtin(Col::Size),
+            ColKey::Builtin(Col::Type),
+            ColKey::Builtin(Col::Extension),
+            ColKey::Builtin(Col::Attributes),
+            ColKey::Builtin(Col::LinkTarget),
+            ColKey::Builtin(Col::Modified),
+            ColKey::Builtin(Col::Created),
+            ColKey::Plugin {
+                plugin_id: "com.arke.cad".to_owned(),
+                column_id: "layer".to_owned(),
+            },
+        ];
+        assert_eq!(order, expected);
         let all = order_keys(&order);
+        assert!(all.contains(&"plugin:com.arke.cad:layer".to_owned()));
         assert_eq!(parse_order(&all), order, "round trip");
+        // Malformed plugin keys are ignored, not mistaken for built-ins.
+        assert!(ColKey::from_key("plugin:").is_none());
+        assert!(ColKey::from_key("plugin:id:").is_none());
+        assert!(ColKey::from_key("plugin::col").is_none());
+        assert!(ColKey::from_key("hologram").is_none());
     }
 
     /// Dragging right lands after the target, dragging left before it, onto Name goes first.
     #[test]
     fn reordering_moves_one_column() {
-        let start = Col::MOVABLE;
-        let right = reordered(start, Col::Modified, Col::Type);
-        assert_eq!(&right[..3], &[Col::Created, Col::Type, Col::Modified]);
-        let left = reordered(start, Col::Size, Col::Created);
-        assert_eq!(&left[..3], &[Col::Modified, Col::Size, Col::Created]);
-        let first = reordered(start, Col::LinkTarget, Col::Name);
-        assert_eq!(first[0], Col::LinkTarget);
-        assert_eq!(reordered(start, Col::Type, Col::Type), start);
+        let start: Vec<ColKey> = Col::MOVABLE.into_iter().map(ColKey::Builtin).collect();
+        let builtin = |c| ColKey::Builtin(c);
+        let right = reordered(start.clone(), &builtin(Col::Modified), &builtin(Col::Type));
+        assert_eq!(
+            &right[..3],
+            &[
+                builtin(Col::Created),
+                builtin(Col::Type),
+                builtin(Col::Modified)
+            ]
+        );
+        let left = reordered(start.clone(), &builtin(Col::Size), &builtin(Col::Created));
+        assert_eq!(
+            &left[..3],
+            &[
+                builtin(Col::Modified),
+                builtin(Col::Size),
+                builtin(Col::Created)
+            ]
+        );
+        let first = reordered(start.clone(), &builtin(Col::LinkTarget), &builtin(Col::Name));
+        assert_eq!(first[0], builtin(Col::LinkTarget));
+        assert_eq!(reordered(start, &builtin(Col::Type), &builtin(Col::Type)), {
+            Col::MOVABLE.into_iter().map(ColKey::Builtin).collect::<Vec<_>>()
+        });
+    }
+
+    /// Plugin column widths and visibility live in the same preference store as built-ins.
+    #[test]
+    fn plugin_column_width_and_visibility_round_trip() {
+        let key = "plugin:com.arke.cad:layer";
+        assert_eq!(plugin_width(key, Some(140)), px(140.));
+        assert_eq!(plugin_width("plugin:com.arke.cad:other", None), px(120.));
+        set_plugin_width(key, Some(px(220.5)));
+        assert_eq!(stored_plugin_widths().get(key).copied(), Some(221));
+        assert_eq!(plugin_width(key, Some(140)), px(221.));
+        set_plugin_width(key, None);
+        assert_eq!(stored_plugin_widths().get(key).copied(), None);
+        assert!(plugin_column_shown(key));
     }
 }

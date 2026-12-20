@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/arke-core/backend/excel-compress.md", "reason": "Existing Excel compression algorithm and backup contract"}
+{"file": ".trellis/spec/arke-core/backend/image-convert.md", "reason": "Existing image conversion behavior and naming contract"}
+{"file": ".trellis/spec/arke-app/backend/plugins.md", "reason": "Built-in plugin keys and feature gates"}
+{"file": ".trellis/spec/arke-app/backend/settings-json.md", "reason": "Backward-compatible migration for plugins_disabled and migration banner state"}
+{"file": ".trellis/spec/arke-app/backend/capability-packs.md", "reason": "Ensure native VLC/PDFium capability packs remain untouched"}

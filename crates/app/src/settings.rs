@@ -712,6 +712,40 @@ impl TableTime {
     }
 }
 
+/// `#[serde(default = ...)]` 的布尔真值，供 [`PluginSourceConfig::enabled`] 使用。
+const fn default_true() -> bool {
+    true
+}
+
+/// 一个自定义第三方插件分发源（`settings.json` 的 `plugin_sources` 条目）。
+///
+/// 官方 R2 源始终可用且不落在此列表中；这里只存用户手动添加的第三方源。
+/// 空字段按默认值读取，旧文件无此 key 也能加载。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct PluginSourceConfig {
+    /// 在设置页展示的名称。
+    pub(crate) name: String,
+    /// 索引根地址（不含 `registry.json`），要求 HTTPS。
+    pub(crate) base_url: String,
+    /// 可选 minisign 公钥集合；为空表示该源未签名，安装时二次确认并标记风险。
+    pub(crate) public_keys: Vec<String>,
+    /// 是否启用该源。
+    #[serde(default = "default_true")]
+    pub(crate) enabled: bool,
+}
+
+impl Default for PluginSourceConfig {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            base_url: String::new(),
+            public_keys: Vec::new(),
+            enabled: true,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 #[allow(
@@ -841,6 +875,18 @@ pub(crate) struct Settings {
     /// Height of the sidebar's places (favorites, This PC, Network) above the tabs, dragged on the
     /// line between them, at 100% scale; 0 shares the room by itself (the tabs give way first).
     pub(crate) sidebar_split: f32,
+    /// 插件侧边面板是否展开（跨重启记忆）。
+    #[serde(default)]
+    pub(crate) plugin_panel_open: bool,
+    /// 最近打开的插件面板键（`<plugin_id>:<panel_id>`），重启后恢复。
+    #[serde(default)]
+    pub(crate) plugin_panel_active: Option<String>,
+    /// 插件侧边面板宽度（100% 缩放下的像素）；0 表示默认宽度。
+    #[serde(default)]
+    pub(crate) plugin_panel_width: f32,
+    /// 当前选中的插件主题包 id（`None` 表示默认主题）。
+    #[serde(default)]
+    pub(crate) plugin_theme: Option<String>,
     /// Show hidden items (Ctrl+H, applies to all tabs).
     pub(crate) show_hidden: bool,
     #[serde(deserialize_with = "lenient::start_location")]
@@ -955,6 +1001,13 @@ pub(crate) struct Settings {
     /// Unknown keys are ignored and missing columns keep their default place, so files from
     /// other versions still load.
     pub(crate) column_order: Vec<String>,
+    /// Plugin-contributed Details column widths (`plugin:<plugin-id>:<column-id>` -> px).
+    /// Unknown plugin keys are kept so uninstalled plugins remember their layout.
+    #[serde(default)]
+    pub(crate) plugin_column_widths: std::collections::BTreeMap<String, u16>,
+    /// Plugin-contributed Details columns switched off in the header menu.
+    #[serde(default)]
+    pub(crate) plugin_columns_hidden: Vec<String>,
     /// Sizes in base 1000 instead of 1024 (the Windows default).
     pub(crate) decimal_sizes: bool,
     /// Notification area icon while running in the background.
@@ -964,6 +1017,14 @@ pub(crate) struct Settings {
     /// Built-in plugins turned off (`plugins::PluginId::key`). Empty means every plugin is on;
     /// unknown keys are kept as they are, so files from other versions still load.
     pub(crate) plugins_disabled: Vec<String>,
+    /// 用户手动添加的第三方插件源（`plugin_sources`），官方源不在其中。
+    pub(crate) plugin_sources: Vec<PluginSourceConfig>,
+    /// 插件开发者模式：允许挂载本地开发目录并热重载（见 `plugins::PluginService`）。
+    pub(crate) plugin_dev_mode: bool,
+    /// 设置 › 插件顶部的老用户迁移提示条已关闭（不再推荐安装官方云端插件）。
+    pub(crate) plugin_migration_dismissed: bool,
+    /// 搜索时查询已启用插件声明的搜索提供者（前缀触发与混合搜索）；默认开启。
+    pub(crate) plugin_search_enabled: bool,
     /// Arke context menu entries in the order dragged to in Settings › Context menu (keys from
     /// `menu_order::DEFAULT`), empty for the built-in order. Unknown keys are ignored and missing
     /// entries keep their built-in place, so files from other versions still load (#263).
@@ -1096,6 +1157,10 @@ impl Default for Settings {
             ui_scale: 100,
             sidebar_width: 0.,
             sidebar_split: 0.,
+            plugin_panel_open: false,
+            plugin_panel_active: None,
+            plugin_panel_width: 0.,
+            plugin_theme: None,
             show_hidden: false,
             start_location: StartLocation::default(),
             show_extensions: true,
@@ -1142,10 +1207,16 @@ impl Default for Settings {
             show_attributes: false,
             show_link_target: false,
             column_order: Vec::new(),
+            plugin_column_widths: std::collections::BTreeMap::new(),
+            plugin_columns_hidden: Vec::new(),
             decimal_sizes: false,
             tray_icon: true,
             menu_hidden: Vec::new(),
             plugins_disabled: Vec::new(),
+            plugin_sources: Vec::new(),
+            plugin_dev_mode: false,
+            plugin_migration_dismissed: false,
+            plugin_search_enabled: true,
             menu_order: Vec::new(),
             menu_pinned: Vec::new(),
             menu_pin_owners: std::collections::BTreeMap::new(),
@@ -2152,7 +2223,45 @@ mod tests {
         assert_eq!(s.searched_network(&[p(r"X:\")]), [p(r"\\nas\manual")]);
     }
 
-    /// A UTF-8 BOM from Notepad or PowerShell still loads instead of falling back to defaults,
+    /// 插件列配置（列顺序 / 列宽 / 显隐）与旧设置、导出导入保持兼容。
+    #[test]
+    fn plugin_column_layout_settings_are_backward_compatible() {
+        // 旧 settings.json 没有新字段：按默认加载，内置列布局不受影响。
+        let old = parse_settings(
+            br#"{"column_order":["size","modified","type"],"column_widths":{"modified":150}}"#,
+            Path::new("settings.json"),
+        )
+        .unwrap();
+        assert!(old.plugin_column_widths.is_empty());
+        assert!(old.plugin_columns_hidden.is_empty());
+        assert_eq!(old.column_order, ["size", "modified", "type"]);
+        assert_eq!(old.column_widths.modified, Some(150));
+
+        let mut s = old;
+        s.column_order.push("plugin:com.arke.cad:layer".to_owned());
+        s.plugin_column_widths
+            .insert("plugin:com.arke.cad:layer".to_owned(), 220);
+        s.plugin_columns_hidden
+            .push("plugin:com.arke.cad:layer".to_owned());
+        s.plugin_column_widths
+            .insert("plugin:com.arke.gone:col".to_owned(), 99);
+
+        // settings.json 往返：插件键与未知（已卸载）插件键原样保留。
+        let bytes = serde_json::to_vec(&s).unwrap();
+        let loaded = parse_settings(&bytes, Path::new("settings.json")).unwrap();
+        assert_eq!(loaded.column_order, s.column_order);
+        assert_eq!(loaded.plugin_column_widths, s.plugin_column_widths);
+        assert_eq!(loaded.plugin_columns_hidden, s.plugin_columns_hidden);
+
+        // 导出/导入往返同样保留。
+        let exported = export_json(&s).unwrap();
+        let imported = parse_export(&exported).unwrap();
+        assert_eq!(imported.column_order, s.column_order);
+        assert_eq!(imported.plugin_column_widths, s.plugin_column_widths);
+        assert_eq!(imported.plugin_columns_hidden, s.plugin_columns_hidden);
+    }
+
+/// A UTF-8 BOM from Notepad or PowerShell still loads instead of falling back to defaults,
     /// which would overwrite the settings on the next save.
     #[test]
     fn settings_with_a_byte_order_mark_still_load() {
@@ -2160,6 +2269,168 @@ mod tests {
         bytes.extend_from_slice(br#"{"global_search": true, "show_hidden": true}"#);
         let s = parse_settings(&bytes, Path::new("settings.json")).unwrap();
         assert!(s.global_search && s.show_hidden);
+    }
+
+    /// 第三方插件源与开发者模式：默认空/关，旧文件可加载，双路径往返与未知 key 保留。
+    #[test]
+    fn plugin_sources_and_dev_mode_round_trip() {
+        let defaults = Settings::default();
+        assert!(defaults.plugin_sources.is_empty());
+        assert!(!defaults.plugin_dev_mode);
+
+        // 旧 settings.json 没有这些 key：仍以默认值加载。
+        let old = parse_settings(b"{}", Path::new("settings.json")).unwrap();
+        assert!(old.plugin_sources.is_empty());
+        assert!(!old.plugin_dev_mode);
+
+        let s = Settings {
+            plugin_sources: vec![PluginSourceConfig {
+                name: "example".to_owned(),
+                base_url: "https://plugins.example.com/v1".to_owned(),
+                public_keys: vec!["RW-test".to_owned()],
+                enabled: true,
+            }],
+            plugin_dev_mode: true,
+            ..Settings::default()
+        };
+
+        // 导出/导入双路径都保留新字段。
+        let exported = export_json(&s).unwrap();
+        let imported = parse_export(&exported).unwrap();
+        assert_eq!(imported.plugin_sources, s.plugin_sources);
+        assert!(imported.plugin_dev_mode);
+
+        // 旧文件的条目缺省字段按默认读取，未知顶层 key 仍保留在 `other`。
+        let raw = br#"{"plugin_sources":[{"name":"n","base_url":"https://x/v1"}],"future_key":true}"#;
+        let loaded = parse_settings(raw, Path::new("settings.json")).unwrap();
+        assert_eq!(loaded.plugin_sources.len(), 1);
+        assert!(loaded.plugin_sources[0].enabled, "缺省 enabled 应为 true");
+        assert!(loaded.other.contains_key("future_key"));
+    }
+
+    /// 插件搜索开关：默认开启，旧文件缺字段时保持开启，往返后值不丢。
+    #[test]
+    fn plugin_search_enabled_defaults_on_and_round_trips() {
+        assert!(Settings::default().plugin_search_enabled);
+        let old = parse_settings(b"{}", Path::new("settings.json")).unwrap();
+        assert!(old.plugin_search_enabled);
+        let off = Settings {
+            plugin_search_enabled: false,
+            ..Settings::default()
+        };
+        let imported = parse_export(&export_json(&off).unwrap()).unwrap();
+        assert!(!imported.plugin_search_enabled);
+        let raw = br#"{"plugin_search_enabled":false}"#;
+        assert!(!parse_settings(raw, Path::new("settings.json"))
+            .unwrap()
+            .plugin_search_enabled);
+    }
+
+    /// 插件侧边面板展开/选中/宽度：旧文件缺字段按默认关闭，settings 与导出导入双路径往返一致。
+    #[test]
+    fn plugin_panel_state_defaults_and_round_trips() {
+        let default = Settings::default();
+        assert!(!default.plugin_panel_open);
+        assert!(default.plugin_panel_active.is_none());
+        assert_eq!(default.plugin_panel_width, 0.);
+
+        let old = parse_settings(b"{}", Path::new("settings.json")).unwrap();
+        assert!(!old.plugin_panel_open);
+        assert!(old.plugin_panel_active.is_none());
+        assert_eq!(old.plugin_panel_width, 0.);
+
+        let custom = Settings {
+            plugin_panel_open: true,
+            plugin_panel_active: Some("com.arke.demo:board".to_owned()),
+            plugin_panel_width: 320.,
+            ..Settings::default()
+        };
+        // settings.json 往返。
+        let saved = parse_settings(
+            &serde_json::to_vec(&custom).unwrap(),
+            Path::new("settings.json"),
+        )
+        .unwrap();
+        assert!(saved.plugin_panel_open);
+        assert_eq!(
+            saved.plugin_panel_active.as_deref(),
+            Some("com.arke.demo:board")
+        );
+        assert_eq!(saved.plugin_panel_width, 320.);
+        // 导出 / 导入往返。
+        let imported = parse_export(&export_json(&custom).unwrap()).unwrap();
+        assert!(imported.plugin_panel_open);
+        assert_eq!(
+            imported.plugin_panel_active.as_deref(),
+            Some("com.arke.demo:board")
+        );
+        assert_eq!(imported.plugin_panel_width, 320.);
+        // 原始 JSON 缺字段时走默认值。
+        let raw = br#"{"plugin_panel_open":true,"unknown_key":1}"#;
+        let parsed = parse_settings(raw, Path::new("settings.json")).unwrap();
+        assert!(parsed.plugin_panel_open);
+        assert!(parsed.plugin_panel_active.is_none());
+        assert_eq!(parsed.plugin_panel_width, 0.);
+    }
+
+    /// 插件主题包选择：旧文件缺字段为默认主题，settings.json 与导出导入双路径往返一致。
+    #[test]
+    fn plugin_theme_defaults_and_round_trips() {
+        assert!(Settings::default().plugin_theme.is_none());
+        let old = parse_settings(b"{}", Path::new("settings.json")).unwrap();
+        assert!(old.plugin_theme.is_none());
+
+        let custom = Settings {
+            plugin_theme: Some("com.arke.ocean".to_owned()),
+            ..Settings::default()
+        };
+        let saved = parse_settings(
+            &serde_json::to_vec(&custom).unwrap(),
+            Path::new("settings.json"),
+        )
+        .unwrap();
+        assert_eq!(saved.plugin_theme.as_deref(), Some("com.arke.ocean"));
+        let imported = parse_export(&export_json(&custom).unwrap()).unwrap();
+        assert_eq!(imported.plugin_theme.as_deref(), Some("com.arke.ocean"));
+        let raw = br#"{"plugin_theme":"com.arke.ocean","future":1}"#;
+        let parsed = parse_settings(raw, Path::new("settings.json")).unwrap();
+        assert_eq!(parsed.plugin_theme.as_deref(), Some("com.arke.ocean"));
+    }
+
+    /// 老用户迁移提示条开关：默认显示，旧文件缺字段时按默认显示，双路径往返与未知 key 保留。
+    #[test]
+    fn plugin_migration_dismissed_round_trip_and_unknown_keys_preserved() {
+        assert!(!Settings::default().plugin_migration_dismissed);
+        let old = parse_settings(b"{}", Path::new("settings.json")).unwrap();
+        assert!(!old.plugin_migration_dismissed);
+
+        let dismissed = Settings {
+            plugin_migration_dismissed: true,
+            ..Settings::default()
+        };
+        let exported = export_json(&dismissed).unwrap();
+        let imported = parse_export(&exported).unwrap();
+        assert!(imported.plugin_migration_dismissed);
+
+        // 未知 key 经 settings.json 与导出/导入两条路径都不丢，也不会被当成提示条开关。
+        let raw = br#"{"plugin_migration_dismissed":true,"future_key":{"nested":[1,2]}}"#;
+        let loaded = parse_settings(raw, Path::new("settings.json")).unwrap();
+        assert!(loaded.plugin_migration_dismissed);
+        let future = serde_json::json!({"nested":[1,2]});
+        assert_eq!(loaded.other.get("future_key"), Some(&future));
+
+        let exported = export_json(&loaded).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&exported).unwrap();
+        assert_eq!(value.get("future_key"), Some(&future));
+        let reimported = parse_export(&exported).unwrap();
+        assert!(reimported.plugin_migration_dismissed);
+        assert_eq!(reimported.other.get("future_key"), Some(&future));
+
+        // 提示条字段不会漏进 other。
+        let clean: serde_json::Value = serde_json::from_slice(&export_json(&dismissed).unwrap()).unwrap();
+        assert!(clean.get("plugin_migration_dismissed").is_some());
+        let reparsed = parse_export(&export_json(&dismissed).unwrap()).unwrap();
+        assert!(!reparsed.other.contains_key("plugin_migration_dismissed"));
     }
 
     /// Off unless the user picks something: a double click on empty space does nothing by default.

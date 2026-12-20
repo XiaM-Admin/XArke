@@ -2195,6 +2195,8 @@ impl Explorer {
         }
         // Delete, copy and move change free space, so refresh the sidebar capacity bars.
         self.refresh_disk_space();
+        // 生命周期钩子：操作成功完成时异步投递事件（仅入队，不阻塞主路径）。
+        emit_op_hook(cx, verb, &result, follow.op.as_deref(), self.current_path());
         // Shelf items may have been moved or deleted.
         self.recheck_shelf(cx);
         if let Some(id) = follow.job {
@@ -2331,6 +2333,39 @@ impl Explorer {
         }
         cx.notify();
     }
+}
+
+/// 文件操作成功完成时投递生命周期钩子事件（创建 / 重命名 / 删除 / 复制）。
+fn emit_op_hook(
+    cx: &App,
+    verb: &str,
+    result: &Result<OpOutcome, ShellError>,
+    op: Option<&FileOp>,
+    dir: Option<&Path>,
+) {
+    if !matches!(result, Ok(OpOutcome::Done)) {
+        return;
+    }
+    let event = match verb {
+        "op.new_folder" | "op.new_file" => "on_files_created",
+        "op.rename" => "on_files_renamed",
+        "op.recycle" | "op.delete_permanently" => "on_files_deleted",
+        "op.copy" => "on_files_copied",
+        _ => return,
+    };
+    let paths: Vec<String> = op.map_or_else(Vec::new, |op| {
+        op_paths(op)
+            .into_iter()
+            .chain(removed_paths(op, result))
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect()
+    });
+    let dir_text = dir.map_or_else(String::new, |p| p.to_string_lossy().into_owned());
+    crate::plugin_hooks::emit(
+        cx,
+        event,
+        serde_json::json!({ "verb": verb, "dir": dir_text, "paths": paths }),
+    );
 }
 
 /// First name and item count of an undo, for the progress center title.
