@@ -819,6 +819,113 @@ const fn preview_text_wat() -> &'static str {
 )"#
 }
 
+/// 列组件：导出 `arke:plugin/columns@1.0.0` 的 `evaluate-cells` 与 `get-properties`。
+///
+/// `evaluate-cells` 恒返回单个文件的单行：display="12 KB"、sort="12"、
+/// badge=Some("OK", "success", "checked")；`get-properties` 返回两项键值对。
+const fn columns_wat() -> &'static str {
+    r#"(component
+  (core module $m
+    (memory (export "memory") 1)
+    (data (i32.const 16) "12 KB")
+    (data (i32.const 32) "12")
+    (data (i32.const 48) "OK")
+    (data (i32.const 64) "success")
+    (data (i32.const 80) "checked")
+    (data (i32.const 96) "Layer")
+    (data (i32.const 112) "TOP")
+    (data (i32.const 128) "Checked")
+    (data (i32.const 144) "Yes")
+    (global $heap (mut i32) (i32.const 32768))
+    (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32)
+      (local $p i32)
+      global.get $heap
+      i32.const 7
+      i32.add
+      i32.const -8
+      i32.and
+      local.set $p
+      local.get $p
+      local.get 3
+      i32.add
+      global.set $heap
+      local.get $p
+    )
+    (func (export "evaluate-cells") (param i32 i32 i32 i32) (result i32)
+      ;; result 判别位 0 = ok，payload 从 4100 开始
+      (i32.store (i32.const 4096) (i32.const 0))
+      ;; 外层 list<list<cell-value>>：ptr=4200, len=1
+      (i32.store (i32.const 4100) (i32.const 4200))
+      (i32.store (i32.const 4104) (i32.const 1))
+      ;; 行 0：list<cell-value> ptr=4212（4 字节对齐）, len=1
+      (i32.store (i32.const 4200) (i32.const 4212))
+      (i32.store (i32.const 4204) (i32.const 1))
+      ;; cell-value: display
+      (i32.store (i32.const 4212) (i32.const 16))
+      (i32.store (i32.const 4216) (i32.const 5))
+      ;; cell-value: sort
+      (i32.store (i32.const 4220) (i32.const 32))
+      (i32.store (i32.const 4224) (i32.const 2))
+      ;; badge: option 判别位 1（Some），payload 对齐到 4232
+      (i32.store8 (i32.const 4228) (i32.const 1))
+      ;; badge.text = "OK"
+      (i32.store (i32.const 4232) (i32.const 48))
+      (i32.store (i32.const 4236) (i32.const 2))
+      ;; badge.tone = "success"
+      (i32.store (i32.const 4240) (i32.const 64))
+      (i32.store (i32.const 4244) (i32.const 7))
+      ;; badge.tooltip = "checked"
+      (i32.store (i32.const 4248) (i32.const 80))
+      (i32.store (i32.const 4252) (i32.const 7))
+      (i32.const 4096)
+    )
+    (func (export "cabi_post_evaluate-cells") (param i32))
+    (func (export "get-properties") (param i32 i32 i32 i32 i64 i64 i32) (result i32)
+      (i32.store (i32.const 4096) (i32.const 0))
+      ;; list<tuple<string,string>>：ptr=4300, len=2
+      (i32.store (i32.const 4100) (i32.const 4300))
+      (i32.store (i32.const 4104) (i32.const 2))
+      ;; ("Layer", "TOP")
+      (i32.store (i32.const 4300) (i32.const 96))
+      (i32.store (i32.const 4304) (i32.const 5))
+      (i32.store (i32.const 4308) (i32.const 112))
+      (i32.store (i32.const 4312) (i32.const 3))
+      ;; ("Checked", "Yes")
+      (i32.store (i32.const 4316) (i32.const 128))
+      (i32.store (i32.const 4320) (i32.const 7))
+      (i32.store (i32.const 4324) (i32.const 144))
+      (i32.store (i32.const 4328) (i32.const 3))
+      (i32.const 4096)
+    )
+    (func (export "cabi_post_get-properties") (param i32))
+  )
+  (core instance $i (instantiate $m))
+  (alias core export $i "memory" (core memory $memory))
+  (alias core export $i "cabi_realloc" (core func $realloc))
+  (type $file-ref (record (field "path" string) (field "name" string) (field "size" u64) (field "mtime" u64) (field "is-dir" bool)))
+  (type $badge (record (field "text" string) (field "tone" string) (field "tooltip" string)))
+  (type $cell-value (record (field "display" string) (field "sort" string) (field "badge" (option $badge))))
+  (type $cells-return (result (list (list $cell-value)) (error string)))
+  (type $cells-func (func (param "files" (list $file-ref)) (param "col-ids" (list string)) (result $cells-return)))
+  (type $props-return (result (list (tuple string string)) (error string)))
+  (type $props-func (func (param "file" $file-ref) (result $props-return)))
+  (alias core export $i "evaluate-cells" (core func $core-cells))
+  (alias core export $i "cabi_post_evaluate-cells" (core func $post-cells))
+  (func $cells (type $cells-func) (canon lift (core func $core-cells) (memory $memory) (realloc $realloc) string-encoding=utf8 (post-return $post-cells)))
+  (alias core export $i "get-properties" (core func $core-props))
+  (alias core export $i "cabi_post_get-properties" (core func $post-props))
+  (func $props (type $props-func) (canon lift (core func $core-props) (memory $memory) (realloc $realloc) string-encoding=utf8 (post-return $post-props)))
+  (instance $iface
+    (export "file-ref" (type $file-ref))
+    (export "badge" (type $badge))
+    (export "cell-value" (type $cell-value))
+    (export "evaluate-cells" (func $cells))
+    (export "get-properties" (func $props))
+  )
+  (export "arke:plugin/columns@1.0.0" (instance $iface))
+)"#
+}
+
 fn sample_file() -> FileRef {
     FileRef {
         path: "C:/docs/a.xlsx".to_owned(),
@@ -900,5 +1007,68 @@ fn render_preview_missing_export_is_reported() -> PluginResult<()> {
         None,
     );
     assert!(matches!(result, Err(PluginError::MissingExport(_))));
+    Ok(())
+}
+
+#[test]
+fn evaluate_cells_returns_display_sort_and_badge() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, columns_wat(), "com.arke.cols")?;
+    let rows = plugin.evaluate_cells(
+        &[sample_file()],
+        &["size_kb".to_owned()],
+        &ScopedCap::default(),
+        Duration::from_millis(500),
+        None,
+    )?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].len(), 1);
+    let cell = &rows[0][0];
+    assert_eq!(cell.display, "12 KB");
+    assert_eq!(cell.sort, "12");
+    let badge = cell.badge.as_ref();
+    assert!(badge.is_some_and(|b| b.text == "OK" && b.tone == "success" && b.tooltip == "checked"));
+    Ok(())
+}
+
+#[test]
+fn get_properties_returns_key_value_pairs() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, columns_wat(), "com.arke.props")?;
+    let props = plugin.get_properties(
+        &sample_file(),
+        &ScopedCap::default(),
+        Duration::from_millis(500),
+        None,
+    )?;
+    assert_eq!(
+        props,
+        vec![
+            ("Layer".to_owned(), "TOP".to_owned()),
+            ("Checked".to_owned(), "Yes".to_owned()),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn columns_missing_export_is_reported() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, &init_ok_wat("Plain", "0.1.0"), "com.arke.nocols")?;
+    let cells = plugin.evaluate_cells(
+        &[sample_file()],
+        &["col".to_owned()],
+        &ScopedCap::default(),
+        Duration::from_millis(500),
+        None,
+    );
+    assert!(matches!(cells, Err(PluginError::MissingExport(_))));
+    let props = plugin.get_properties(
+        &sample_file(),
+        &ScopedCap::default(),
+        Duration::from_millis(500),
+        None,
+    );
+    assert!(matches!(props, Err(PluginError::MissingExport(_))));
     Ok(())
 }

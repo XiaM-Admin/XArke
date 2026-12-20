@@ -147,6 +147,8 @@ mod tab_strip;
 mod tabs;
 #[path = "tests_columns.rs"]
 mod tests_columns;
+#[path = "tests_plugin_columns.rs"]
+mod tests_plugin_columns;
 #[path = "tests_commands.rs"]
 mod tests_commands;
 #[path = "tests_home_favorites.rs"]

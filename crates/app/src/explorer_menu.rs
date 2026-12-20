@@ -199,6 +199,8 @@ pub(crate) enum MenuCommand {
     GoToLinkTarget,
     /// Column header menu: show or hide a Details column.
     ToggleColumn(crate::prefs::Col),
+    /// 切换插件自定义列的显隐（参数为 `plugin_columns.columns` 下标）。
+    TogglePluginColumn(usize),
     /// Column header menu: put the columns back in their default order.
     ResetColumnOrder,
     /// Folder on the network: add to or remove from whole-PC search. Local folder: exclude or
@@ -2919,6 +2921,32 @@ impl Explorer {
                     );
                 });
             }
+            C::TogglePluginColumn(ix) => {
+                let Some(key_string) = self
+                    .plugin_columns
+                    .columns
+                    .get(ix)
+                    .map(|def| def.key().key())
+                else {
+                    return;
+                };
+                SettingsStore::global(cx).update(cx, |store, cx| {
+                    store.update(
+                        |st| {
+                            if let Some(pos) = st
+                                .plugin_columns_hidden
+                                .iter()
+                                .position(|k| k == &key_string)
+                            {
+                                st.plugin_columns_hidden.remove(pos);
+                            } else {
+                                st.plugin_columns_hidden.push(key_string);
+                            }
+                        },
+                        cx,
+                    );
+                });
+            }
             C::ResetColumnOrder => {
                 SettingsStore::global(cx).update(cx, |store, cx| {
                     store.update(|st| st.column_order.clear(), cx);
@@ -3205,9 +3233,24 @@ impl Explorer {
                 })
             })
             .collect();
+        // 已启用插件声明的自定义列：全部列出，勾选状态来自设置持久化。
+        let plugin_entries: Vec<MenuEntry> = self
+            .plugin_columns
+            .columns
+            .iter()
+            .enumerate()
+            .map(|(ix, def)| {
+                let label = def.column.label.clone();
+                MenuEntry::Item(MenuItem {
+                    checked: crate::prefs::plugin_column_shown(&def.key().key()),
+                    ..action(label, MenuCommand::TogglePluginColumn(ix), true)
+                })
+            })
+            .collect();
+        entries.extend(plugin_entries);
         entries.push(MenuEntry::Separator);
         entries.push(item_if(
-            crate::prefs::order() != Col::MOVABLE,
+            !crate::prefs::order_is_default(),
             lab("reset_cols", t!("menu.reset_column_order")),
             None,
             MenuCommand::ResetColumnOrder,

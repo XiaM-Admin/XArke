@@ -396,7 +396,7 @@ fn installed_row(
             },
             cx.listener(move |_, _: &ClickEvent, _, cx| {
                 if let Some(service) = PluginService::global(cx)
-                    && let Err(err) = service.store().set_enabled(&id, !enabled)
+                    && let Err(err) = service.set_enabled(&id, !enabled)
                 {
                     log::warn!("toggling plugin {id}: {err}");
                 }

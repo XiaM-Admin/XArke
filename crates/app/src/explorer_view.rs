@@ -1222,6 +1222,7 @@ impl Explorer {
                 self.compare_mark(&entry.name),
             ))
             .children(cloud_badge(ix, entry, in_cloud, sync))
+            .children(self.plugin_badge_elements(entry))
     }
 
     /// A row's Name column: checkbox, tree lead, icon and name, as wide as the header's Name
@@ -1440,6 +1441,10 @@ impl Explorer {
         }
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "grid tile rows keep sizing, labels, selection and optional plugin badges together"
+    )]
     pub(super) fn render_tile_rows(
         &mut self,
         rows: Vec<Range<usize>>,
@@ -1483,6 +1488,7 @@ impl Explorer {
                             .map(|(_, rename)| rename.clone());
                         let image = images.get(k).cloned().flatten();
                         let label = self.tile_label(ix, entry, rename_input, cx);
+                        let plugin_badges = self.plugin_badge_elements(entry);
                         // Folder compare badge in the tile's top-right
                         let badge = super::compare::compare_badge(self.compare_mark(&entry.name))
                             .map(|badge| {
@@ -1531,6 +1537,16 @@ impl Explorer {
                                     )),
                             )
                             .child(label)
+                            .when(!plugin_badges.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .gap(theme::s_4())
+                                        .children(plugin_badges),
+                                )
+                            })
                             .into_any_element()
                     })
                     .collect();
@@ -3802,7 +3818,7 @@ impl Explorer {
     }
 
     #[cfg(test)]
-    pub(crate) fn screen_for_test(&self) -> (gpui::Size<gpui::Pixels>, f32) {
+    pub(crate) const fn screen_for_test(&self) -> (gpui::Size<gpui::Pixels>, f32) {
         self.screen
     }
 
@@ -3856,6 +3872,7 @@ impl Explorer {
         let held_name = (self.column_resized && self.column_drag.is_some())
             .then(|| self.cols.map(|c| c.name))
             .flatten();
+        self.sync_plugin_columns(cx);
         self.cols = self.compute_columns(held_name);
         self.header_x.set(None);
         self.poll_pending_create(cx);

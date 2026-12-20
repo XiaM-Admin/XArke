@@ -7,7 +7,8 @@ use std::path::Path;
 
 use crate::error::{PluginError, PluginResult};
 use crate::manifest::{
-    ActionContribution, ActionTarget, FormField, FormKind, Manifest, PreviewContribution,
+    ActionContribution, ActionTarget, BadgeContribution, ColumnContribution, FormField, FormKind,
+    Manifest, PreviewContribution, PropertiesContribution,
 };
 
 /// 选中项的匹配视图（由宿主从选中路径构造）。
@@ -97,6 +98,80 @@ pub fn matching_actions<'a>(
 #[must_use]
 pub fn preview_matches(preview: &PreviewContribution, extension: Option<&str>) -> bool {
     extension_matches(&preview.extensions, extension)
+}
+
+/// 对象类型是否满足贡献点的 `target` 约束。
+const fn target_matches(target: ActionTarget, is_dir: bool) -> bool {
+    match target {
+        ActionTarget::Files => !is_dir,
+        ActionTarget::Folders => is_dir,
+        ActionTarget::Both => true,
+    }
+}
+
+/// 扩展名白名单是否适用：空列表不限；非空只匹配文件且扩展名在列表内。
+fn extension_filter_matches(extensions: &[String], is_dir: bool, extension: Option<&str>) -> bool {
+    extensions.is_empty()
+        || (!is_dir && extension_matches(extensions, extension))
+}
+
+/// 自定义列是否适用于该条目类型与扩展名。
+#[must_use]
+pub fn column_matches(
+    column: &ColumnContribution,
+    is_dir: bool,
+    extension: Option<&str>,
+) -> bool {
+    target_matches(column.target, is_dir)
+        && extension_filter_matches(&column.extensions, is_dir, extension)
+}
+
+/// 徽章是否适用于该条目类型与扩展名。
+#[must_use]
+pub fn badge_matches(badge: &BadgeContribution, is_dir: bool, extension: Option<&str>) -> bool {
+    target_matches(badge.target, is_dir)
+        && extension_filter_matches(&badge.extensions, is_dir, extension)
+}
+
+/// 属性元数据贡献是否适用于该条目类型与扩展名。
+#[must_use]
+pub fn properties_matches(
+    properties: &PropertiesContribution,
+    is_dir: bool,
+    extension: Option<&str>,
+) -> bool {
+    target_matches(properties.target, is_dir)
+        && extension_filter_matches(&properties.extensions, is_dir, extension)
+}
+
+/// 清单中适用于指定条目的全部自定义列，保持声明顺序。
+#[must_use]
+pub fn matching_columns<'a>(
+    manifest: &'a Manifest,
+    is_dir: bool,
+    extension: Option<&str>,
+) -> Vec<&'a ColumnContribution> {
+    manifest
+        .contributions
+        .columns
+        .iter()
+        .filter(|col| column_matches(col, is_dir, extension))
+        .collect()
+}
+
+/// 清单中适用于指定条目的全部徽章，保持声明顺序。
+#[must_use]
+pub fn matching_badges<'a>(
+    manifest: &'a Manifest,
+    is_dir: bool,
+    extension: Option<&str>,
+) -> Vec<&'a BadgeContribution> {
+    manifest
+        .contributions
+        .badges
+        .iter()
+        .filter(|badge| badge_matches(badge, is_dir, extension))
+        .collect()
 }
 
 /// 校验用户提交的表单值，归一化为 `(字段 ID, 字符串值)` 对（按字段顺序，传给 WASM）。
@@ -412,6 +487,66 @@ priority = "override"
             validate_form(fields, &[("level".to_owned(), "turbo".to_owned())]),
             Err(PluginError::Guest(_))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn matches_columns_badges_and_properties_by_target_and_extension() -> PluginResult<()> {
+        let toml = format!(
+            r#"{}
+[[contributions.columns]]
+id = "any"
+label = "Any"
+
+[[contributions.columns]]
+id = "dwg_only"
+label = "DWG"
+extensions = ["dwg"]
+target = "files"
+
+[[contributions.columns]]
+id = "dirs"
+label = "Dirs"
+target = "folders"
+
+[[contributions.badges]]
+id = "dwg_badge"
+extensions = ["DWG"]
+
+[contributions.properties]
+extensions = ["dwg"]
+"#,
+            manifest_toml()
+        );
+        let manifest = Manifest::from_toml_str(&toml)?;
+        let ext = extension_of(Path::new("plan.DWG"));
+        let ids: Vec<&str> = matching_columns(&manifest, false, ext.as_deref())
+            .into_iter()
+            .map(|c| c.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["any", "dwg_only"]);
+        // 扩展名不匹配：只留不限扩展名的列。
+        let ids: Vec<&str> = matching_columns(&manifest, false, Some("txt"))
+            .into_iter()
+            .map(|c| c.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["any"]);
+        // 目录只匹配不限扩展名且 target 包含目录的列。
+        let ids: Vec<&str> = matching_columns(&manifest, true, None)
+            .into_iter()
+            .map(|c| c.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["any", "dirs"]);
+        // 徽章按扩展名匹配；属性贡献点按扩展名匹配。
+        assert_eq!(
+            matching_badges(&manifest, false, Some("dwg")).len(),
+            1
+        );
+        assert!(matching_badges(&manifest, false, Some("txt")).is_empty());
+        let props = manifest.contributions.properties.as_ref();
+        assert!(props.is_some_and(|p| properties_matches(p, false, Some("dwg"))));
+        assert!(props.is_some_and(|p| !properties_matches(p, false, Some("txt"))));
+        assert!(props.is_some_and(|p| !properties_matches(p, true, None)));
         Ok(())
     }
 

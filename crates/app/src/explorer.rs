@@ -45,6 +45,8 @@ mod compare;
 mod confirm;
 #[path = "explorer_details.rs"]
 mod details;
+#[path = "explorer_plugin_columns.rs"]
+mod plugin_columns;
 #[path = "explorer_dnd.rs"]
 mod dnd;
 #[path = "explorer_filters.rs"]
@@ -490,6 +492,11 @@ pub(crate) enum AppEvent {
     LinkTargets {
         generation: Gen,
         found: Vec<(Arc<str>, Option<PathBuf>)>,
+    },
+    /// Background `evaluate-cells` batch result for plugin columns / badges.
+    PluginCells {
+        token: arke_plugins::BatchToken,
+        outcome: plugin_columns::PluginCellsOutcome,
     },
     /// Path bar: folders for a breadcrumb dropdown or autocomplete.
     PathFolders {
@@ -943,6 +950,8 @@ pub(crate) struct Explorer {
     view_column_drag: Option<(crate::prefs::ViewColumn, Pixels, Pixels)>,
     /// Where the symlinks and junctions in this folder point (Link target column).
     link_targets: details::LinkTargets,
+    /// Plugin-contributed Details columns, badges, cell cache and async batches.
+    plugin_columns: plugin_columns::PluginColumns,
     /// Alt-drop with the menu still open: files to drop and destination.
     pub(crate) pending_drop: Option<(Vec<PathBuf>, PathBuf)>,
     /// Right button down on an item, not yet a drag (see `explorer_dnd.rs`).
@@ -1565,6 +1574,7 @@ impl Explorer {
             view_column_resized: None,
             view_column_drag: None,
             link_targets: details::LinkTargets::default(),
+            plugin_columns: plugin_columns::PluginColumns::default(),
             pending_drop: None,
             right_press: None,
             group_rows: settings.read(cx).settings.group_rows,
@@ -2746,6 +2756,9 @@ impl Explorer {
             AppEvent::LinkTargets { generation, found } => {
                 self.handle_link_targets(generation, found, cx);
             }
+            AppEvent::PluginCells { token, outcome } => {
+                self.handle_plugin_cells(&token, outcome, cx);
+            }
             AppEvent::ShellMenu(event) => self.handle_shell_menu_event(event, cx),
             AppEvent::Tree { node, rel, event } => self.handle_tree_io(node, &rel, event, cx),
         }
@@ -3307,7 +3320,7 @@ impl Explorer {
     /// The displayed list: filter results when there's a query, otherwise the whole folder.
     pub(crate) fn view(&self) -> Option<Arc<Vec<Entry>>> {
         let model = self.model.as_ref()?;
-        if self.is_filtering()
+        let base = if self.is_filtering()
             && let Some(f) = self
                 .filtered
                 .as_ref()
@@ -3315,12 +3328,17 @@ impl Explorer {
         {
             // Keep the previous result while the filter recomputes so the full list doesn't flash
             // back.
-            return Some(Arc::clone(&f.entries));
+            Arc::clone(&f.entries)
+        } else if let Some(tree) = self.tree_view() {
+            tree
+        } else {
+            Arc::clone(&model.entries)
+        };
+        // 插件列排序作用于基线排序之上；未求值行稳定排后，结果到达后重新 view() 即更新。
+        if self.plugin_columns.sort_keys.is_empty() {
+            return Some(base);
         }
-        if let Some(tree) = self.tree_view() {
-            return Some(tree);
-        }
-        Some(Arc::clone(&model.entries))
+        Some(Arc::new(self.plugin_columns.sorted(&base, &model.path)))
     }
 
     /// No name and no filters to search for (blank, or `content:""` still being typed).

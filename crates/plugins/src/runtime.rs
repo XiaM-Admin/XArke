@@ -23,6 +23,8 @@ use crate::util::atomic_replace;
 pub const ACTIONS_INTERFACE: &str = "arke:plugin/actions@1.0.0";
 /// `preview` 接口的组件导出名。
 pub const PREVIEW_INTERFACE: &str = "arke:plugin/preview@1.0.0";
+/// `columns` 接口的组件导出名。
+pub const COLUMNS_INTERFACE: &str = "arke:plugin/columns@1.0.0";
 
 /// 单次调用最多记录的宿主桥调用条数，防止恶意插件高频调用耗尽宿主内存。
 const MAX_RECORDS: usize = 256;
@@ -482,6 +484,76 @@ impl LoadedPlugin {
         decode_preview_result(value)
     }
 
+    /// 调用 `arke:plugin/columns@1.0.0` 的 `evaluate-cells` 导出。
+    ///
+    /// 返回按 `(文件, 列/徽章 ID)` 展开的单元格矩阵；`col_ids` 可混用列 ID 与徽章 ID。
+    pub fn evaluate_cells(
+        &self,
+        files: &[FileRef],
+        col_ids: &[String],
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<&Arc<AtomicBool>>,
+    ) -> PluginResult<Vec<Vec<CellValue>>> {
+        let params = vec![
+            Val::List(files.iter().map(FileRef::to_val).collect()),
+            Val::List(col_ids.iter().cloned().map(Val::String).collect()),
+        ];
+        let value = self.invoke_export(
+            COLUMNS_INTERFACE,
+            "evaluate-cells",
+            params,
+            cap,
+            timeout,
+            cancel.cloned(),
+        )?;
+        decode_cells_result(value)
+    }
+
+    /// 调用 `arke:plugin/columns@1.0.0` 的 `evaluate-columns` 导出（纯文本列）。
+    pub fn evaluate_columns(
+        &self,
+        files: &[FileRef],
+        col_ids: &[String],
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<&Arc<AtomicBool>>,
+    ) -> PluginResult<Vec<Vec<String>>> {
+        let params = vec![
+            Val::List(files.iter().map(FileRef::to_val).collect()),
+            Val::List(col_ids.iter().cloned().map(Val::String).collect()),
+        ];
+        let value = self.invoke_export(
+            COLUMNS_INTERFACE,
+            "evaluate-columns",
+            params,
+            cap,
+            timeout,
+            cancel.cloned(),
+        )?;
+        decode_columns_result(value)
+    }
+
+    /// 调用 `arke:plugin/columns@1.0.0` 的 `get-properties` 导出，返回键值对列表。
+    pub fn get_properties(
+        &self,
+        file: &FileRef,
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<&Arc<AtomicBool>>,
+    ) -> PluginResult<Vec<(String, String)>> {
+        let params = vec![file.to_val()];
+        let value = self.invoke_export(
+            COLUMNS_INTERFACE,
+            "get-properties",
+            params,
+            cap,
+            timeout,
+            cancel.cloned(),
+        )?;
+        decode_properties_result(value)
+    }
+
     /// 调用可选导出接口中的函数；缺失导出返回 [`PluginError::MissingExport`]。
     fn invoke_export(
         &self,
@@ -600,6 +672,187 @@ pub struct PreviewRender {
     pub svg: Option<String>,
     /// PNG 字节。
     pub png: Option<Vec<u8>>,
+}
+
+/// 文件状态徽章（与 WIT `badge` record 同构）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CellBadge {
+    /// 徽章短文字。
+    pub text: String,
+    /// 语义色调：`neutral` / `info` / `success` / `warning` / `error`（宿主对未知值按 neutral 处理）。
+    pub tone: String,
+    /// 悬停提示（可空）。
+    pub tooltip: String,
+}
+
+/// 单元格求值结果（与 WIT `cell-value` record 同构）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CellValue {
+    /// 展示文本。
+    pub display: String,
+    /// 排序键（空时回退用 `display`）。
+    pub sort: String,
+    /// 可选徽章。
+    pub badge: Option<CellBadge>,
+}
+
+/// 解码 `result<..., string>` 的 ok 内层值；err 映射为 [`PluginError::Guest`]。
+fn result_ok_inner(value: Val, function: &str) -> PluginResult<Val> {
+    match value {
+        Val::Result(Ok(Some(inner))) => Ok(*inner),
+        Val::Result(Err(Some(inner))) => match *inner {
+            Val::String(message) => Err(PluginError::Guest(message)),
+            other => Err(PluginError::Guest(format!("{other:?}"))),
+        },
+        Val::Result(Err(None)) => Err(PluginError::Guest(format!("{function} 返回了空错误"))),
+        Val::Result(Ok(None)) => Err(PluginError::InvalidComponent(format!(
+            "{function} 未返回结果"
+        ))),
+        other => Err(PluginError::InvalidComponent(format!(
+            "{function} 的返回值类型不符：{other:?}"
+        ))),
+    }
+}
+
+/// 把 [`Val`] 解为字符串列表。
+fn val_string_list(value: Val, function: &str, what: &str) -> PluginResult<Vec<String>> {
+    let Val::List(items) = value else {
+        return Err(PluginError::InvalidComponent(format!(
+            "{function} 的{what}不是列表：{value:?}"
+        )));
+    };
+    items
+        .into_iter()
+        .map(|item| match item {
+            Val::String(text) => Ok(text),
+            other => Err(PluginError::InvalidComponent(format!(
+                "{function} 的{what}包含非字符串值：{other:?}"
+            ))),
+        })
+        .collect()
+}
+
+/// 解码 `result<list<list<string>>, string>` 返回值（`evaluate-columns`）。
+fn decode_columns_result(value: Val) -> PluginResult<Vec<Vec<String>>> {
+    const FUNCTION: &str = "evaluate-columns";
+    let inner = result_ok_inner(value, FUNCTION)?;
+    let Val::List(rows) = inner else {
+        return Err(PluginError::InvalidComponent(format!(
+            "{FUNCTION} 的返回值不是列表：{inner:?}"
+        )));
+    };
+    rows.into_iter()
+        .map(|row| val_string_list(row, FUNCTION, "行"))
+        .collect()
+}
+
+/// 从 `cell-value` record 解出 [`CellValue`]。
+fn cell_from_val(value: Val) -> PluginResult<CellValue> {
+    let Val::Record(fields) = value else {
+        return Err(PluginError::InvalidComponent(format!(
+            "evaluate-cells 的单元格不是 record：{value:?}"
+        )));
+    };
+    let field = |name: &str| {
+        fields
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value)
+    };
+    let string_field = |name: &str| -> PluginResult<String> {
+        match field(name) {
+            Some(Val::String(text)) => Ok(text.clone()),
+            Some(other) => Err(PluginError::InvalidComponent(format!(
+                "cell-value.{name} 不是字符串：{other:?}"
+            ))),
+            None => Err(PluginError::InvalidComponent(format!(
+                "cell-value 缺少字段 {name}"
+            ))),
+        }
+    };
+    let badge = match field("badge") {
+        Some(Val::Option(Some(inner))) => Some(badge_from_val(inner.as_ref())?),
+        Some(Val::Option(None)) | None => None,
+        Some(other) => {
+            return Err(PluginError::InvalidComponent(format!(
+                "cell-value.badge 类型不符：{other:?}"
+            )));
+        }
+    };
+    Ok(CellValue {
+        display: string_field("display")?,
+        sort: string_field("sort")?,
+        badge,
+    })
+}
+
+/// 从 `badge` record 解出 [`CellBadge`]。
+fn badge_from_val(value: &Val) -> PluginResult<CellBadge> {
+    let Val::Record(fields) = value else {
+        return Err(PluginError::InvalidComponent(format!(
+            "badge 不是 record：{value:?}"
+        )));
+    };
+    let string_field = |name: &str| -> PluginResult<String> {
+        match fields.iter().find(|(key, _)| key == name) {
+            Some((_, Val::String(text))) => Ok(text.clone()),
+            Some((_, other)) => Err(PluginError::InvalidComponent(format!(
+                "badge.{name} 不是字符串：{other:?}"
+            ))),
+            None => Err(PluginError::InvalidComponent(format!(
+                "badge 缺少字段 {name}"
+            ))),
+        }
+    };
+    Ok(CellBadge {
+        text: string_field("text")?,
+        tone: string_field("tone")?,
+        tooltip: string_field("tooltip")?,
+    })
+}
+
+/// 解码 `result<list<list<cell-value>>, string>` 返回值（`evaluate-cells`）。
+fn decode_cells_result(value: Val) -> PluginResult<Vec<Vec<CellValue>>> {
+    const FUNCTION: &str = "evaluate-cells";
+    let inner = result_ok_inner(value, FUNCTION)?;
+    let Val::List(rows) = inner else {
+        return Err(PluginError::InvalidComponent(format!(
+            "{FUNCTION} 的返回值不是列表：{inner:?}"
+        )));
+    };
+    rows.into_iter()
+        .map(|row| match row {
+            Val::List(cells) => cells.into_iter().map(cell_from_val).collect(),
+            other => Err(PluginError::InvalidComponent(format!(
+                "{FUNCTION} 的行不是列表：{other:?}"
+            ))),
+        })
+        .collect()
+}
+
+/// 解码 `result<list<tuple<string, string>>, string>` 返回值（`get-properties`）。
+fn decode_properties_result(value: Val) -> PluginResult<Vec<(String, String)>> {
+    const FUNCTION: &str = "get-properties";
+    let inner = result_ok_inner(value, FUNCTION)?;
+    let Val::List(items) = inner else {
+        return Err(PluginError::InvalidComponent(format!(
+            "{FUNCTION} 的返回值不是列表：{inner:?}"
+        )));
+    };
+    items
+        .into_iter()
+        .map(|item| match item {
+            Val::Tuple(pair) => match pair.as_slice() {
+                [Val::String(key), Val::String(value)] => Ok((key.clone(), value.clone())),
+                other => Err(PluginError::InvalidComponent(format!(
+                    "{FUNCTION} 的键值对不是两个字符串：{other:?}"
+                ))),
+            },
+            other => Err(PluginError::InvalidComponent(format!(
+                "{FUNCTION} 的项不是元组：{other:?}"
+            ))),
+        })
+        .collect()
 }
 
 /// 解码 `result<string, string>` 返回值。
@@ -1380,6 +1633,61 @@ mod tests {
         // 插件返回 err 字符串：映射为 Guest 错误。
         let err = Val::Result(Err(Some(Box::new(Val::String("boom".to_owned())))));
         assert!(matches!(decode_preview_result(err), Err(PluginError::Guest(_))));
+        Ok(())
+    }
+
+    #[test]
+    fn decode_cells_and_properties_results() -> PluginResult<()> {
+        let badge = Val::Record(vec![
+            ("text".to_owned(), Val::String("OK".to_owned())),
+            ("tone".to_owned(), Val::String("success".to_owned())),
+            ("tooltip".to_owned(), Val::String("checked".to_owned())),
+        ]);
+        let cell = Val::Record(vec![
+            ("display".to_owned(), Val::String("12 KB".to_owned())),
+            ("sort".to_owned(), Val::String("12".to_owned())),
+            ("badge".to_owned(), Val::Option(Some(Box::new(badge)))),
+        ]);
+        let plain = Val::Record(vec![
+            ("display".to_owned(), Val::String("x".to_owned())),
+            ("sort".to_owned(), Val::String(String::new())),
+            ("badge".to_owned(), Val::Option(None)),
+        ]);
+        let value = Val::Result(Ok(Some(Box::new(Val::List(vec![Val::List(vec![
+            cell, plain,
+        ])])))));
+        let rows = decode_cells_result(value)?;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].len(), 2);
+        assert_eq!(rows[0][0].display, "12 KB");
+        assert_eq!(rows[0][0].sort, "12");
+        assert_eq!(
+            rows[0][0].badge,
+            Some(CellBadge {
+                text: "OK".to_owned(),
+                tone: "success".to_owned(),
+                tooltip: "checked".to_owned(),
+            })
+        );
+        assert_eq!(rows[0][1].badge, None);
+
+        let props = Val::Result(Ok(Some(Box::new(Val::List(vec![Val::Tuple(vec![
+            Val::String("Layer".to_owned()),
+            Val::String("TOP".to_owned()),
+        ])])))));
+        let decoded = decode_properties_result(props)?;
+        assert_eq!(decoded, vec![("Layer".to_owned(), "TOP".to_owned())]);
+
+        // 纯文本列解码。
+        let cols = Val::Result(Ok(Some(Box::new(Val::List(vec![Val::List(vec![
+            Val::String("a".to_owned()),
+            Val::String("b".to_owned()),
+        ])])))));
+        assert_eq!(decode_columns_result(cols)?, vec![vec!["a", "b"]]);
+
+        // err 字符串映射为 Guest 错误。
+        let err = Val::Result(Err(Some(Box::new(Val::String("bad".to_owned())))));
+        assert!(matches!(decode_cells_result(err), Err(PluginError::Guest(_))));
         Ok(())
     }
 }

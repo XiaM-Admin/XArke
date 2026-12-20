@@ -25,11 +25,12 @@ use gpui::{
     SharedString, Window, div, prelude::*, px, svg,
 };
 
+use super::plugin_columns::entry_extension;
 use super::view::{date_cell, size_cell};
 use super::{AppEvent, Explorer, ViewMode, layout, spawn_thread};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::prefs::Col;
+use crate::prefs::{Col, ColKey};
 use crate::splitter::{DragEnd, Look, Splitter};
 use crate::theme::{self, UiFont as _};
 use crate::workspace::TooltipBelowExt as _;
@@ -52,25 +53,37 @@ pub(crate) struct LinkTargets {
     targets: HashMap<Arc<str>, LinkState>,
 }
 
-/// Header being dragged to a new place.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct DraggedHeader(Col);
+/// A Details column shown in the header and rows: built-in or plugin-contributed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum DetailColumn {
+    /// Built-in column.
+    Builtin(Col),
+    /// Plugin column key (looked up in [`Explorer::plugin_columns`]).
+    Plugin(ColKey),
+}
 
-/// A header divider's target: a Details column, or the search results' Location column (which
-/// has no [`Col`] of its own).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Header being dragged to a new place.
+#[derive(Clone, Debug)]
+pub(crate) struct DraggedHeader(DetailColumn);
+
+/// A header divider's target: a Details column (built-in or plugin), or the search results'
+/// Location column (which has no [`Col`] of its own).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ResizeTarget {
     Column(Col),
+    Plugin(ColKey),
     Location,
 }
 
 impl ResizeTarget {
-    /// Slot in this pane's dividers, for test selectors: Details columns count from 0, Location
-    /// takes the one after them.
-    const fn slot(self) -> usize {
+    /// Slot in this pane's dividers, for test selectors: Details columns count from 0, built-in
+    /// columns keep their [`Col`] slot, the Location column takes the one after them, and plugin
+    /// columns get slots after Location.
+    const fn slot(&self) -> usize {
         match self {
-            Self::Column(col) => col as usize,
+            Self::Column(col) => *col as usize,
             Self::Location => Col::ALL.len(),
+            Self::Plugin(_) => Col::ALL.len() + 1,
         }
     }
 }
@@ -96,13 +109,88 @@ impl Render for HeaderGhost {
 }
 
 impl Explorer {
-    /// The Details columns after Name that are switched on, left to right. A split pane is half
-    /// as wide, so it always leaves Type out.
-    pub(super) fn detail_columns(&self) -> impl Iterator<Item = Col> + use<> {
-        let split = self.pane.split;
-        crate::prefs::order()
+    /// 当前目录下启用的插件列（按列顺序，仅保留至少匹配一个条目或空目录时的列）。
+    pub(super) fn active_plugin_columns(&self) -> Vec<ColKey> {
+        let entries = self.view();
+        let matches_entries = |def: &crate::plugins::PluginColumnContribution| {
+            entries.as_ref().is_none_or(|list| {
+                list.is_empty()
+                    || list.iter().any(|entry| {
+                        arke_plugins::column_matches(
+                            &def.column,
+                            entry.is_dir_like(),
+                            entry_extension(entry),
+                        )
+                    })
+            })
+        };
+        // 先按已保存的列顺序（含插件列记忆位置），再把尚未写入顺序的新插件列按声明顺序附在后面。
+        let mut keys: Vec<ColKey> = crate::prefs::order()
             .into_iter()
-            .filter(move |&col| col.shown() && !(split && col == Col::Type))
+            .filter(|key| {
+                matches!(key, ColKey::Plugin { .. })
+                    && crate::prefs::plugin_column_shown(&key.key())
+                    && self
+                        .plugin_columns
+                        .column(key)
+                        .is_some_and(&matches_entries)
+            })
+            .collect();
+        for def in &self.plugin_columns.columns {
+            let key = def.key();
+            if keys.contains(&key)
+                || !crate::prefs::plugin_column_shown(&key.key())
+                || !matches_entries(def)
+            {
+                continue;
+            }
+            keys.push(key);
+        }
+        keys
+    }
+
+    /// The Details columns after Name that are switched on, left to right (built-in and plugin).
+    /// A split pane is half as wide, so it always leaves Type out.
+    pub(super) fn detail_columns(&self) -> Vec<DetailColumn> {
+        let split = self.pane.split;
+        let active_plugins = self.active_plugin_columns();
+        let mut out = Vec::new();
+        let mut emitted_plugins = Vec::new();
+        for key in crate::prefs::order() {
+            match key {
+                ColKey::Builtin(col) => {
+                    if col.shown() && !(split && col == Col::Type) {
+                        out.push(DetailColumn::Builtin(col));
+                    }
+                }
+                key @ ColKey::Plugin { .. } => {
+                    if active_plugins.contains(&key) {
+                        emitted_plugins.push(key.clone());
+                        out.push(DetailColumn::Plugin(key));
+                    }
+                }
+            }
+        }
+        for key in active_plugins {
+            if !emitted_plugins.contains(&key) {
+                out.push(DetailColumn::Plugin(key));
+            }
+        }
+        out
+    }
+
+    /// 某 Details 列（不含 Name）当前布局宽度。
+    pub(super) fn detail_column_width(&self, column: &DetailColumn) -> Pixels {
+        match column {
+            DetailColumn::Builtin(col) => crate::prefs::width(*col),
+            DetailColumn::Plugin(key) => {
+                let default = self
+                    .plugin_columns
+                    .column(key)
+                    .and_then(|def| def.column.default_width);
+                crate::prefs::plugin_width(&key.key(), default)
+            }
+        }
     }
 
     /// The fixed-width columns of the Details view or search results in this pane (`None` in the
@@ -116,7 +204,10 @@ impl Explorer {
                 crate::prefs::size_width(),
             ]
         } else if self.view_mode == ViewMode::Details {
-            self.detail_columns().map(crate::prefs::width).collect()
+            self.detail_columns()
+                .iter()
+                .map(|col| self.detail_column_width(col))
+                .collect()
         } else {
             return None;
         };
@@ -162,6 +253,10 @@ impl Explorer {
 
     // ───────────────────────── Header ─────────────────────────
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "Details header keeps built-in and plugin columns laid out in one flex row"
+    )]
     pub(super) fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         // The columns, laid out like the rows below (same padding and gaps). What's right of them
         // is blank, like the list.
@@ -230,7 +325,11 @@ impl Explorer {
             let name = self.header_cell(Col::Name, cx);
             let cells: Vec<AnyElement> = self
                 .detail_columns()
-                .map(|col| self.header_cell(col, cx))
+                .into_iter()
+                .map(|col| match col {
+                    DetailColumn::Builtin(col) => self.header_cell(col, cx),
+                    DetailColumn::Plugin(key) => self.header_cell_plugin(&key, cx),
+                })
                 .collect();
             row.child(self.name_header(name, cx)).children(cells)
         };
@@ -373,6 +472,7 @@ impl Explorer {
                 .child((ix + 1).to_string())
         });
         let label: SharedString = col.label().into_owned().into();
+        let drag_order = self.effective_order();
         let cell = div()
             .id(("details-header", col as usize))
             .debug_selector(move || format!("details-header-{}", col.key()))
@@ -391,6 +491,8 @@ impl Explorer {
                     .hover(|s| s.text_color(theme::text()))
                     .tooltip_below(t!("col.sort_hint").into_owned())
                     .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                        // Clicking a built-in column leaves plugin-column sorting.
+                        this.plugin_columns.sort_keys.clear();
                         let sort = if e.modifiers().shift {
                             this.sort.shift_toggled(column)
                         } else {
@@ -401,21 +503,22 @@ impl Explorer {
             })
             // Reordering: drag any header but Name onto another.
             .when(col != Col::Name, |d| {
-                d.on_drag(DraggedHeader(col), move |_, _, _, cx| {
+                d.on_drag(DraggedHeader(DetailColumn::Builtin(col)), move |_, _, _, cx| {
                     cx.new(|_| HeaderGhost(label.clone()))
                 })
             })
             .drag_over::<DraggedHeader>(move |style, dragged, _, _| {
                 // A line where the column will land: before this one when moving left, after it
                 // when moving right.
-                match drop_side(dragged.0, col) {
+                let target = DetailColumn::Builtin(col);
+                match drop_side(&dragged.0, &target, &drag_order) {
                     Some(true) => style.border_r_2().border_color(theme::signal()),
                     Some(false) => style.border_l_2().border_color(theme::signal()),
                     None => style,
                 }
             })
-            .on_drop(cx.listener(move |_, dragged: &DraggedHeader, _, cx| {
-                Self::move_column(dragged.0, col, cx);
+            .on_drop(cx.listener(move |this, dragged: &DraggedHeader, _, cx| {
+                this.move_column(&dragged.0, &DetailColumn::Builtin(col), cx);
             }));
         if col == Col::Name {
             // The label part of the Name header (see `name_header`).
@@ -431,10 +534,121 @@ impl Explorer {
             .into_any_element()
     }
 
+    /// A plugin-contributed column header: same sort / resize / reorder affordances as built-ins.
+    fn header_cell_plugin(&self, key: &ColKey, cx: &mut Context<Self>) -> AnyElement {
+        let Some(def) = self.plugin_columns.column(key).cloned() else {
+            return div().into_any_element();
+        };
+        let key_string = key.key();
+        let sort_key = self.plugin_columns.sort_key_of(key);
+        let primary = sort_key.is_some_and(|(ix, _)| ix == 0);
+        let several = self.plugin_columns.sort_keys.len() > 1;
+        let arrow = sort_key.map(|(_, ascending)| {
+            svg()
+                .path(Icon::ChevronRight.path())
+                .size(theme::icon_sm())
+                .flex_none()
+                .text_color(theme::text_muted())
+                .with_transformation(gpui::Transformation::rotate(gpui::radians(if ascending {
+                    -std::f32::consts::FRAC_PI_2
+                } else {
+                    std::f32::consts::FRAC_PI_2
+                })))
+        });
+        let place = sort_key.filter(|_| several).map(|(ix, _)| {
+            div()
+                .flex_none()
+                .text_size(theme::fs_11())
+                .text_color(theme::text_subtle())
+                .child((ix + 1).to_string())
+        });
+        let label: SharedString = def.column.label.clone().into();
+        let id = SharedString::from(format!("details-header-{key_string}"));
+        let selector = format!("details-header-{key_string}");
+        let key_for_click = key.clone();
+        let key_for_drag = key.clone();
+        let key_for_drop_over = key.clone();
+        let key_for_drop = key.clone();
+        let label_for_ghost = label.clone();
+        let plugin_sort = def.column.sort;
+        let drag_order = self.effective_order();
+        let width = self.detail_column_width(&DetailColumn::Plugin(key.clone()));
+        let cell = div()
+            .id(id)
+            .debug_selector(move || selector)
+            .a11y_column_header(label.clone(), sort_key.map(|(_, asc)| asc))
+            .flex()
+            .h_full()
+            .items_center()
+            .gap(theme::s_4())
+            .when(sort_key.is_some(), |d| d.text_color(theme::text()))
+            .when(primary, |d| d.font_weight(theme::FW_STRONG))
+            .child(div().min_w_0().truncate().child(label))
+            .children(arrow)
+            .children(place)
+            .cursor_pointer()
+            .hover(|s| s.text_color(theme::text()))
+            .tooltip_below(t!("col.sort_hint").into_owned())
+            .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                let shift = e.modifiers().shift;
+                this.plugin_columns
+                    .toggle_sort(key_for_click.clone(), shift, plugin_sort);
+                if shift {
+                    cx.notify();
+                } else {
+                    // 插件列为主排序键时把内置排序复位为名称升序，作为稳定的并列基线。
+                    let base = arke_core::SortSpec::by(arke_core::SortColumn::Name, true, false);
+                    this.set_sort(base, cx);
+                }
+            }))
+            .on_drag(
+                DraggedHeader(DetailColumn::Plugin(key_for_drag)),
+                move |_, _, _, cx| cx.new(|_| HeaderGhost(label_for_ghost.clone())),
+            )
+            .drag_over::<DraggedHeader>(move |style, dragged, _, _| {
+                let target = DetailColumn::Plugin(key_for_drop_over.clone());
+                match drop_side(&dragged.0, &target, &drag_order) {
+                    Some(true) => style.border_r_2().border_color(theme::signal()),
+                    Some(false) => style.border_l_2().border_color(theme::signal()),
+                    None => style,
+                }
+            })
+            .on_drop(cx.listener(move |this, dragged: &DraggedHeader, _, cx| {
+                let target = DetailColumn::Plugin(key_for_drop.clone());
+                this.move_column(&dragged.0, &target, cx);
+            }));
+        let cell = cell.w(width).flex_none();
+        let cell = if def.column.align == arke_plugins::manifest::ColumnAlign::Right {
+            cell.justify_end()
+        } else {
+            cell
+        };
+        self.resizable(cell, ResizeTarget::Plugin(key.clone()), cx)
+            .into_any_element()
+    }
+
+    /// 有效列顺序：已保存顺序 + 尚未写入顺序的启用插件列（按声明顺序附后）。
+    fn effective_order(&self) -> Vec<ColKey> {
+        let mut order = crate::prefs::order();
+        for def in &self.plugin_columns.columns {
+            let key = def.key();
+            if !order.contains(&key) {
+                order.push(key);
+            }
+        }
+        order
+    }
+
     /// A header was dropped on `target`: move `moved` there and save the order (app-wide).
-    fn move_column(moved: Col, target: Col, cx: &mut gpui::App) {
-        let order = crate::prefs::reordered(crate::prefs::order(), moved, target);
-        if order == crate::prefs::order() {
+    fn move_column(&self, moved: &DetailColumn, target: &DetailColumn, cx: &mut gpui::App) {
+        let to_key = |col: &DetailColumn| match col {
+            DetailColumn::Builtin(col) => ColKey::Builtin(*col),
+            DetailColumn::Plugin(key) => key.clone(),
+        };
+        let (moved_key, target_key) = (to_key(moved), to_key(target));
+        let old = self.effective_order();
+        let order = crate::prefs::reordered(old.clone(), &moved_key, &target_key);
+        if order == old {
             return;
         }
         log::info!("column order: {order:?}");
@@ -449,8 +663,9 @@ impl Explorer {
             return;
         }
         log::info!(
-            "column widths: {:?}",
-            Col::ALL.map(crate::prefs::stored_width)
+            "column widths: {:?}; plugin widths: {:?}",
+            Col::ALL.map(crate::prefs::stored_width),
+            crate::prefs::stored_plugin_widths()
         );
         crate::settings::SettingsStore::global(cx).update(cx, |store, cx| {
             store.update(
@@ -459,6 +674,7 @@ impl Explorer {
                         st.column_widths.set(col, crate::prefs::stored_width(col));
                     }
                     st.column_widths.location = crate::prefs::stored_location_width();
+                    st.plugin_column_widths = crate::prefs::stored_plugin_widths();
                 },
                 cx,
             );
@@ -468,10 +684,13 @@ impl Explorer {
     /// A divider was double-clicked: fit `target` to what the visible rows show in it (and its
     /// header), like Explorer; with nothing to measure, back to its default width.
     fn autofit_column(&mut self, target: ResizeTarget, window: &Window, cx: &mut Context<Self>) {
-        let width = self.content_width(target, window);
+        let width = self.content_width(target.clone(), window);
         log::info!("column fit: {target:?} {width:?}");
         match target {
             ResizeTarget::Column(col) => crate::prefs::set_width(col, width),
+            ResizeTarget::Plugin(key) => {
+                crate::prefs::set_plugin_width(&key.key(), width);
+            }
             ResizeTarget::Location => crate::prefs::set_location_width(width),
         }
         self.column_resized = true;
@@ -484,8 +703,9 @@ impl Explorer {
             text_width(window, text, size, weight)
         };
         let text_w = |text: &str, size: Pixels| measure(text, size, gpui::FontWeight::NORMAL);
-        let (header, widths) = match target {
+        let (header, widths) = match &target {
             ResizeTarget::Column(col) => {
+                let col = *col;
                 let widths = if self.search_mode {
                     self.search_cell_widths(col, &text_w)?
                 } else {
@@ -500,6 +720,12 @@ impl Explorer {
                 }
                 (header, widths)
             }
+            ResizeTarget::Plugin(key) => {
+                let def = self.plugin_columns.column(key)?;
+                let header = measure(&def.column.label, theme::fs_12(), theme::FW_STRONG)
+                    + (theme::s_4() + theme::icon_sm()) * 2.;
+                (header, self.detail_plugin_cell_widths(key, &text_w)?)
+            }
             ResizeTarget::Location => {
                 let header = measure(&t!("col.location"), theme::fs_12(), theme::FW_STRONG)
                     + (theme::s_4() + theme::icon_sm()) * 2.;
@@ -512,6 +738,33 @@ impl Explorer {
         // A little air so subpixel rounding never truncates the widest text.
         let widest = widths.into_iter().fold(header, Ord::max);
         Some((widest + theme::s_4()).ceil())
+    }
+
+    /// Widths of a plugin column's cells in the Details rows on screen, measured with `text_w`.
+    fn detail_plugin_cell_widths(
+        &self,
+        key: &ColKey,
+        text_w: &dyn Fn(&str, Pixels) -> Pixels,
+    ) -> Option<Vec<Pixels>> {
+        let def = self.plugin_columns.column(key)?;
+        let view = self.view()?;
+        let mut widths = Vec::new();
+        for row in self.rows_on_screen(&self.scroll) {
+            let Some(ix) = self.item_at_row(row) else {
+                continue;
+            };
+            let Some(entry) = view.get(ix) else {
+                break;
+            };
+            let text = match self.plugin_cell_lookup(entry, def) {
+                Some(super::plugin_columns::CellLookup::Value(value)) => value.display,
+                Some(super::plugin_columns::CellLookup::Loading) => "\u{2026}".to_owned(),
+                Some(super::plugin_columns::CellLookup::Failed) => "\u{2014}".to_owned(),
+                _ => String::new(),
+            };
+            widths.push(text_w(&text, theme::fs_12()));
+        }
+        Some(widths)
     }
 
     /// What comes before the name text in the Name column: the checkbox, the tree's indent and
@@ -648,7 +901,10 @@ impl Explorer {
 
     /// Indexes of the list rows (group headers included) that are on screen in the list
     /// scrolled by `handle`.
-    fn rows_on_screen(&self, handle: &gpui::UniformListScrollHandle) -> std::ops::Range<usize> {
+    pub(super) fn rows_on_screen(
+        &self,
+        handle: &gpui::UniformListScrollHandle,
+    ) -> std::ops::Range<usize> {
         let row = self.row_height();
         let top = -handle.0.borrow().base_handle.offset().y;
         let height = self.list_bounds.get().size.height;
@@ -669,24 +925,67 @@ impl Explorer {
         shell: &dyn crate::shell::Shell,
     ) -> Vec<AnyElement> {
         self.detail_columns()
-            .map(|col| match col {
-                Col::Modified | Col::Created => {
-                    let time = if col == Col::Modified {
-                        entry.modified
-                    } else {
-                        entry.created
-                    };
-                    date_cell(time, crate::prefs::width(col), shell).into_any_element()
-                }
-                Col::Size => size_cell(entry, self.folder_size(&entry.name)).into_any_element(),
-                Col::Type => text_cell(col, arke_core::format::type_label(entry)),
-                Col::Extension => text_cell(col, shown_extension(entry)),
-                Col::Attributes => text_cell(col, entry.attribute_letters()),
-                Col::LinkTarget => self.link_target_cell(entry),
-                // Never listed after Name.
-                Col::Name => div().into_any_element(),
+            .into_iter()
+            .map(|column| match column {
+                DetailColumn::Plugin(key) => self.plugin_cell(entry, &key),
+                DetailColumn::Builtin(col) => match col {
+                    Col::Modified | Col::Created => {
+                        let time = if col == Col::Modified {
+                            entry.modified
+                        } else {
+                            entry.created
+                        };
+                        date_cell(time, crate::prefs::width(col), shell).into_any_element()
+                    }
+                    Col::Size => {
+                        size_cell(entry, self.folder_size(&entry.name)).into_any_element()
+                    }
+                    Col::Type => text_cell(col, arke_core::format::type_label(entry)),
+                    Col::Extension => text_cell(col, shown_extension(entry)),
+                    Col::Attributes => text_cell(col, entry.attribute_letters()),
+                    Col::LinkTarget => self.link_target_cell(entry),
+                    // Never listed after Name.
+                    Col::Name => div().into_any_element(),
+                },
             })
             .collect()
+    }
+
+    /// A plugin column's cell: cached display text (or `…` loading / `—` failed), width and
+    /// alignment from the manifest.
+    fn plugin_cell(&self, entry: &Entry, key: &ColKey) -> AnyElement {
+        let Some(def) = self.plugin_columns.column(key) else {
+            return div().into_any_element();
+        };
+        let width = self.detail_column_width(&DetailColumn::Plugin(key.clone()));
+        let selector_key = key.key();
+        let lookup = self.plugin_cell_lookup(entry, def);
+        let (text, color) = match lookup {
+            Some(super::plugin_columns::CellLookup::Value(value)) => {
+                (value.display, theme::text_muted())
+            }
+            Some(super::plugin_columns::CellLookup::Loading) => {
+                ("\u{2026}".to_owned(), theme::text_subtle())
+            }
+            Some(super::plugin_columns::CellLookup::Failed
+            | super::plugin_columns::CellLookup::Missing) => {
+                ("\u{2014}".to_owned(), theme::text_subtle())
+            }
+            None => (String::new(), theme::text_subtle()),
+        };
+        let right = def.column.align == arke_plugins::manifest::ColumnAlign::Right;
+        let mut cell = div()
+            .debug_selector(move || format!("cell-{selector_key}"))
+            .w(width)
+            .flex_none()
+            .truncate()
+            .text_size(theme::fs_12())
+            .text_color(color)
+            .child(text);
+        if right {
+            cell = cell.flex().justify_end();
+        }
+        cell.into_any_element()
     }
 
     fn link_target_cell(&self, entry: &Entry) -> AnyElement {
@@ -785,21 +1084,74 @@ impl Explorer {
         }
     }
 
-    /// Tests: each header column's left edge and width, in window coordinates.
+    /// Tests: each built-in header column's left edge and width, in window coordinates.
     #[cfg(test)]
     pub(crate) fn header_columns_for_test(&self) -> Vec<(Col, Pixels, Pixels)> {
         let mut left = self.list_bounds.get().left()
             + theme::list_inset()
             + layout::row_pad_l()
             + self.header_x.get().unwrap_or_default();
-        std::iter::once(Col::Name)
-            .chain(self.detail_columns())
-            .map(|col| {
-                let width = self.column_width(col);
-                let at = left;
+        let mut out = Vec::new();
+        // Name 恒为首列。
+        let name_width = self.column_width(Col::Name);
+        out.push((Col::Name, left, name_width));
+        left += name_width + layout::col_gap();
+        let width_of = |col: &DetailColumn| match col {
+            DetailColumn::Builtin(col) => self.column_width(*col),
+            DetailColumn::Plugin(_) => self.detail_column_width(col),
+        };
+        for col in self.detail_columns() {
+            if let DetailColumn::Builtin(builtin) = col {
+                let width = width_of(&DetailColumn::Builtin(builtin));
+                out.push((builtin, left, width));
                 left += width + layout::col_gap();
-                (col, at, width)
+            }
+        }
+        out
+    }
+
+    /// Tests: plugin header columns' key, left edge and width, in window coordinates.
+    #[cfg(test)]
+    pub(crate) fn plugin_header_columns_for_test(&self) -> Vec<(String, Pixels, Pixels)> {
+        let mut left = self.list_bounds.get().left()
+            + theme::list_inset()
+            + layout::row_pad_l()
+            + self.header_x.get().unwrap_or_default()
+            + self.column_width(Col::Name)
+            + layout::col_gap();
+        self.detail_columns()
+            .into_iter()
+            .fold(Vec::new(), |mut out, col| {
+                let width = self.detail_column_width(&col);
+                if let DetailColumn::Plugin(key) = col {
+                    out.push((key.key(), left, width));
+                }
+                left += width + layout::col_gap();
+                out
             })
+    }
+
+    /// Tests: header column labels left to right, built-in and plugin columns included.
+    #[cfg(test)]
+    pub(crate) fn header_labels_for_test(&self) -> Vec<String> {
+        std::iter::once("Name".to_owned())
+            .chain(self.detail_columns().into_iter().map(|col| match col {
+                DetailColumn::Builtin(col) => col.label().into_owned(),
+                DetailColumn::Plugin(key) => self
+                    .plugin_columns
+                    .column(&key)
+                    .map_or_default(|def| def.column.label.clone()),
+            }))
+            .collect()
+    }
+
+    /// Tests: plugin column sort keys and directions, in priority order.
+    #[cfg(test)]
+    pub(crate) fn plugin_sort_for_test(&self) -> Vec<(String, bool)> {
+        self.plugin_columns
+            .sort_keys
+            .iter()
+            .map(|(key, asc)| (key.key(), *asc))
             .collect()
     }
 
@@ -809,11 +1161,14 @@ impl Explorer {
         self.cols.map(|c| c.row)
     }
 
-    /// Tests: header labels left to right, with each sort key's place and direction.
+    /// Tests: header labels left to right, with each sort key's place and direction (built-ins).
     #[cfg(test)]
     pub(crate) fn header_for_test(&self) -> Vec<(Col, Option<(usize, bool)>)> {
         std::iter::once(Col::Name)
-            .chain(self.detail_columns())
+            .chain(self.detail_columns().into_iter().filter_map(|col| match col {
+                DetailColumn::Builtin(col) => Some(col),
+                DetailColumn::Plugin(_) => None,
+            }))
             .map(|col| (col, col.sort_column().and_then(|c| self.sort.key_of(c))))
             .collect()
     }
@@ -821,16 +1176,25 @@ impl Explorer {
 
 /// Which edge of `target` the drop line goes on for `moved`: `Some(true)` right, `Some(false)`
 /// left, `None` when dropping it on itself.
-fn drop_side(moved: Col, target: Col) -> Option<bool> {
+fn drop_side(moved: &DetailColumn, target: &DetailColumn, order: &[ColKey]) -> Option<bool> {
     if moved == target {
         return None;
     }
-    if target == Col::Name {
+    if target == &DetailColumn::Builtin(Col::Name) {
         return Some(true);
     }
-    let order = crate::prefs::order();
-    let at = |c: Col| order.iter().position(|o| *o == c);
-    Some(at(moved) < at(target))
+    let to_key = |col: &DetailColumn| match col {
+        DetailColumn::Builtin(col) => ColKey::Builtin(*col),
+        DetailColumn::Plugin(key) => key.clone(),
+    };
+    let at = |col: &DetailColumn| {
+        let key = to_key(col);
+        order.iter().position(|o| *o == key)
+    };
+    Some(match (at(moved), at(target)) {
+        (Some(from), Some(to)) => from < to,
+        _ => false,
+    })
 }
 
 /// Small muted text in a fixed-width column.
@@ -895,9 +1259,10 @@ impl Explorer {
     }
 
     /// `target`'s width as laid out now.
-    fn resized_width(&self, target: ResizeTarget) -> Pixels {
+    fn resized_width(&self, target: &ResizeTarget) -> Pixels {
         match target {
-            ResizeTarget::Column(col) => self.column_width(col),
+            ResizeTarget::Column(col) => self.column_width(*col),
+            ResizeTarget::Plugin(key) => self.detail_column_width(&DetailColumn::Plugin(key.clone())),
             ResizeTarget::Location => crate::prefs::location_width(),
         }
     }
@@ -923,7 +1288,14 @@ impl Explorer {
             .h(crate::theme::scaled_px(14.))
             .my_auto()
             .bg(theme::line());
-        let dragging = self.column_drag.is_some_and(|d| d.0 == target);
+        let dragging = self
+            .column_drag
+            .as_ref()
+            .is_some_and(|d| d.0 == target);
+        let target_start = target.clone();
+        let target_double = target.clone();
+        let target_drag = target.clone();
+        let target_match = target.clone();
         Splitter::new(
             ("col-resize", target.slot()),
             gpui::CursorStyle::ResizeLeftRight,
@@ -933,22 +1305,26 @@ impl Explorer {
             .on_start(cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                 log::info!("column resize start: {target:?}");
                 this.activate_on_press(cx);
-                let width = this.resized_width(target);
-                this.column_drag = Some((target, e.position.x, width));
+                let width = this.resized_width(&target_start);
+                this.column_drag = Some((target_start.clone(), e.position.x, width));
             }))
             .on_double_click(cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                 this.activate_on_press(cx);
-                this.autofit_column(target, window, cx);
+                this.autofit_column(target_double.clone(), window, cx);
             }))
             // The column's left edge stays put; its right edge moves as far as the cursor did since
             // the press, so it neither jumps to the cursor nor lags behind it.
             .on_drag(cx.listener(move |this, e: &gpui::MouseMoveEvent, _, cx| {
-                if let Some((t, from, start)) = this.column_drag
-                    && t == target
+                let drag = this.column_drag.clone();
+                if let Some((t, from, start)) = drag
+                    && t == target_match
                 {
                     let width = start + e.position.x - from;
-                    match target {
-                        ResizeTarget::Column(col) => crate::prefs::set_width(col, Some(width)),
+                    match &target_drag {
+                        ResizeTarget::Column(col) => crate::prefs::set_width(*col, Some(width)),
+                        ResizeTarget::Plugin(key) => {
+                            crate::prefs::set_plugin_width(&key.key(), Some(width));
+                        }
                         ResizeTarget::Location => {
                             crate::prefs::set_location_width(Some(width));
                         }

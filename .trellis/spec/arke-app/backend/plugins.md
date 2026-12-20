@@ -57,6 +57,51 @@
   they are provided only by installed/enabled official plugins through `PluginService`, with
   `menu_hidden` (Settings › Context menu) still applying to plugin actions.
 
+## Cloud WASM extension point B: columns, badges, properties metadata
+
+- **Manifest (`crates/plugins/src/manifest.rs`)**: `ColumnContribution` gains optional
+  `default_width` (48..=1200), `align` (`left`/`right`), `sort` (`text`/`number`/`timestamp`),
+  `extensions` whitelist (empty = all) and `target` (`files`/`folders`/`both`, default `files`).
+  `Contributions` adds `badges: Vec<BadgeContribution>` (id, optional label, extensions, target)
+  and `properties: Option<PropertiesContribution>` (optional label, extensions, target). All new
+  fields are `#[serde(default)]`; `Contributions::validate` rejects empty ids/labels, column/badge
+  id collisions (shared namespace), out-of-range widths and malformed extensions. Matching helpers
+  live in `ext.rs` (`column_matches`, `badge_matches`, `properties_matches`, `matching_*`).
+- **WIT (`wit/v1/columns.wit`)**: existing `evaluate-columns` / `get-properties` are unchanged.
+  New records `badge { text, tone, tooltip }`, `cell-value { display, sort, badge }` and export
+  `evaluate-cells(files, col-ids) -> result<list<list<cell-value>>, string>`. `world guest` is
+  untouched, so the official plugins need no stub changes. `runtime.rs` calls these exports through
+  the same epoch timeout / cancellation / circuit-breaker path (`evaluate_cells`,
+  `evaluate_columns`, `get_properties`), decoding record fields by WIT kebab-case names.
+- **Cache (`crates/plugins/src/cache.rs`)**: `CellKey` is `(path, mtime, size, plugin_id,
+  plugin_version, col_id)`; `CellCache<V>` is a bounded LRU-approximate cache; `BatchGeneration` /
+  `BatchToken` invalidate stale `(generation, version)` batches so switching folders or refreshing
+  cancels old work.
+- **App (`crates/app`)**: `ColKey::{Builtin(Col), Plugin { plugin_id, column_id }}` serializes
+  plugin columns as `"plugin:<plugin-id>:<column-id>"`. Built-in `column_order` strings stay
+  compatible; plugin widths/hidden keys live in `Settings::plugin_column_widths` and
+  `Settings::plugin_columns_hidden` (`#[serde(default)]`), surviving plugin uninstall/disable.
+  `PluginService` exposes `revision()` / `bump_revision()` (install, uninstall, rollback, enable
+  toggle and dev mount) plus `contributions()`, `evaluate_cells_blocking()` and
+  `get_properties_blocking()`.
+- **Details view (`explorer_plugin_columns.rs`, `explorer_details.rs`, `explorer_menu.rs`,
+  `explorer_view.rs`)**: active plugin columns are declared columns matching the current folder
+  (or any when empty); Name stays first. Headers use plugin label/default width/alignment, support
+  drag reorder, resize persistence, visibility toggle in the header menu and click / Shift+click
+  sorting (numeric/timestamp default descending, text ascending; unevaluated rows stably last).
+  `before_render` syncs declarations and requests only the visible range + ~64 prefetch entries,
+  batched per plugin on background threads with a 2 s timeout; failures show `—` and log, loading
+  shows `…`. Badges render from the same cached cells using manifest tone mapped to `theme.rs`
+  tokens (neutral/info/success/warning/error + tooltip).
+- **Properties (`properties.rs`)**: on open, background queries matching plugins'
+  `get-properties` with a 1.5 s timeout and appends read-only metadata cards grouped by plugin name;
+  timeout/errors never affect native properties.
+- **Tests**: `crates/plugins` manifest/ext/cache unit tests plus WAT component integration
+  (`evaluate_cells_returns_display_sort_and_badge`, `get_properties_returns_key_value_pairs`);
+  app `tests_plugin_columns.rs` covers async fill, sort, badge, header-menu visibility, width
+  persistence, disable/uninstall hiding with built-in parity, and properties metadata; existing
+  column/properties tests remain unchanged.
+
 ## Tests (`tests_plugins.rs`, `tests_official_plugins.rs`)
 
 Defaults and settings round trip/export-import (including preserved legacy/unknown keys), the

@@ -233,6 +233,62 @@ pub(crate) struct PluginService {
     market: Arc<RwLock<Vec<MarketEntry>>>,
     market_errors: Arc<RwLock<Vec<String>>>,
     actions: Arc<RwLock<Vec<PluginActionRef>>>,
+    /// 贡献点快照修订号：安装、卸载、回滚、启停或挂载开发目录后递增，供详情视图刷新列定义。
+    revision: Arc<std::sync::atomic::AtomicU64>,
+}
+
+/// 插件声明的自定义列（附带来源插件信息）。
+#[derive(Clone, Debug)]
+pub(crate) struct PluginColumnContribution {
+    /// 来源插件 ID。
+    pub(crate) plugin_id: String,
+    /// 来源插件版本。
+    pub(crate) plugin_version: String,
+    /// 清单中的列贡献。
+    pub(crate) column: arke_plugins::manifest::ColumnContribution,
+}
+
+impl PluginColumnContribution {
+    /// 该列在列顺序 / 列宽设置中的键。
+    pub(crate) fn key(&self) -> crate::prefs::ColKey {
+        crate::prefs::ColKey::Plugin {
+            plugin_id: self.plugin_id.clone(),
+            column_id: self.column.id.clone(),
+        }
+    }
+}
+
+/// 插件声明的状态徽章（附带来源插件信息）。
+#[derive(Clone, Debug)]
+pub(crate) struct PluginBadgeContribution {
+    /// 来源插件 ID。
+    pub(crate) plugin_id: String,
+    /// 来源插件版本。
+    pub(crate) plugin_version: String,
+    /// 清单中的徽章贡献。
+    pub(crate) badge: arke_plugins::manifest::BadgeContribution,
+}
+
+/// 插件声明的属性元数据贡献（附带来源插件信息）。
+#[derive(Clone, Debug)]
+pub(crate) struct PluginPropertiesContribution {
+    /// 来源插件 ID。
+    pub(crate) plugin_id: String,
+    /// 来源插件显示名。
+    pub(crate) plugin_name: String,
+    /// 清单中的属性贡献。
+    pub(crate) properties: arke_plugins::manifest::PropertiesContribution,
+}
+
+/// 当前启用插件声明的全部扩展点快照。
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PluginContributions {
+    /// 自定义列。
+    pub(crate) columns: Vec<PluginColumnContribution>,
+    /// 状态徽章。
+    pub(crate) badges: Vec<PluginBadgeContribution>,
+    /// 属性元数据。
+    pub(crate) properties: Vec<PluginPropertiesContribution>,
 }
 
 impl gpui::Global for PluginService {}
@@ -275,6 +331,7 @@ impl PluginService {
             market: Arc::new(RwLock::new(Vec::new())),
             market_errors: Arc::new(RwLock::new(Vec::new())),
             actions: Arc::new(RwLock::new(Vec::new())),
+            revision: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         });
     }
 
@@ -283,7 +340,8 @@ impl PluginService {
         cx.try_global::<Self>().cloned()
     }
 
-    /// 本地插件商店。
+    /// 本地插件商店（仅测试用于打包装入与启停）。
+    #[cfg(test)]
     pub(crate) fn store(&self) -> &PluginStore {
         &self.store
     }
@@ -444,18 +502,115 @@ impl PluginService {
             ..
         } = prepared;
         let id = staged.id.clone();
-        self.store
-            .with_install_lock(&id, || self.store.install(staged, source, &source_url))
+        let result = self
+            .store
+            .with_install_lock(&id, || self.store.install(staged, source, &source_url));
+        if result.is_ok() {
+            self.bump_revision();
+        }
+        result
     }
 
     /// 卸载插件；`keep_data` 为 `true` 时保留 `data/<id>` 私有数据。
     pub(crate) fn uninstall_blocking(&self, id: &str, keep_data: bool) -> PluginResult<()> {
-        self.store.uninstall(id, keep_data)
+        let result = self.store.uninstall(id, keep_data);
+        if result.is_ok() {
+            self.bump_revision();
+        }
+        result
     }
 
     /// 回滚到上一版本。
     pub(crate) fn rollback_blocking(&self, id: &str) -> PluginResult<InstalledPlugin> {
-        self.store.rollback(id)
+        let result = self.store.rollback(id);
+        if result.is_ok() {
+            self.bump_revision();
+        }
+        result
+    }
+
+    /// 贡献点快照修订号（变化时详情视图 / 属性卡片需要重新读取插件声明）。
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Relaxed)
+    }
+
+    /// 递增贡献点修订号（清单安装 / 卸载 / 启停后调用，使详情视图刷新插件列定义）。
+    pub(crate) fn bump_revision(&self) {
+        self.revision.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// 启用或禁用已安装插件（成功后刷新贡献点修订号）。
+    pub(crate) fn set_enabled(&self, id: &str, enabled: bool) -> PluginResult<()> {
+        let result = self.store.set_enabled(id, enabled);
+        if result.is_ok() {
+            self.bump_revision();
+        }
+        result
+    }
+
+    /// 读取当前启用插件的列 / 徽章 / 属性元数据贡献快照。
+    pub(crate) fn contributions(&self) -> PluginContributions {
+        let mut out = PluginContributions::default();
+        for record in self.installed() {
+            if !record.enabled {
+                continue;
+            }
+            let Some(manifest) = self.manifest_of(&record) else {
+                continue;
+            };
+            let plugin_id = manifest.plugin.id.clone();
+            let plugin_name = manifest.plugin.name.clone();
+            let plugin_version = manifest.plugin.version.clone();
+            for column in manifest.contributions.columns {
+                out.columns.push(PluginColumnContribution {
+                    plugin_id: plugin_id.clone(),
+                    plugin_version: plugin_version.clone(),
+                    column,
+                });
+            }
+            for badge in manifest.contributions.badges {
+                out.badges.push(PluginBadgeContribution {
+                    plugin_id: plugin_id.clone(),
+                    plugin_version: plugin_version.clone(),
+                    badge,
+                });
+            }
+            if let Some(properties) = manifest.contributions.properties {
+                out.properties.push(PluginPropertiesContribution {
+                    plugin_id,
+                    plugin_name,
+                    properties,
+                });
+            }
+        }
+        out
+    }
+
+    /// 后台批量求值插件列 / 徽章单元格（`evaluate-cells`）。
+    pub(crate) fn evaluate_cells_blocking(
+        &self,
+        plugin_id: &str,
+        files: &[FileRef],
+        col_ids: &[String],
+        timeout: Duration,
+        cancel: Arc<AtomicBool>,
+    ) -> PluginResult<Vec<Vec<arke_plugins::CellValue>>> {
+        let plugin = self.load_for_call(plugin_id)?;
+        let cap = self.capability_for(plugin_id, files.iter().map(|f| Path::new(&f.path)));
+        plugin.evaluate_cells(files, col_ids, &cap, timeout, Some(&cancel))
+    }
+
+    /// 后台查询单文件的插件属性元数据（`get-properties`）。
+    pub(crate) fn get_properties_blocking(
+        &self,
+        plugin_id: &str,
+        file: &FileRef,
+        timeout: Duration,
+        cancel: Arc<AtomicBool>,
+    ) -> PluginResult<Vec<(String, String)>> {
+        let plugin = self.load_for_call(plugin_id)?;
+        let cap = self.capability_for(plugin_id, std::iter::once(Path::new(&file.path)));
+        plugin.get_properties(file, &cap, timeout, Some(&cancel))
     }
 
     /// 读取某已安装插件当前激活版本的清单（本地开发目录读 `dev_dir`）。
@@ -639,6 +794,7 @@ impl PluginService {
             )));
         }
         self.store.register_dev(dir, &manifest)?;
+        self.bump_revision();
         self.store.installed(&manifest.plugin.id)?.ok_or_else(|| {
             PluginError::State(
                 "\u{767b}\u{8bb0}\u{672c}\u{5730}\u{5f00}\u{53d1}\u{63d2}\u{4ef6}\u{540e}\u{65e0}\u{6cd5}\u{8bfb}\u{53d6}\u{72b6}\u{6001}"

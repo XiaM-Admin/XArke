@@ -58,6 +58,12 @@ impl Settings {
   import. `parse_export` strips the BOM before passing bytes to serde and to migrations.
 - **Unknown enum value** loads as the `None`/default variant; broken JSON still fails the file
   (`parse_export` → `BackupError::Broken`).
+- **Plugin column layout fields**: `plugin_column_widths: BTreeMap<String, u16>` and
+  `plugin_columns_hidden: Vec<String>` use `"plugin:<plugin-id>:<column-id>"` keys and
+  `#[serde(default)]`; old files load empty, unknown/uninstalled keys are preserved, and built-in
+  `column_order` entries keep their original strings (plugin keys in `column_order` are skipped by
+  legacy parsing).
+
 - **External command settings are use-time validated**: `external_copy`, `external_preview` and
   `terminal_program` are plain `String`s; parse them with `external::Command::parse` only when the
   action runs, never at load. An unusable value must load and export unchanged (fixing it is the

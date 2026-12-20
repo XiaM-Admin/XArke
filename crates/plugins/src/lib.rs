@@ -21,6 +21,7 @@ mod bindings {
     });
 }
 
+pub mod cache;
 pub mod error;
 pub mod ext;
 pub mod http;
@@ -40,16 +41,20 @@ use std::time::Duration;
 
 use parking_lot::RwLock;
 
+pub use cache::{BatchGeneration, BatchToken, CellCache, CellKey};
 pub use error::{PluginError, PluginResult};
-pub use ext::{SelectionItem, action_matches, matching_actions, validate_form};
+pub use ext::{
+    SelectionItem, action_matches, badge_matches, column_matches, matching_actions,
+    matching_badges, matching_columns, properties_matches, validate_form,
+};
 pub use http::HttpClient;
 pub use registry::{
     FetchedIndex, PluginSource, RegistryClient, RegistryIndex, RegistryPlugin, RegistryVersion,
     Source,
 };
 pub use runtime::{
-    CallRecord, CircuitBreaker, FileRef, InitOutcome, LoadedPlugin, PluginEngine, PreviewRender,
-    RuntimeConfig,
+    CallRecord, CellBadge, CellValue, CircuitBreaker, FileRef, InitOutcome, LoadedPlugin,
+    PluginEngine, PreviewRender, RuntimeConfig,
 };
 pub use sandbox::ScopedCap;
 pub use store::{permission_names, InstalledPlugin, PluginStore, StagedPackage};

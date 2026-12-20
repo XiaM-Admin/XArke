@@ -989,6 +989,13 @@ pub(crate) struct Settings {
     /// Unknown keys are ignored and missing columns keep their default place, so files from
     /// other versions still load.
     pub(crate) column_order: Vec<String>,
+    /// Plugin-contributed Details column widths (`plugin:<plugin-id>:<column-id>` -> px).
+    /// Unknown plugin keys are kept so uninstalled plugins remember their layout.
+    #[serde(default)]
+    pub(crate) plugin_column_widths: std::collections::BTreeMap<String, u16>,
+    /// Plugin-contributed Details columns switched off in the header menu.
+    #[serde(default)]
+    pub(crate) plugin_columns_hidden: Vec<String>,
     /// Sizes in base 1000 instead of 1024 (the Windows default).
     pub(crate) decimal_sizes: bool,
     /// Notification area icon while running in the background.
@@ -1182,6 +1189,8 @@ impl Default for Settings {
             show_attributes: false,
             show_link_target: false,
             column_order: Vec::new(),
+            plugin_column_widths: std::collections::BTreeMap::new(),
+            plugin_columns_hidden: Vec::new(),
             decimal_sizes: false,
             tray_icon: true,
             menu_hidden: Vec::new(),
@@ -2195,7 +2204,45 @@ mod tests {
         assert_eq!(s.searched_network(&[p(r"X:\")]), [p(r"\\nas\manual")]);
     }
 
-    /// A UTF-8 BOM from Notepad or PowerShell still loads instead of falling back to defaults,
+    /// 插件列配置（列顺序 / 列宽 / 显隐）与旧设置、导出导入保持兼容。
+    #[test]
+    fn plugin_column_layout_settings_are_backward_compatible() {
+        // 旧 settings.json 没有新字段：按默认加载，内置列布局不受影响。
+        let old = parse_settings(
+            br#"{"column_order":["size","modified","type"],"column_widths":{"modified":150}}"#,
+            Path::new("settings.json"),
+        )
+        .unwrap();
+        assert!(old.plugin_column_widths.is_empty());
+        assert!(old.plugin_columns_hidden.is_empty());
+        assert_eq!(old.column_order, ["size", "modified", "type"]);
+        assert_eq!(old.column_widths.modified, Some(150));
+
+        let mut s = old;
+        s.column_order.push("plugin:com.arke.cad:layer".to_owned());
+        s.plugin_column_widths
+            .insert("plugin:com.arke.cad:layer".to_owned(), 220);
+        s.plugin_columns_hidden
+            .push("plugin:com.arke.cad:layer".to_owned());
+        s.plugin_column_widths
+            .insert("plugin:com.arke.gone:col".to_owned(), 99);
+
+        // settings.json 往返：插件键与未知（已卸载）插件键原样保留。
+        let bytes = serde_json::to_vec(&s).unwrap();
+        let loaded = parse_settings(&bytes, Path::new("settings.json")).unwrap();
+        assert_eq!(loaded.column_order, s.column_order);
+        assert_eq!(loaded.plugin_column_widths, s.plugin_column_widths);
+        assert_eq!(loaded.plugin_columns_hidden, s.plugin_columns_hidden);
+
+        // 导出/导入往返同样保留。
+        let exported = export_json(&s).unwrap();
+        let imported = parse_export(&exported).unwrap();
+        assert_eq!(imported.column_order, s.column_order);
+        assert_eq!(imported.plugin_column_widths, s.plugin_column_widths);
+        assert_eq!(imported.plugin_columns_hidden, s.plugin_columns_hidden);
+    }
+
+/// A UTF-8 BOM from Notepad or PowerShell still loads instead of falling back to defaults,
     /// which would overwrite the settings on the next save.
     #[test]
     fn settings_with_a_byte_order_mark_still_load() {

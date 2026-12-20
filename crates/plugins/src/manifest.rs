@@ -218,6 +218,12 @@ pub struct Contributions {
     /// 自定义列。
     #[serde(default)]
     pub columns: Vec<ColumnContribution>,
+    /// 文件状态徽章。
+    #[serde(default)]
+    pub badges: Vec<BadgeContribution>,
+    /// 属性卡片元数据扩展点。
+    #[serde(default)]
+    pub properties: Option<PropertiesContribution>,
     /// 搜索 / 命令面板扩展点。
     #[serde(default)]
     pub search: Option<SearchContribution>,
@@ -263,8 +269,75 @@ impl Contributions {
                 ));
             }
         }
+        // 列与徽章共用 `evaluate-cells` 的 ID 命名空间，ID 必须全局唯一。
+        let mut seen = std::collections::BTreeSet::new();
+        for column in &self.columns {
+            validate_contribution_id("列", &column.id, &mut seen)?;
+            if column.label.trim().is_empty() {
+                return Err(PluginError::Manifest(format!(
+                    "列 `{}` 缺少 label",
+                    column.id
+                )));
+            }
+            if let Some(width) = column.default_width
+                && !(MIN_COLUMN_WIDTH..=MAX_COLUMN_WIDTH).contains(&width)
+            {
+                return Err(PluginError::Manifest(format!(
+                    "列 `{}` 的 default_width {width} 不在 {MIN_COLUMN_WIDTH}..={MAX_COLUMN_WIDTH} 范围内",
+                    column.id
+                )));
+            }
+            validate_extensions("列", &column.id, &column.extensions)?;
+        }
+        for badge in &self.badges {
+            validate_contribution_id("徽章", &badge.id, &mut seen)?;
+            validate_extensions("徽章", &badge.id, &badge.extensions)?;
+        }
+        if let Some(properties) = &self.properties {
+            validate_extensions("properties", "properties", &properties.extensions)?;
+        }
         Ok(())
     }
+}
+
+/// 自定义列默认宽度下限（像素）。
+const MIN_COLUMN_WIDTH: u16 = 48;
+/// 自定义列默认宽度上限（像素）。
+const MAX_COLUMN_WIDTH: u16 = 1200;
+
+/// 校验贡献点 ID 非空且在列/徽章命名空间内唯一。
+fn validate_contribution_id(
+    kind: &str,
+    id: &str,
+    seen: &mut std::collections::BTreeSet<String>,
+) -> PluginResult<()> {
+    let id = id.trim();
+    if id.is_empty() {
+        return Err(PluginError::Manifest(format!("{kind} ID 不能为空")));
+    }
+    if !seen.insert(id.to_owned()) {
+        return Err(PluginError::Manifest(format!(
+            "{kind} ID `{id}` 重复（列与徽章共用 ID 命名空间）"
+        )));
+    }
+    Ok(())
+}
+
+/// 校验扩展名白名单项：非空、无路径分隔符与空白、不含点前缀（允许带点，匹配时归一化）。
+fn validate_extensions(kind: &str, id: &str, extensions: &[String]) -> PluginResult<()> {
+    for ext in extensions {
+        let trimmed = ext.trim().trim_start_matches('.');
+        if trimmed.is_empty()
+            || trimmed.len() > 32
+            || trimmed.contains(['/', '\\', '*'])
+            || trimmed.chars().any(char::is_whitespace)
+        {
+            return Err(PluginError::Manifest(format!(
+                "{kind} `{id}` 的扩展名 `{ext}` 非法"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// 校验单个表单字段 schema。
@@ -440,6 +513,75 @@ pub struct ColumnContribution {
     pub id: String,
     /// 列显示名。
     pub label: String,
+    /// 列默认宽度（像素）；缺省由宿主按内容决定。
+    #[serde(default)]
+    pub default_width: Option<u16>,
+    /// 单元格内容对齐方式。
+    #[serde(default)]
+    pub align: ColumnAlign,
+    /// 排序值类型（详情视图点击列头排序时使用）。
+    #[serde(default)]
+    pub sort: ColumnSort,
+    /// 适用的扩展名白名单（小写、不含点）；空表示不限扩展名。
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    /// 适用的条目类型。
+    #[serde(default)]
+    pub target: ActionTarget,
+}
+
+/// 自定义列内容对齐方式。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColumnAlign {
+    /// 左对齐（默认）。
+    #[default]
+    Left,
+    /// 右对齐。
+    Right,
+}
+
+/// 自定义列排序值类型。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColumnSort {
+    /// 文本（自然序，忽略大小写，默认）。
+    #[default]
+    Text,
+    /// 数值（按 `f64` 解析，无法解析的排在已求值项之后）。
+    Number,
+    /// 时间戳（Unix 秒）。
+    Timestamp,
+}
+
+/// 单个文件状态徽章贡献。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct BadgeContribution {
+    /// 徽章标识（在 `evaluate-cells` 中作为列 ID 传入）。
+    pub id: String,
+    /// 徽章展示名（用于设置/菜单，可空）。
+    #[serde(default)]
+    pub label: String,
+    /// 适用的扩展名白名单；空表示不限扩展名。
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    /// 适用的条目类型。
+    #[serde(default)]
+    pub target: ActionTarget,
+}
+
+/// 属性卡片元数据贡献。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct PropertiesContribution {
+    /// 分组标题（可空，缺省使用插件名）。
+    #[serde(default)]
+    pub label: String,
+    /// 适用的扩展名白名单；空表示不限扩展名。
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    /// 适用的条目类型。
+    #[serde(default)]
+    pub target: ActionTarget,
 }
 
 /// 搜索 / 命令面板贡献。
@@ -614,6 +756,134 @@ full_disk_access = true
 "#;
         assert!(matches!(
             Manifest::from_toml_str(toml),
+            Err(PluginError::Manifest(_))
+        ));
+    }
+
+    /// 旧清单只写 columns 的 id/label 时，新字段全部走默认值。
+    #[test]
+    fn legacy_column_manifest_stays_compatible() -> PluginResult<()> {
+        let toml = format!(
+            "{}\n[[contributions.columns]]\nid = \"hash\"\nlabel = \"Hash\"\n",
+            valid_toml()
+        );
+        let manifest = Manifest::from_toml_str(&toml)?;
+        let col = &manifest.contributions.columns[0];
+        assert_eq!(col.id, "hash");
+        assert_eq!(col.default_width, None);
+        assert_eq!(col.align, ColumnAlign::Left);
+        assert_eq!(col.sort, ColumnSort::Text);
+        assert!(col.extensions.is_empty());
+        assert_eq!(col.target, ActionTarget::Both);
+        assert!(manifest.contributions.badges.is_empty());
+        assert!(manifest.contributions.properties.is_none());
+        Ok(())
+    }
+
+    /// 解析扩展列、徽章与属性元数据贡献点。
+    #[test]
+    fn parses_column_badge_properties_contributions() -> PluginResult<()> {
+        let toml = format!(
+            r#"{}
+[[contributions.columns]]
+id = "size_kb"
+label = "Size (KB)"
+default_width = 120
+align = "right"
+sort = "number"
+extensions = [".dwg", "DXF"]
+target = "files"
+
+[[contributions.badges]]
+id = "checked"
+label = "Checked"
+extensions = ["dwg"]
+target = "files"
+
+[contributions.properties]
+label = "Drawing Info"
+extensions = ["dwg"]
+target = "files"
+"#,
+            valid_toml()
+        );
+        let manifest = Manifest::from_toml_str(&toml)?;
+        let col = &manifest.contributions.columns[0];
+        assert_eq!(col.default_width, Some(120));
+        assert_eq!(col.align, ColumnAlign::Right);
+        assert_eq!(col.sort, ColumnSort::Number);
+        assert_eq!(col.extensions, vec![".dwg", "DXF"]);
+        assert_eq!(col.target, ActionTarget::Files);
+        assert_eq!(manifest.contributions.badges[0].id, "checked");
+        assert_eq!(manifest.contributions.badges[0].target, ActionTarget::Files);
+        let props = manifest.contributions.properties.as_ref();
+        assert!(props.is_some_and(|p| p.label == "Drawing Info"));
+        Ok(())
+    }
+
+    /// 静态校验：空 ID、重复 ID、非法的宽度与扩展名都要拒绝。
+    #[test]
+    fn rejects_invalid_column_badge_and_property_declarations() {
+        let column = |extra: &str| {
+            format!(
+                "{}\n[[contributions.columns]]\nid = \"col\"\nlabel = \"Col\"\n{extra}",
+                valid_toml()
+            )
+        };
+        // 宽度越界。
+        assert!(matches!(
+            Manifest::from_toml_str(&column("default_width = 10")),
+            Err(PluginError::Manifest(_))
+        ));
+        assert!(matches!(
+            Manifest::from_toml_str(&column("default_width = 5000")),
+            Err(PluginError::Manifest(_))
+        ));
+        // 非法扩展名。
+        assert!(matches!(
+            Manifest::from_toml_str(&column("extensions = [\"a/b\"]")),
+            Err(PluginError::Manifest(_))
+        ));
+        assert!(matches!(
+            Manifest::from_toml_str(&column("extensions = [\"\"]")),
+            Err(PluginError::Manifest(_))
+        ));
+        // 空 label。
+        let empty_label = format!(
+            "{}\n[[contributions.columns]]\nid = \"col\"\nlabel = \" \"\n",
+            valid_toml()
+        );
+        assert!(matches!(
+            Manifest::from_toml_str(&empty_label),
+            Err(PluginError::Manifest(_))
+        ));
+        // 重复列 ID。
+        let dup = format!(
+            "{}\n[[contributions.columns]]\nid = \"col\"\nlabel = \"A\"\n\
+             [[contributions.columns]]\nid = \"col\"\nlabel = \"B\"\n",
+            valid_toml()
+        );
+        assert!(matches!(
+            Manifest::from_toml_str(&dup),
+            Err(PluginError::Manifest(_))
+        ));
+        // 列与徽章共用 ID 命名空间，冲突拒绝。
+        let clash = format!(
+            "{}\n[[contributions.columns]]\nid = \"x\"\nlabel = \"X\"\n\
+             [[contributions.badges]]\nid = \"x\"\n",
+            valid_toml()
+        );
+        assert!(matches!(
+            Manifest::from_toml_str(&clash),
+            Err(PluginError::Manifest(_))
+        ));
+        // 属性贡献点扩展名非法。
+        let bad_props = format!(
+            "{}\n[contributions.properties]\nextensions = [\"a b\"]\n",
+            valid_toml()
+        );
+        assert!(matches!(
+            Manifest::from_toml_str(&bad_props),
             Err(PluginError::Manifest(_))
         ));
     }
