@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/arke-app/backend/plugins.md", "reason": "Verify coexistence with built-in plugins and unchanged native video/PDF gating"}
+{"file": ".trellis/spec/arke-app/backend/capability-packs.md", "reason": "Verify VLC/PDFium packs remain intact and download/verification standards match"}
+{"file": ".trellis/spec/arke-app/backend/settings-json.md", "reason": "Verify settings forward compatibility and both parse_settings/parse_export migration paths"}
+{"file": ".trellis/spec/arke-app/backend/error-handling.md", "reason": "Verify typed errors, fail-fast vs recoverable handling, and zero silent catches"}
+{"file": ".trellis/spec/arke-app/backend/logging-guidelines.md", "reason": "Verify structured logging in key boundaries without hot-loop noise"}
+{"file": ".trellis/spec/arke-app/backend/quality-guidelines.md", "reason": "Verify async cancellation, caching isolation, and test isolation standards"}
