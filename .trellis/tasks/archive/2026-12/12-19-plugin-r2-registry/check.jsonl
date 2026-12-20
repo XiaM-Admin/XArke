@@ -1,0 +1,3 @@
+{"file": ".trellis/spec/arke-app/backend/capability-packs.md", "reason": "Verify download security and pack coexistence"}
+{"file": ".trellis/spec/arke-app/backend/settings-json.md", "reason": "Verify settings compatibility in parse_settings and parse_export"}
+{"file": ".trellis/spec/arke-app/backend/error-handling.md", "reason": "Verify error surfacing and safe cleanup on failure"}
