@@ -1011,6 +1011,8 @@ pub(crate) struct Settings {
     pub(crate) plugin_dev_mode: bool,
     /// 设置 › 插件顶部的老用户迁移提示条已关闭（不再推荐安装官方云端插件）。
     pub(crate) plugin_migration_dismissed: bool,
+    /// 搜索时查询已启用插件声明的搜索提供者（前缀触发与混合搜索）；默认开启。
+    pub(crate) plugin_search_enabled: bool,
     /// Arke context menu entries in the order dragged to in Settings › Context menu (keys from
     /// `menu_order::DEFAULT`), empty for the built-in order. Unknown keys are ignored and missing
     /// entries keep their built-in place, so files from other versions still load (#263).
@@ -1198,6 +1200,7 @@ impl Default for Settings {
             plugin_sources: Vec::new(),
             plugin_dev_mode: false,
             plugin_migration_dismissed: false,
+            plugin_search_enabled: true,
             menu_order: Vec::new(),
             menu_pinned: Vec::new(),
             menu_pin_owners: std::collections::BTreeMap::new(),
@@ -2287,6 +2290,24 @@ mod tests {
         assert_eq!(loaded.plugin_sources.len(), 1);
         assert!(loaded.plugin_sources[0].enabled, "缺省 enabled 应为 true");
         assert!(loaded.other.contains_key("future_key"));
+    }
+
+    /// 插件搜索开关：默认开启，旧文件缺字段时保持开启，往返后值不丢。
+    #[test]
+    fn plugin_search_enabled_defaults_on_and_round_trips() {
+        assert!(Settings::default().plugin_search_enabled);
+        let old = parse_settings(b"{}", Path::new("settings.json")).unwrap();
+        assert!(old.plugin_search_enabled);
+        let off = Settings {
+            plugin_search_enabled: false,
+            ..Settings::default()
+        };
+        let imported = parse_export(&export_json(&off).unwrap()).unwrap();
+        assert!(!imported.plugin_search_enabled);
+        let raw = br#"{"plugin_search_enabled":false}"#;
+        assert!(!parse_settings(raw, Path::new("settings.json"))
+            .unwrap()
+            .plugin_search_enabled);
     }
 
     /// 老用户迁移提示条开关：默认显示，旧文件缺字段时按默认显示，双路径往返与未知 key 保留。

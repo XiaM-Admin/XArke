@@ -75,3 +75,16 @@ let context = gpui::KeyBindingContextPredicate::parse("Explorer")
     .map(std::rc::Rc::new);
 KeyBinding::load("ctrl-shift-=", Box::new(LookRotateRight), context, false, None, cx)
 ```
+
+## 8. Plugin command shortcuts
+
+- Enabled plugins contribute commands with stable id `plugin:<plugin_id>:<command_id>`. They are
+  dispatched through the single parameterized action `workspace::RunPluginCommand { plugin_id,
+  command_id }` (no static action per command).
+- Overrides live in `Settings::shortcuts` under that stable id and are bound in the `"Workspace"`
+  context by `commands::rebuild`; plugin install / enable / disable / uninstall calls
+  `commands::refresh(cx)` (also via the Settings › Plugins listeners and install/uninstall
+  dialogs) so bindings follow the current enabled plugin set.
+- Disabling or uninstalling removes the command from palette and active bindings but keeps the
+  stored override in `Settings::shortcuts`. `tests_plugins_ext.rs` covers recording, persistence
+  and disable; existing shortcut tests must stay green.

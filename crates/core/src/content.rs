@@ -220,9 +220,15 @@ impl ContentMatcher {
         .flatten()
     }
 
-    /// Searches a stream (see [`Self::find_in`]).
+    /// Searches the stream. `None` if it doesn't match or looks binary.
     pub fn find(&self, reader: &mut dyn Read, cancel: &AtomicBool) -> io::Result<Option<String>> {
         self.find_blocks(reader, cancel, BLOCK)
+    }
+
+    /// 搜索已解码的文本（如插件文本抽取器返回的全文），返回第一条命中的行。
+    pub fn find_in_text(&self, text: &str) -> Option<String> {
+        let mut lines = Lines::new(self);
+        lines.feed(text).or_else(|| lines.finish())
     }
 
     fn find_blocks(

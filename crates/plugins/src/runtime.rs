@@ -25,6 +25,15 @@ pub const ACTIONS_INTERFACE: &str = "arke:plugin/actions@1.0.0";
 pub const PREVIEW_INTERFACE: &str = "arke:plugin/preview@1.0.0";
 /// `columns` 接口的组件导出名。
 pub const COLUMNS_INTERFACE: &str = "arke:plugin/columns@1.0.0";
+/// `search` 接口的组件导出名。
+pub const SEARCH_INTERFACE: &str = "arke:plugin/search@1.0.0";
+
+/// 搜索提供者查询的默认超时（500 ms）。
+pub const SEARCH_QUERY_TIMEOUT: Duration = Duration::from_millis(500);
+/// 文本抽取的默认超时（1 秒）。
+pub const EXTRACT_TEXT_TIMEOUT: Duration = Duration::from_secs(1);
+/// 文本抽取允许的最大输出字节数（4 MiB）。
+pub const MAX_EXTRACT_TEXT_BYTES: usize = 4 * 1024 * 1024;
 
 /// 单次调用最多记录的宿主桥调用条数，防止恶意插件高频调用耗尽宿主内存。
 const MAX_RECORDS: usize = 256;
@@ -329,8 +338,15 @@ impl LoadedPlugin {
     ) -> PluginResult<InitOutcome> {
         let (mut store, context, flags) = self.prepare_call(cap, timeout, cancel)?;
         let linker = self.new_linker()?;
-        let plugin = bindings::Plugin::instantiate(&mut store, &self.component, &linker)
-            .map_err(|e| PluginError::InvalidComponent(format!("{e:?}")))?;
+        let plugin = match bindings::Plugin::instantiate(&mut store, &self.component, &linker) {
+            Ok(plugin) => plugin,
+            // 实例化期间 epoch 回调就可能命中（已置位取消/超时）：按语义化错误返回，而不是 InvalidComponent。
+            Err(e) if flags.triggered() => {
+                self.breaker.record_failure();
+                return Err(flags.map_trap(e));
+            }
+            Err(e) => return Err(PluginError::InvalidComponent(format!("{e:?}"))),
+        };
         match plugin.call_init(&mut store) {
             Ok(Ok(result)) => {
                 self.breaker.record_success();
@@ -554,6 +570,179 @@ impl LoadedPlugin {
         decode_properties_result(value)
     }
 
+    /// 调用 `arke:plugin/search@1.0.0` 的 `query` 导出（旧式纯文本命中）。
+    pub fn query(
+        &self,
+        text: &str,
+        scope: Option<&str>,
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<&Arc<AtomicBool>>,
+    ) -> PluginResult<Vec<String>> {
+        let params = vec![
+            Val::String(text.to_owned()),
+            Val::Option(scope.map(|s| Box::new(Val::String(s.to_owned())))),
+        ];
+        let value = self.invoke_export(
+            SEARCH_INTERFACE,
+            "query",
+            params,
+            cap,
+            timeout,
+            cancel.cloned(),
+        )?;
+        let inner = result_ok_inner(value, "query")?;
+        val_string_list(inner, "query", "命中列表")
+    }
+
+    /// 调用 `arke:plugin/search@1.0.0` 的 `query-hits` 导出。
+    ///
+    /// `provider_id` 作为 WIT 的 `scope` 传给插件；超时/取消/熔断沿用统一机制。
+    pub fn query_hits(
+        &self,
+        text: &str,
+        provider_id: Option<&str>,
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<&Arc<AtomicBool>>,
+    ) -> PluginResult<Vec<SearchHit>> {
+        let params = vec![
+            Val::String(text.to_owned()),
+            Val::Option(provider_id.map(|id| Box::new(Val::String(id.to_owned())))),
+        ];
+        let value = self.invoke_export(
+            SEARCH_INTERFACE,
+            "query-hits",
+            params,
+            cap,
+            timeout,
+            cancel.cloned(),
+        )?;
+        decode_search_hits_result(value)
+    }
+
+    /// 调用 `arke:plugin/search@1.0.0` 的 `run-command` 导出（无上下文）。
+    pub fn run_command(
+        &self,
+        cmd_id: &str,
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<&Arc<AtomicBool>>,
+    ) -> PluginResult<()> {
+        let params = vec![Val::String(cmd_id.to_owned())];
+        let value = self.invoke_export(
+            SEARCH_INTERFACE,
+            "run-command",
+            params,
+            cap,
+            timeout,
+            cancel.cloned(),
+        )?;
+        unit_result(value, "run-command")
+    }
+
+    /// 调用 `arke:plugin/search@1.0.0` 的 `run-command-context` 导出。
+    ///
+    /// `dir` 为当前目录，`selected` 为选中路径，`surface` 为调用面（`workspace` / `file-list` / `search`）。
+    pub fn run_command_context(
+        &self,
+        cmd_id: &str,
+        dir: &str,
+        selected: &[String],
+        surface: &str,
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<&Arc<AtomicBool>>,
+    ) -> PluginResult<String> {
+        let params = vec![
+            Val::String(cmd_id.to_owned()),
+            Val::String(dir.to_owned()),
+            Val::List(selected.iter().cloned().map(Val::String).collect()),
+            Val::String(surface.to_owned()),
+        ];
+        let value = self.invoke_export(
+            SEARCH_INTERFACE,
+            "run-command-context",
+            params,
+            cap,
+            timeout,
+            cancel.cloned(),
+        )?;
+        decode_string_result(value, "run-command-context")
+    }
+
+    /// 调用 `arke:plugin/search@1.0.0` 的 `match-filter` 导出。
+    pub fn match_filter(
+        &self,
+        file: &FileRef,
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<&Arc<AtomicBool>>,
+    ) -> PluginResult<bool> {
+        let params = vec![file.to_val()];
+        let value = self.invoke_export(
+            SEARCH_INTERFACE,
+            "match-filter",
+            params,
+            cap,
+            timeout,
+            cancel.cloned(),
+        )?;
+        match value {
+            Val::Bool(matched) => Ok(matched),
+            other => Err(PluginError::InvalidComponent(format!(
+                "match-filter 的返回值不是 bool：{other:?}"
+            ))),
+        }
+    }
+
+    /// 批量调用 `match-filter`：每个文件独立一次调用，取消后立即停止。
+    pub fn match_filter_batch(
+        &self,
+        files: &[FileRef],
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<&Arc<AtomicBool>>,
+    ) -> PluginResult<Vec<bool>> {
+        let mut out = Vec::with_capacity(files.len());
+        for file in files {
+            if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
+                return Err(PluginError::Cancelled("批量过滤已取消".to_owned()));
+            }
+            out.push(self.match_filter(file, cap, timeout, cancel)?);
+        }
+        Ok(out)
+    }
+
+    /// 调用 `arke:plugin/search@1.0.0` 的 `extract-text` 导出。
+    ///
+    /// 输出超过 [`MAX_EXTRACT_TEXT_BYTES`] 视为失败，避免大文本占用宿主内存。
+    pub fn extract_text(
+        &self,
+        file: &FileRef,
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<&Arc<AtomicBool>>,
+    ) -> PluginResult<String> {
+        let params = vec![file.to_val()];
+        let value = self.invoke_export(
+            SEARCH_INTERFACE,
+            "extract-text",
+            params,
+            cap,
+            timeout,
+            cancel.cloned(),
+        )?;
+        let text = decode_string_result(value, "extract-text")?;
+        if text.len() > MAX_EXTRACT_TEXT_BYTES {
+            return Err(PluginError::Guest(format!(
+                "extract-text 输出 {} 字节超过上限 {MAX_EXTRACT_TEXT_BYTES}",
+                text.len()
+            )));
+        }
+        Ok(text)
+    }
+
     /// 调用可选导出接口中的函数；缺失导出返回 [`PluginError::MissingExport`]。
     fn invoke_export(
         &self,
@@ -584,9 +773,12 @@ impl LoadedPlugin {
     ) -> PluginResult<Val> {
         let (mut store, _context, flags) = self.prepare_call(cap, timeout, cancel)?;
         let linker = self.new_linker()?;
-        let instance = linker
-            .instantiate(&mut store, &self.component)
-            .map_err(|e| PluginError::InvalidComponent(format!("{e:?}")))?;
+        let instance = match linker.instantiate(&mut store, &self.component) {
+            Ok(instance) => instance,
+            // 实例化期间 epoch 回调可能已命中取消/超时：走 map_trap，避免被误报为 InvalidComponent。
+            Err(e) if flags.triggered() => return Err(flags.map_trap(e)),
+            Err(e) => return Err(PluginError::InvalidComponent(format!("{e:?}"))),
+        };
         let iface_idx = instance
             .get_export_index(&mut store, None, interface)
             .ok_or_else(|| PluginError::MissingExport(interface.to_owned()))?;
@@ -620,6 +812,13 @@ struct CallFlags {
 }
 
 impl CallFlags {
+    /// 是否已触发取消 / 超时 / 内存超限（epoch 回调可能在实例化期间就命中）。
+    fn triggered(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+            || self.timed_out.load(Ordering::SeqCst)
+            || self.memory_denied.load(Ordering::SeqCst)
+    }
+
     /// 把执行错误映射为语义化 [`PluginError`]。
     fn map_trap(&self, error: wasmtime::Error) -> PluginError {
         map_trap(
@@ -672,6 +871,25 @@ pub struct PreviewRender {
     pub svg: Option<String>,
     /// PNG 字节。
     pub png: Option<Vec<u8>>,
+}
+
+/// 搜索命中项（与 WIT `search-hit` record 同构）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SearchHit {
+    /// 主标题。
+    pub title: String,
+    /// 副标题（路径、说明等）。
+    pub subtitle: String,
+    /// 图标名（宿主的语义图标名，可空）。
+    pub icon: String,
+    /// 命中类型：`"path"` 表示本地路径，`"action"` 表示执行插件命令。
+    pub kind: String,
+    /// `kind = "path"` 时的本地路径。
+    pub path: Option<String>,
+    /// `kind = "action"` 时的插件命令 ID。
+    pub action_id: Option<String>,
+    /// 附加负载（传给动作）。
+    pub payload: Option<String>,
 }
 
 /// 文件状态徽章（与 WIT `badge` record 同构）。
@@ -730,6 +948,78 @@ fn val_string_list(value: Val, function: &str, what: &str) -> PluginResult<Vec<S
             ))),
         })
         .collect()
+}
+
+/// 解码 `result<_, string>`（无 ok 负载），err 映射为 [`PluginError::Guest`]。
+fn unit_result(value: Val, function: &str) -> PluginResult<()> {
+    match value {
+        Val::Result(Ok(None)) => Ok(()),
+        Val::Result(Err(Some(inner))) => match *inner {
+            Val::String(message) => Err(PluginError::Guest(message)),
+            other => Err(PluginError::Guest(format!("{other:?}"))),
+        },
+        Val::Result(Err(None)) => Err(PluginError::Guest(format!("{function} 返回了空错误"))),
+        other => Err(PluginError::InvalidComponent(format!(
+            "{function} 的返回值类型不符：{other:?}"
+        ))),
+    }
+}
+
+/// 从 record 字段取可选字符串。
+fn option_string_field(fields: &[(String, Val)], name: &str, what: &str) -> PluginResult<Option<String>> {
+    match fields.iter().find(|(key, _)| key == name).map(|(_, v)| v) {
+        Some(Val::Option(Some(inner))) => match inner.as_ref() {
+            Val::String(text) => Ok(Some(text.clone())),
+            other => Err(PluginError::InvalidComponent(format!(
+                "{what}.{name} 不是字符串：{other:?}"
+            ))),
+        },
+        Some(Val::Option(None)) | None => Ok(None),
+        Some(other) => Err(PluginError::InvalidComponent(format!(
+            "{what}.{name} 类型不符：{other:?}"
+        ))),
+    }
+}
+
+/// 解码 `result<list<search-hit>, string>` 返回值（`query-hits`）。
+fn decode_search_hits_result(value: Val) -> PluginResult<Vec<SearchHit>> {
+    const FUNCTION: &str = "query-hits";
+    let inner = result_ok_inner(value, FUNCTION)?;
+    let Val::List(items) = inner else {
+        return Err(PluginError::InvalidComponent(format!(
+            "{FUNCTION} 的返回值不是列表：{inner:?}"
+        )));
+    };
+    items.into_iter().map(search_hit_from_val).collect()
+}
+
+/// 从 `search-hit` record 解出 [`SearchHit`]。
+fn search_hit_from_val(value: Val) -> PluginResult<SearchHit> {
+    let Val::Record(fields) = value else {
+        return Err(PluginError::InvalidComponent(format!(
+            "search-hit 不是 record：{value:?}"
+        )));
+    };
+    let string_field = |name: &str| -> PluginResult<String> {
+        match fields.iter().find(|(key, _)| key == name).map(|(_, v)| v) {
+            Some(Val::String(text)) => Ok(text.clone()),
+            Some(other) => Err(PluginError::InvalidComponent(format!(
+                "search-hit.{name} 不是字符串：{other:?}"
+            ))),
+            None => Err(PluginError::InvalidComponent(format!(
+                "search-hit 缺少字段 {name}"
+            ))),
+        }
+    };
+    Ok(SearchHit {
+        title: string_field("title")?,
+        subtitle: string_field("subtitle")?,
+        icon: string_field("icon")?,
+        kind: string_field("kind")?,
+        path: option_string_field(&fields, "path", "search-hit")?,
+        action_id: option_string_field(&fields, "action-id", "search-hit")?,
+        payload: option_string_field(&fields, "payload", "search-hit")?,
+    })
 }
 
 /// 解码 `result<list<list<string>>, string>` 返回值（`evaluate-columns`）。

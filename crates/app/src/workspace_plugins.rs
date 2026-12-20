@@ -327,6 +327,19 @@ fn builtin_rows(s: &Settings, query: &str) -> Vec<AnyElement> {
             }),
         ));
     }
+    if query.is_empty()
+        || t!("plugins.search_enabled").to_lowercase().contains(query)
+        || t!("plugins.search_enabled_desc").to_lowercase().contains(query)
+    {
+        rows.push(card(
+            crate::assets::Icon::Search,
+            t!("plugins.search_enabled"),
+            Some(t!("plugins.search_enabled_desc")),
+            switch("plugin-search-enabled", s.plugin_search_enabled, |st| {
+                st.plugin_search_enabled = !st.plugin_search_enabled;
+            }),
+        ));
+    }
     if rows.is_empty() {
         vec![hint_row(t!("plugins.no_match").to_string())]
     } else {
@@ -400,6 +413,7 @@ fn installed_row(
                 {
                     log::warn!("toggling plugin {id}: {err}");
                 }
+                crate::commands::refresh(cx);
                 cx.notify();
             }),
         ));

@@ -64,6 +64,12 @@ impl Settings {
   `column_order` entries keep their original strings (plugin keys in `column_order` are skipped by
   legacy parsing).
 
+- **Plugin search toggle & plugin command shortcuts**: `plugin_search_enabled: bool`
+  (`#[serde(default)]`, default `true`) controls whether plugin search providers join whole-PC
+  search. `shortcuts: BTreeMap<String, Vec<String>>` also stores plugin command overrides under
+  `"plugin:<plugin-id>:<command-id>"`; disabling/uninstalling a plugin never deletes these
+  entries, and older settings files without either field load with defaults unchanged.
+
 - **External command settings are use-time validated**: `external_copy`, `external_preview` and
   `terminal_program` are plain `String`s; parse them with `external::Command::parse` only when the
   action runs, never at load. An unusable value must load and export unchanged (fixing it is the

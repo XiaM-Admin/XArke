@@ -9,6 +9,7 @@
 use rust_i18n::t;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use arke_core::filter::filter_by_query;
@@ -1034,6 +1035,16 @@ pub(crate) struct Explorer {
     filter_task: Option<Task<()>>,
     /// Content search (`content:`) running over this folder's files.
     content_filter: Option<filters::ContentFilter>,
+    /// 目录插件过滤器：缓存的贡献点、缓存时的插件修订号、已激活的芯片键。
+    plugin_filters: Vec<crate::plugins::PluginFilterContribution>,
+    plugin_filters_revision: Option<u64>,
+    pub(crate) active_plugin_filters: std::collections::BTreeSet<String>,
+    /// 正在展示的插件过滤器结果与后台求值状态。
+    plugin_filter_results: Option<filters::PluginFiltered>,
+    plugin_filter_inflight: Option<filters::PluginFilterKey>,
+    plugin_filter_task: Option<Task<()>>,
+    plugin_filter_cancel: Option<Arc<AtomicBool>>,
+    plugin_filter_serial: u64,
     /// Filter whose menu is open in the search panel.
     filter_menu: Option<Facet>,
     /// Highlighted row of that menu.
@@ -1081,6 +1092,12 @@ pub(crate) struct Explorer {
     similar_focus: bool,
     /// Search scope is the whole PC (`search_mode` is also true; results come from the index).
     search_global: bool,
+    /// 插件搜索提供者：串行号（丢弃过期结果）、后台任务、取消标记、当前命中与是否前缀触发。
+    plugin_search_serial: u64,
+    plugin_search_task: Option<Task<()>>,
+    plugin_search_cancel: Option<Arc<AtomicBool>>,
+    pub(crate) plugin_search_hits: Vec<crate::plugin_search::PluginSearchHit>,
+    pub(crate) plugin_search_prefix: bool,
     /// This pane is the window's computer search tab ("整機搜尋"): it searches the whole PC; its
     /// scope row's folder scopes hand the search back to the pane that asked
     /// ([`Explorer::request_scope`]). The workspace makes it, finds it (`is_computer_page`) and
@@ -1621,6 +1638,14 @@ impl Explorer {
             filter_inflight: None,
             filter_task: None,
             content_filter: None,
+            plugin_filters: Vec::new(),
+            plugin_filters_revision: None,
+            active_plugin_filters: std::collections::BTreeSet::new(),
+            plugin_filter_results: None,
+            plugin_filter_inflight: None,
+            plugin_filter_task: None,
+            plugin_filter_cancel: None,
+            plugin_filter_serial: 0,
             filter_menu: None,
             menu_cursor: 0,
             menu_keys: false,
@@ -1641,6 +1666,11 @@ impl Explorer {
             similar_fallback: None,
             similar_focus: false,
             search_global: false,
+            plugin_search_serial: 0,
+            plugin_search_task: None,
+            plugin_search_cancel: None,
+            plugin_search_hits: Vec::new(),
+            plugin_search_prefix: false,
             computer_page: false,
             global_serial: 0,
             global_task: None,
@@ -3320,7 +3350,15 @@ impl Explorer {
     /// The displayed list: filter results when there's a query, otherwise the whole folder.
     pub(crate) fn view(&self) -> Option<Arc<Vec<Entry>>> {
         let model = self.model.as_ref()?;
-        let base = if self.is_filtering()
+        // 插件目录过滤器与内置名称/拼音过滤正交叠加：命中当前键时以插件过滤结果为准。
+        let base = if let Some(key) = self.plugin_filter_key()
+            && let Some(result) = self
+                .plugin_filter_results
+                .as_ref()
+                .filter(|result| result.key == key)
+        {
+            Arc::clone(&result.entries)
+        } else if self.is_filtering()
             && let Some(f) = self
                 .filtered
                 .as_ref()
@@ -3447,6 +3485,19 @@ impl Explorer {
                 }
             }
             InputEvent::Confirm => {
+                // 插件搜索结果优先：前缀触发或内置/索引无命中时，Enter 执行第一条插件命中。
+                if self.search_mode
+                    && self.search_global
+                    && !self.plugin_search_hits.is_empty()
+                    && (self.plugin_search_prefix
+                        || self
+                            .search_results
+                            .as_ref()
+                            .is_none_or(|results| results.hits.is_empty()))
+                {
+                    self.run_plugin_search_hit(0, window, cx);
+                    return;
+                }
                 // On "Similar results": opens or closes them.
                 if self.search_mode && self.similar_focused() {
                     self.toggle_similar(cx);
@@ -3546,6 +3597,13 @@ impl Explorer {
             // Back to "this folder": the next search starts with subfolders.
             self.search_global = false;
             self.global_task = None;
+            if let Some(cancel) = self.plugin_search_cancel.take() {
+                cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            self.plugin_search_serial += 1;
+            self.plugin_search_task = None;
+            self.plugin_search_hits.clear();
+            self.plugin_search_prefix = false;
         }
         self.ensure_filtered(cx);
         self.resolve_cursor();
@@ -4566,6 +4624,27 @@ impl Explorer {
             let entry = view.get(ix)?;
             Some((model.path.join(&*entry.name), entry.is_dir_like()))
         }
+    }
+
+    /// 插件命令上下文：当前目录、选中项绝对路径与调用面（`file-list` / `workspace`）。
+    pub(crate) fn plugin_command_context(
+        &self,
+        window: &Window,
+    ) -> (PathBuf, Vec<PathBuf>, &'static str) {
+        let dir = self
+            .display_path()
+            .map_or_else(PathBuf::new, Path::to_path_buf);
+        let selected: Vec<PathBuf> = self
+            .selection
+            .names()
+            .map(|name| dir.join(name.as_ref()))
+            .collect();
+        let surface = if self.list_focus.is_focused(window) {
+            "file-list"
+        } else {
+            "workspace"
+        };
+        (dir, selected, surface)
     }
 
     /// On the computer search page, the folder the highlighted result is in (a folder's own

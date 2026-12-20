@@ -161,6 +161,8 @@ mod tests_onboarding;
 mod tests_official_plugins;
 #[path = "tests_plugins.rs"]
 mod tests_plugins;
+#[path = "tests_plugins_ext.rs"]
+mod plugins_ext;
 #[path = "tests_quick_access.rs"]
 mod tests_quick_access;
 #[path = "tests_text_input_menu.rs"]

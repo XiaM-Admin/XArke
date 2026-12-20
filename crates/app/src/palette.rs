@@ -54,8 +54,8 @@ pub(crate) enum Target {
     Tab(usize),
     /// Open a saved workspace by name
     Workspace(String),
-    /// Run a command (`commands.rs` id)
-    Command(&'static str),
+    /// Run a command (`commands.rs` id, including `plugin:<plugin>:<cmd>`)
+    Command(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,10 +72,12 @@ pub(crate) enum Source {
 /// A command the palette can run, in the order to list them (recent first).
 #[derive(Clone, Debug)]
 pub(crate) struct Command {
-    pub(crate) id: &'static str,
+    pub(crate) id: String,
     pub(crate) label: String,
     /// Its key, as shown
     pub(crate) shortcut: Option<String>,
+    /// 来源标签（插件命令显示来源插件名；内置命令为 `None`）
+    pub(crate) tag: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -101,6 +103,8 @@ struct Row {
     highlights: Vec<std::ops::Range<usize>>,
     /// Commands: the key that runs it
     shortcut: Option<String>,
+    /// 命令来源标签（插件名）
+    tag: Option<String>,
 }
 
 pub(crate) struct LocationPalette {
@@ -176,7 +180,14 @@ impl LocationPalette {
 
     /// Rows for the text after ">": commands matching it, the ones run lately first.
     fn refresh_commands(&mut self, query: &str, cx: &mut Context<Self>) {
-        let labels: Vec<String> = self.commands.iter().map(|c| c.label.clone()).collect();
+        let labels: Vec<String> = self
+            .commands
+            .iter()
+            .map(|c| match &c.tag {
+                Some(tag) if !tag.is_empty() => format!("{} {tag}", c.label),
+                _ => c.label.clone(),
+            })
+            .collect();
         self.rows = rank_paths(&labels, query)
             .into_iter()
             .take(COMMAND_ROWS)
@@ -186,11 +197,12 @@ impl LocationPalette {
                     candidate: Candidate {
                         label: command.label.clone(),
                         icon: None,
-                        target: Target::Command(command.id),
+                        target: Target::Command(command.id.clone()),
                         source: Source::Command,
                     },
                     highlights: m.highlights,
                     shortcut: command.shortcut.clone(),
+                    tag: command.tag.clone(),
                 }
             })
             .collect();
@@ -217,6 +229,7 @@ impl LocationPalette {
                 },
                 highlights: Vec::new(),
                 shortcut: None,
+                tag: None,
             });
         } else if looks_like_path(query) {
             let expanded = self.shell.expand_env(query);
@@ -230,6 +243,7 @@ impl LocationPalette {
                     },
                     highlights: Vec::new(),
                     shortcut: None,
+                    tag: None,
                 });
             }
         }
@@ -241,6 +255,7 @@ impl LocationPalette {
                     candidate: self.candidates[m.index].clone(),
                     highlights: m.highlights,
                     shortcut: None,
+                    tag: None,
                 })
                 .take(MAX_ROWS.saturating_sub(rows.len())),
         );
@@ -350,6 +365,17 @@ impl LocationPalette {
                             .child(parent)
                     })),
             )
+            .children(row.tag.clone().filter(|tag| !tag.is_empty()).map(|tag| {
+                div()
+                    .flex_none()
+                    .px(theme::s_6())
+                    .rounded(theme::r_4())
+                    .border_1()
+                    .border_color(theme::line())
+                    .text_size(theme::fs_12())
+                    .text_color(theme::text_subtle())
+                    .child(tag)
+            }))
             .child(
                 div()
                     .flex_none()

@@ -96,6 +96,7 @@ impl Workspace {
                 Ok(installed) => {
                     log::info!("updated plugin {} to {}", installed.id, installed.version);
                     self.set_plugin_notice(None, cx);
+                    crate::commands::refresh(cx);
                     self.install_next_migration(window, cx);
                 }
                 Err(err) => {
@@ -197,6 +198,7 @@ impl Workspace {
                         installed.version
                     );
                     this.set_plugin_notice(None, cx);
+                    crate::commands::refresh(cx);
                 }
                 Err(err) => this.set_plugin_notice(
                     Some(t!("plugins.dev_dir_failed", error = err.to_string()).to_string()),
@@ -247,6 +249,7 @@ impl Workspace {
         }
         cx.notify();
         if installed_ok {
+            crate::commands::refresh(cx);
             self.install_next_migration(window, cx);
         }
     }
@@ -293,6 +296,7 @@ impl Workspace {
         match service.uninstall_blocking(&id, keep_data) {
             Ok(()) => {
                 log::info!("uninstalled plugin {id}");
+                crate::commands::refresh(cx);
                 self.close_plugin_dialog(window, cx);
             }
             Err(err) => {
@@ -313,6 +317,7 @@ impl Workspace {
         match service.rollback_blocking(&id) {
             Ok(installed) => {
                 log::info!("rolled plugin {} back to {}", installed.id, installed.version);
+                crate::commands::refresh(cx);
                 self.set_plugin_notice(None, cx);
             }
             Err(err) => self.set_plugin_notice(

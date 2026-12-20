@@ -131,6 +131,17 @@ actions!(
     ]
 );
 
+/// 动态插件命令的唯一带参数 Action：按 `plugin_id` + `command_id` 派发，
+/// 避免为每个插件命令生成编译期静态 Action。
+#[derive(Clone, PartialEq, Eq, Debug, gpui::Action)]
+#[action(namespace = workspace, no_json)]
+pub(crate) struct RunPluginCommand {
+    /// 来源插件 ID。
+    pub(crate) plugin_id: String,
+    /// 插件内命令 ID。
+    pub(crate) command_id: String,
+}
+
 /// Closed tabs remembered for Ctrl+Shift+T.
 const CLOSED_TABS_MAX: usize = 20;
 
@@ -3209,22 +3220,122 @@ impl Workspace {
         }
     }
 
+    /// 插件命令在面板 / 快捷键页显示的键（无改键则为空）。
+    fn plugin_shortcut(id: &str, overrides: &crate::commands::Overrides) -> Option<String> {
+        crate::commands::keys_of_id(id, overrides)
+            .first()
+            .map(|k| crate::commands::display(k))
+    }
+
+    /// 执行带参数的插件命令 Action（命令面板与快捷键统一走这里）。
+    fn run_plugin_command(
+        &mut self,
+        action: &RunPluginCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.execute_plugin_command(&action.plugin_id, &action.command_id, window, cx);
+    }
+
+    /// 按当前上下文调用插件的 `run-command-context`：传入当前目录、选中项与调用面。
+    pub(crate) fn execute_plugin_command(
+        &mut self,
+        plugin_id: &str,
+        command_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let stable = format!("plugin:{plugin_id}:{command_id}");
+        if !crate::commands::plugin_commands(cx)
+            .iter()
+            .any(|p| p.stable_id() == stable)
+        {
+            return;
+        }
+        let Some(service) = crate::plugins::PluginService::global(cx) else {
+            return;
+        };
+        let view = self.active_view().clone();
+        let (dir, selected, surface) = view.read(cx).plugin_command_context(window);
+        let dir = dir.display().to_string();
+        let selected: Vec<String> = selected
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect();
+        let plugin_id = plugin_id.to_owned();
+        let command_id = command_id.to_owned();
+        let view = view.clone();
+        cx.spawn_in(window, async move |_, cx| {
+            let worker = service.clone();
+            let (plugin_id, command_id) = (plugin_id.clone(), command_id.clone());
+            let result = cx
+                .background_spawn(async move {
+                    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    worker.run_search_command_blocking(
+                        &plugin_id,
+                        &command_id,
+                        &dir,
+                        &selected,
+                        surface,
+                        std::time::Duration::from_secs(2),
+                        &cancel,
+                    )
+                })
+                .await;
+            let _ = view.update_in(cx, |explorer, _window, cx| {
+                let text = match result {
+                    Ok(message) if !message.is_empty() => message,
+                    Ok(_) => t!("search.plugin_action_done").into_owned(),
+                    Err(err) => {
+                        log::warn!("plugin command {stable} failed: {err}");
+                        t!("search.plugin_action_done").into_owned()
+                    }
+                };
+                explorer.show_notice(text, cx);
+            });
+        })
+        .detach();
+    }
+
     /// Runs a command from the palette: the box closes first, so it runs where focus returns to
     /// (the active pane).
     fn run_command(id: &str, window: &mut Window, cx: &mut App) {
-        let Some(command) = crate::commands::find(id) else {
+        if let Some(command) = crate::commands::find(id) {
+            SettingsStore::global(cx).update(cx, |store, cx| {
+                store.update(
+                    |s| crate::commands::remember(&mut s.recent_commands, id),
+                    cx,
+                );
+            });
+            let action = command.action();
+            window.defer(cx, move |window, cx| window.dispatch_action(action, cx));
+            return;
+        }
+        // 动态插件命令：`plugin:<plugin_id>:<command_id>`；禁用/卸载后已不在列表中，直接忽略。
+        let Some((plugin_id, command_id)) = crate::commands::parse_plugin_command_id(id) else {
             return;
         };
+        let stable = format!("plugin:{plugin_id}:{command_id}");
+        if !crate::commands::plugin_commands(cx)
+            .iter()
+            .any(|p| p.stable_id() == stable)
+        {
+            return;
+        }
         SettingsStore::global(cx).update(cx, |store, cx| {
             store.update(
-                |s| crate::commands::remember(&mut s.recent_commands, id),
+                |s| crate::commands::remember(&mut s.recent_commands, &stable),
                 cx,
             );
         });
-        let action = command.action();
+        let action = Box::new(RunPluginCommand {
+            plugin_id,
+            command_id,
+        });
         window.defer(cx, move |window, cx| window.dispatch_action(action, cx));
     }
 
+    #[allow(clippy::too_many_lines, reason = "command palette assembles built-in and plugin commands, recents and order")]
     fn show_palette(&mut self, commands: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {
             return;
@@ -3291,14 +3402,42 @@ impl Workspace {
         }
         let shell = Arc::clone(&self.services.shell);
         let settings = SettingsStore::global(cx).read(cx).settings.clone();
-        let command_rows = crate::commands::palette_order(&settings.recent_commands)
-            .into_iter()
-            .map(|c| Command {
-                id: c.id,
+        let plugins = crate::commands::plugin_commands(cx);
+        let mut command_rows: Vec<Command> = Vec::new();
+        let push_builtin = |c: &crate::commands::Command, rows: &mut Vec<Command>| {
+            rows.push(Command {
+                id: c.id.to_owned(),
                 label: c.label(),
                 shortcut: crate::commands::shown_key(c, &settings.shortcuts),
-            })
-            .collect();
+                tag: None,
+            });
+        };
+        for id in &settings.recent_commands {
+            if let Some(p) = plugins.iter().find(|p| p.stable_id() == *id) {
+                command_rows.push(Command {
+                    id: p.stable_id(),
+                    label: p.label.clone(),
+                    shortcut: Self::plugin_shortcut(&p.stable_id(), &settings.shortcuts),
+                    tag: Some(p.plugin_name.clone()),
+                });
+            }
+        }
+        for c in crate::commands::palette_order(&settings.recent_commands) {
+            if !command_rows.iter().any(|row| row.id == c.id) {
+                push_builtin(c, &mut command_rows);
+            }
+        }
+        for p in &plugins {
+            let id = p.stable_id();
+            if !command_rows.iter().any(|row| row.id == id) {
+                command_rows.push(Command {
+                    shortcut: Self::plugin_shortcut(&id, &settings.shortcuts),
+                    id,
+                    label: p.label.clone(),
+                    tag: Some(p.plugin_name.clone()),
+                });
+            }
+        }
         let palette = cx.new(|cx| {
             let mut palette =
                 LocationPalette::new(current, candidates, command_rows, shell, window, cx);
@@ -3842,6 +3981,7 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(Self::open_palette))
             .on_action(cx.listener(Self::open_command_palette))
+            .on_action(cx.listener(Self::run_plugin_command))
             .on_action(cx.listener(Self::open_settings))
             .on_action(cx.listener(Self::close_active))
             .on_action(cx.listener(Self::reopen_closed_tab))
@@ -4504,3 +4644,4 @@ fn tooltip_card(text: &SharedString) -> AnyElement {
     )
     .into_any_element()
 }
+

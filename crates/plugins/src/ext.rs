@@ -7,8 +7,9 @@ use std::path::Path;
 
 use crate::error::{PluginError, PluginResult};
 use crate::manifest::{
-    ActionContribution, ActionTarget, BadgeContribution, ColumnContribution, FormField, FormKind,
-    Manifest, PreviewContribution, PropertiesContribution,
+    ActionContribution, ActionTarget, BadgeContribution, ColumnContribution, FilterContribution,
+    FormField, FormKind, Manifest, PreviewContribution, PropertiesContribution,
+    SearchProviderContribution, TextExtractorContribution,
 };
 
 /// 选中项的匹配视图（由宿主从选中路径构造）。
@@ -171,6 +172,76 @@ pub fn matching_badges<'a>(
         .badges
         .iter()
         .filter(|badge| badge_matches(badge, is_dir, extension))
+        .collect()
+}
+
+/// 搜索提供者的触发前缀是否匹配输入；匹配时返回去掉前缀后的查询文本（前缀比较忽略大小写）。
+#[must_use]
+pub fn provider_prefix_text<'a>(
+    provider: &SearchProviderContribution,
+    input: &'a str,
+) -> Option<&'a str> {
+    let prefix = provider.prefix.as_deref()?.trim();
+    if prefix.is_empty() {
+        return None;
+    }
+    if input.len() < prefix.len() || !input.is_char_boundary(prefix.len()) {
+        return None;
+    }
+    let (head, rest) = input.split_at(prefix.len());
+    if head.to_lowercase() == prefix.to_lowercase() {
+        Some(rest.trim_start())
+    } else {
+        None
+    }
+}
+
+/// 过滤器是否适用于该条目类型与扩展名。
+#[must_use]
+pub fn filter_matches(
+    filter: &FilterContribution,
+    is_dir: bool,
+    extension: Option<&str>,
+) -> bool {
+    target_matches(filter.target, is_dir)
+        && extension_filter_matches(&filter.extensions, is_dir, extension)
+}
+
+/// 清单中适用于指定条目的全部过滤器，保持声明顺序。
+#[must_use]
+pub fn matching_filters<'a>(
+    manifest: &'a Manifest,
+    is_dir: bool,
+    extension: Option<&str>,
+) -> Vec<&'a FilterContribution> {
+    manifest
+        .contributions
+        .filters
+        .iter()
+        .filter(|filter| filter_matches(filter, is_dir, extension))
+        .collect()
+}
+
+/// 文本抽取器是否匹配该扩展名。
+#[must_use]
+pub fn text_extractor_matches(
+    extractor: &TextExtractorContribution,
+    extension: Option<&str>,
+) -> bool {
+    extension_matches(&extractor.extensions, extension)
+}
+
+/// 清单中匹配该扩展名的文本抽取器，保持声明顺序。
+#[must_use]
+pub fn matching_text_extractors<'a>(
+    manifest: &'a Manifest,
+    extension: Option<&str>,
+) -> Vec<&'a TextExtractorContribution> {
+    manifest
+        .contributions
+        .text_extractors
+        .iter()
+        .filter(|extractor| text_extractor_matches(extractor, extension))
         .collect()
 }
 
@@ -572,5 +643,49 @@ extensions = ["dwg"]
             Err(PluginError::Guest(_))
         ));
         assert!(validate_form(&fields, &[("name".to_owned(), "ok".to_owned())]).is_ok());
+    }
+
+    #[test]
+    fn matches_provider_prefix_filters_and_text_extractors() -> PluginResult<()> {
+        let toml = format!(
+            r#"{}
+[[contributions.search.providers]]
+id = "demo"
+label = "Demo"
+prefix = "demo:"
+
+[[contributions.filters]]
+id = "big"
+label = "Big"
+extensions = ["log"]
+target = "files"
+
+[[contributions.text_extractors]]
+id = "cadx"
+label = "CADX"
+extensions = [".cadx"]
+"#,
+            manifest_toml()
+        );
+        let manifest = Manifest::from_toml_str(&toml)?;
+        let Some(search) = manifest.contributions.search.as_ref() else {
+            return Err(PluginError::State("missing search".to_owned()));
+        };
+        let provider = &search.providers[0];
+        assert_eq!(provider_prefix_text(provider, "demo:hello"), Some("hello"));
+        assert_eq!(provider_prefix_text(provider, "DEMO: x"), Some("x"));
+        assert_eq!(provider_prefix_text(provider, "dem"), None);
+        assert_eq!(provider_prefix_text(provider, "other:hello"), None);
+
+        let filters = matching_filters(&manifest, false, Some("log"));
+        assert_eq!(filters.len(), 1);
+        assert!(matching_filters(&manifest, false, Some("txt")).is_empty());
+        assert!(matching_filters(&manifest, true, None).is_empty());
+
+        let extractors = matching_text_extractors(&manifest, extension_of(Path::new("a.CADX")).as_deref());
+        assert_eq!(extractors.len(), 1);
+        assert!(text_extractor_matches(extractors[0], Some("cadx")));
+        assert!(matching_text_extractors(&manifest, Some("bin")).is_empty());
+        Ok(())
     }
 }

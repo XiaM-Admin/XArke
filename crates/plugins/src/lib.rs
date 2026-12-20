@@ -44,8 +44,10 @@ use parking_lot::RwLock;
 pub use cache::{BatchGeneration, BatchToken, CellCache, CellKey};
 pub use error::{PluginError, PluginResult};
 pub use ext::{
-    SelectionItem, action_matches, badge_matches, column_matches, matching_actions,
-    matching_badges, matching_columns, properties_matches, validate_form,
+    SelectionItem, action_matches, badge_matches, column_matches, filter_matches,
+    matching_actions, matching_badges, matching_columns, matching_filters,
+    matching_text_extractors, properties_matches, provider_prefix_text, text_extractor_matches,
+    validate_form,
 };
 pub use http::HttpClient;
 pub use registry::{
@@ -53,8 +55,9 @@ pub use registry::{
     Source,
 };
 pub use runtime::{
-    CallRecord, CellBadge, CellValue, CircuitBreaker, FileRef, InitOutcome, LoadedPlugin,
-    PluginEngine, PreviewRender, RuntimeConfig,
+    CallRecord, CellBadge, CellValue, CircuitBreaker, EXTRACT_TEXT_TIMEOUT, FileRef, InitOutcome,
+    LoadedPlugin, MAX_EXTRACT_TEXT_BYTES, PluginEngine, PreviewRender, RuntimeConfig,
+    SEARCH_QUERY_TIMEOUT, SearchHit,
 };
 pub use sandbox::ScopedCap;
 pub use store::{permission_names, InstalledPlugin, PluginStore, StagedPackage};

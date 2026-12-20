@@ -227,6 +227,12 @@ pub struct Contributions {
     /// 搜索 / 命令面板扩展点。
     #[serde(default)]
     pub search: Option<SearchContribution>,
+    /// 目录过滤器（芯片）扩展点。
+    #[serde(default)]
+    pub filters: Vec<FilterContribution>,
+    /// 内容搜索文本抽取器扩展点。
+    #[serde(default)]
+    pub text_extractors: Vec<TextExtractorContribution>,
     /// 侧边面板。
     #[serde(default)]
     pub ui: Vec<UiContribution>,
@@ -296,8 +302,82 @@ impl Contributions {
         if let Some(properties) = &self.properties {
             validate_extensions("properties", "properties", &properties.extensions)?;
         }
+        if let Some(search) = &self.search {
+            validate_search(search)?;
+        }
+        let mut seen_filters = std::collections::BTreeSet::new();
+        for filter in &self.filters {
+            validate_contribution_id("过滤器", &filter.id, &mut seen_filters)?;
+            if filter.label.trim().is_empty() {
+                return Err(PluginError::Manifest(format!(
+                    "过滤器 `{}` 缺少 label",
+                    filter.id
+                )));
+            }
+            validate_extensions("过滤器", &filter.id, &filter.extensions)?;
+        }
+        let mut seen_extractors = std::collections::BTreeSet::new();
+        for extractor in &self.text_extractors {
+            validate_contribution_id("文本抽取器", &extractor.id, &mut seen_extractors)?;
+            if extractor.label.trim().is_empty() {
+                return Err(PluginError::Manifest(format!(
+                    "文本抽取器 `{}` 缺少 label",
+                    extractor.id
+                )));
+            }
+            if extractor.extensions.is_empty() {
+                return Err(PluginError::Manifest(format!(
+                    "文本抽取器 `{}` 必须声明至少一个 extensions 扩展名",
+                    extractor.id
+                )));
+            }
+            validate_extensions("文本抽取器", &extractor.id, &extractor.extensions)?;
+        }
         Ok(())
     }
+}
+
+/// 校验搜索贡献：提供者与命令的 ID 非空且各自唯一，前缀与扩展名合法。
+fn validate_search(search: &SearchContribution) -> PluginResult<()> {
+    let mut providers = std::collections::BTreeSet::new();
+    for provider in &search.providers {
+        validate_contribution_id("搜索提供者", &provider.id, &mut providers)?;
+        if provider.label.trim().is_empty() {
+            return Err(PluginError::Manifest(format!(
+                "搜索提供者 `{}` 缺少 label",
+                provider.id
+            )));
+        }
+        if let Some(prefix) = &provider.prefix {
+            let prefix = prefix.trim();
+            if prefix.is_empty()
+                || prefix.len() > 32
+                || prefix.chars().any(char::is_whitespace)
+            {
+                return Err(PluginError::Manifest(format!(
+                    "搜索提供者 `{}` 的 prefix `{prefix}` 非法：需非空、不超过 32 字节且不含空白",
+                    provider.id
+                )));
+            }
+        }
+        validate_extensions("搜索提供者", &provider.id, &provider.extensions)?;
+    }
+    let mut commands = std::collections::BTreeSet::new();
+    for command in &search.commands {
+        let id = command.id().trim();
+        if id.is_empty() {
+            return Err(PluginError::Manifest("插件命令 ID 不能为空".to_owned()));
+        }
+        if !commands.insert(id.to_owned()) {
+            return Err(PluginError::Manifest(format!("插件命令 ID `{id}` 重复")));
+        }
+    }
+    Ok(())
+}
+
+/// 提供一个默认为 `true` 的布尔值，用于清单字段缺省语义。
+const fn default_true() -> bool {
+    true
 }
 
 /// 自定义列默认宽度下限（像素）。
@@ -587,9 +667,129 @@ pub struct PropertiesContribution {
 /// 搜索 / 命令面板贡献。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct SearchContribution {
-    /// 插件提供的命令 ID 列表。
+    /// 插件提供的命令列表（支持旧的纯字符串 ID 与结构化声明两种写法）。
     #[serde(default)]
-    pub commands: Vec<String>,
+    pub commands: Vec<CommandContribution>,
+    /// 结构化搜索提供者列表。
+    #[serde(default)]
+    pub providers: Vec<SearchProviderContribution>,
+}
+
+/// 命令面板贡献：兼容旧式 `"cmd-id"` 字符串与结构化表两种形式。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum CommandContribution {
+    /// 结构化命令声明（`id`、`label`/`title`、`description`、`changes_files`）。
+    Detailed(CommandDetails),
+    /// 旧式纯命令 ID 字符串。
+    Id(String),
+}
+
+/// 结构化插件命令声明。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CommandDetails {
+    /// 命令 ID（在插件内唯一）。
+    pub id: String,
+    /// 命令显示名（也可写作 `title`；缺省回退到命令 ID）。
+    #[serde(default, alias = "title")]
+    pub label: String,
+    /// 简介，缺省为空。
+    #[serde(default)]
+    pub description: String,
+    /// 是否修改文件系统；为 `true` 时不进入集成 API 的安全清单。
+    #[serde(default)]
+    pub changes_files: bool,
+}
+
+impl CommandContribution {
+    /// 命令 ID。
+    #[must_use]
+    pub const fn id(&self) -> &str {
+        match self {
+            Self::Detailed(details) => details.id.as_str(),
+            Self::Id(id) => id.as_str(),
+        }
+    }
+
+    /// 显示名；未填写时回退到命令 ID。
+    #[must_use]
+    pub fn label(&self) -> &str {
+        match self {
+            Self::Detailed(details) if !details.label.trim().is_empty() => {
+                details.label.as_str()
+            }
+            Self::Detailed(details) => details.id.as_str(),
+            Self::Id(id) => id.as_str(),
+        }
+    }
+
+    /// 简介；旧式写法为空。
+    #[must_use]
+    pub const fn description(&self) -> &str {
+        match self {
+            Self::Detailed(details) => details.description.as_str(),
+            Self::Id(_) => "",
+        }
+    }
+
+    /// 是否修改文件系统。
+    #[must_use]
+    pub const fn changes_files(&self) -> bool {
+        match self {
+            Self::Detailed(details) => details.changes_files,
+            Self::Id(_) => false,
+        }
+    }
+}
+
+/// 单个结构化搜索提供者。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SearchProviderContribution {
+    /// 提供者 ID（传给宿主动态查询的 scope）。
+    pub id: String,
+    /// 展示名（也可写作 `title`）。
+    #[serde(alias = "title")]
+    pub label: String,
+    /// 触发前缀（如 `demo:`）；输入以此开头时路由到该提供者。
+    #[serde(default)]
+    pub prefix: Option<String>,
+    /// 是否参与全局混合搜索；缺省为 `true`。
+    #[serde(default = "default_true")]
+    pub global: bool,
+    /// 结果（本地路径命中）适用的扩展名白名单；空表示不限。
+    #[serde(default)]
+    pub extensions: Vec<String>,
+}
+
+/// 单个目录过滤器贡献（以芯片形式出现在目录过滤 UI）。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct FilterContribution {
+    /// 过滤器 ID（插件内唯一）。
+    pub id: String,
+    /// 芯片显示名（也可写作 `title`）。
+    #[serde(alias = "title")]
+    pub label: String,
+    /// 说明，缺省为空。
+    #[serde(default)]
+    pub description: String,
+    /// 适用的扩展名白名单；空表示不限。
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    /// 适用的条目类型。
+    #[serde(default)]
+    pub target: ActionTarget,
+}
+
+/// 单个内容搜索文本抽取器贡献。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TextExtractorContribution {
+    /// 抽取器 ID（插件内唯一）。
+    pub id: String,
+    /// 展示名（也可写作 `title`）。
+    #[serde(alias = "title")]
+    pub label: String,
+    /// 适用的扩展名白名单（必须非空）。
+    pub extensions: Vec<String>,
 }
 
 /// 单个侧边面板贡献。
@@ -884,6 +1084,143 @@ target = "files"
         );
         assert!(matches!(
             Manifest::from_toml_str(&bad_props),
+            Err(PluginError::Manifest(_))
+        ));
+    }
+
+    /// 旧式 `search.commands = ["id"]` 仍可解析，且新字段缺省为空。
+    #[test]
+    fn legacy_search_commands_stay_compatible() -> PluginResult<()> {
+        let toml = format!(
+            "{}\n[contributions.search]\ncommands = [\"run\"]\n",
+            valid_toml()
+        );
+        let manifest = Manifest::from_toml_str(&toml)?;
+        let search = manifest
+            .contributions
+            .search
+            .as_ref()
+            .ok_or_else(|| PluginError::State("missing search".to_owned()))?;
+        assert_eq!(search.commands.len(), 1);
+        assert_eq!(search.commands[0].id(), "run");
+        assert_eq!(search.commands[0].label(), "run");
+        assert!(!search.commands[0].changes_files());
+        assert!(search.providers.is_empty());
+        assert!(manifest.contributions.filters.is_empty());
+        assert!(manifest.contributions.text_extractors.is_empty());
+        Ok(())
+    }
+
+    /// 结构化搜索提供者、命令、过滤器与文本抽取器解析与字段别名。
+    #[test]
+    fn parses_structured_search_commands_filters_and_extractors() -> PluginResult<()> {
+        let toml = format!(
+            r#"{}
+[[contributions.search.providers]]
+id = "demo"
+title = "Demo Search"
+prefix = "demo:"
+global = false
+extensions = ["txt"]
+
+[[contributions.search.commands]]
+id = "format"
+title = "Format Text"
+description = "Formats the selection"
+changes_files = true
+
+[[contributions.search.commands]]
+id = "legacy"
+
+[[contributions.filters]]
+id = "big"
+label = "Big Files"
+description = "Only big files"
+extensions = ["log"]
+target = "files"
+
+[[contributions.text_extractors]]
+id = "cadx"
+title = "CADX Text"
+extensions = [".cadx", "CADX"]
+"#,
+            valid_toml()
+        );
+        let manifest = Manifest::from_toml_str(&toml)?;
+        let search = manifest
+            .contributions
+            .search
+            .as_ref()
+            .ok_or_else(|| PluginError::State("missing search".to_owned()))?;
+        let provider = &search.providers[0];
+        assert_eq!(provider.id, "demo");
+        assert_eq!(provider.label, "Demo Search");
+        assert_eq!(provider.prefix.as_deref(), Some("demo:"));
+        assert!(!provider.global);
+        assert_eq!(provider.extensions, vec!["txt"]);
+        assert_eq!(search.commands.len(), 2);
+        assert_eq!(search.commands[0].id(), "format");
+        assert_eq!(search.commands[0].label(), "Format Text");
+        assert_eq!(search.commands[0].description(), "Formats the selection");
+        assert!(search.commands[0].changes_files());
+        assert_eq!(search.commands[1].id(), "legacy");
+        assert!(!search.commands[1].changes_files());
+        let filter = &manifest.contributions.filters[0];
+        assert_eq!(filter.label, "Big Files");
+        assert_eq!(filter.target, ActionTarget::Files);
+        assert_eq!(filter.extensions, vec!["log"]);
+        let extractor = &manifest.contributions.text_extractors[0];
+        assert_eq!(extractor.label, "CADX Text");
+        assert_eq!(extractor.extensions, vec![".cadx", "CADX"]);
+        Ok(())
+    }
+
+    /// 新贡献点的静态校验：空/重复 ID、非法前缀与空抽取器扩展名都拒绝。
+    #[test]
+    fn rejects_invalid_search_filter_and_extractor_declarations() {
+        let with = |extra: &str| format!("{}\n{extra}", valid_toml());
+        // 提供者前缀含空白。
+        assert!(matches!(
+            Manifest::from_toml_str(&with(
+                "[[contributions.search.providers]]\nid = \"p\"\nlabel = \"P\"\nprefix = \"a b\"\n"
+            )),
+            Err(PluginError::Manifest(_))
+        ));
+        // 提供者 ID 重复。
+        assert!(matches!(
+            Manifest::from_toml_str(&with(
+                "[[contributions.search.providers]]\nid = \"p\"\nlabel = \"P\"\n\
+                 [[contributions.search.providers]]\nid = \"p\"\nlabel = \"Q\"\n"
+            )),
+            Err(PluginError::Manifest(_))
+        ));
+        // 结构化命令缺 ID。
+        assert!(matches!(
+            Manifest::from_toml_str(&with(
+                "[[contributions.search.commands]]\nid = \"\"\nlabel = \"C\"\n"
+            )),
+            Err(PluginError::Manifest(_))
+        ));
+        // 命令 ID 重复（结构化与旧式混用）。
+        assert!(matches!(
+            Manifest::from_toml_str(&with(
+                "[contributions.search]\ncommands = [\"c\"]\n\
+                 [[contributions.search.commands]]\nid = \"c\"\nlabel = \"C\"\n"
+            )),
+            Err(PluginError::Manifest(_))
+        ));
+        // 过滤器缺 label。
+        assert!(matches!(
+            Manifest::from_toml_str(&with(
+                "[[contributions.filters]]\nid = \"f\"\nlabel = \"\"\n"
+            )),
+            Err(PluginError::Manifest(_))
+        ));
+        // 文本抽取器必须声明扩展名。
+        assert!(matches!(
+            Manifest::from_toml_str(&with(
+                "[[contributions.text_extractors]]\nid = \"x\"\nlabel = \"X\"\n"
+            )),
             Err(PluginError::Manifest(_))
         ));
     }

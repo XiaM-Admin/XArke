@@ -1072,3 +1072,273 @@ fn columns_missing_export_is_reported() -> PluginResult<()> {
     assert!(matches!(props, Err(PluginError::MissingExport(_))));
     Ok(())
 }
+
+/// 搜索组件：导出 `arke:plugin/search@1.0.0` 的 `query-hits`、`run-command`、
+/// `run-command-context`、`match-filter` 与 `extract-text`。
+#[allow(
+    clippy::too_many_lines,
+    reason = "完整 WAT 组件夹具需在一处展示内存与导出实现"
+)]
+const fn search_wat() -> &'static str {
+    r#"(component
+  (core module $m
+    (memory (export "memory") 1)
+    (data (i32.const 16) "Hit")
+    (data (i32.const 32) "sub")
+    (data (i32.const 48) "star")
+    (data (i32.const 64) "action")
+    (data (i32.const 80) "demo-cmd")
+    (data (i32.const 96) "p")
+    (data (i32.const 112) "ran")
+    (data (i32.const 128) "MAGIC_TOKEN")
+    (global $heap (mut i32) (i32.const 32768))
+    (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32)
+      (local $p i32)
+      global.get $heap
+      i32.const 7
+      i32.add
+      i32.const -8
+      i32.and
+      local.set $p
+      local.get $p
+      local.get 3
+      i32.add
+      global.set $heap
+      local.get $p
+    )
+    (func (export "query-hits") (param i32 i32 i32 i32 i32) (result i32)
+      ;; result 判别位 0 = ok，payload list 从 4100 开始
+      (i32.store (i32.const 4096) (i32.const 0))
+      (i32.store (i32.const 4100) (i32.const 4200))
+      (i32.store (i32.const 4104) (i32.const 1))
+      ;; search-hit 0（每条 68 字节）
+      (i32.store (i32.const 4200) (i32.const 16))
+      (i32.store (i32.const 4204) (i32.const 3))
+      (i32.store (i32.const 4208) (i32.const 32))
+      (i32.store (i32.const 4212) (i32.const 3))
+      (i32.store (i32.const 4216) (i32.const 48))
+      (i32.store (i32.const 4220) (i32.const 4))
+      (i32.store (i32.const 4224) (i32.const 64))
+      (i32.store (i32.const 4228) (i32.const 6))
+      ;; path = None
+      (i32.store8 (i32.const 4232) (i32.const 0))
+      ;; action-id = Some("demo-cmd")
+      (i32.store8 (i32.const 4244) (i32.const 1))
+      (i32.store (i32.const 4248) (i32.const 80))
+      (i32.store (i32.const 4252) (i32.const 8))
+      ;; payload = Some("p")
+      (i32.store8 (i32.const 4256) (i32.const 1))
+      (i32.store (i32.const 4260) (i32.const 96))
+      (i32.store (i32.const 4264) (i32.const 1))
+      (i32.const 4096)
+    )
+    (func (export "cabi_post_query-hits") (param i32))
+    (func (export "run-command") (param i32 i32) (result i32)
+      (i32.store (i32.const 4096) (i32.const 0))
+      (i32.const 4096)
+    )
+    (func (export "cabi_post_run-command") (param i32))
+    (func (export "run-command-context") (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32)
+      (i32.store (i32.const 4096) (i32.const 0))
+      (i32.store (i32.const 4100) (i32.const 112))
+      (i32.store (i32.const 4104) (i32.const 3))
+      (i32.const 4096)
+    )
+    (func (export "cabi_post_run-command-context") (param i32))
+    (func (export "match-filter") (param i32 i32 i32 i32 i64 i64 i32) (result i32)
+      (i64.gt_u (local.get 4) (i64.const 15))
+    )
+    (func (export "extract-text") (param i32 i32 i32 i32 i64 i64 i32) (result i32)
+      (i32.store (i32.const 4096) (i32.const 0))
+      (i32.store (i32.const 4100) (i32.const 128))
+      (i32.store (i32.const 4104) (i32.const 11))
+      (i32.const 4096)
+    )
+    (func (export "cabi_post_extract-text") (param i32))
+  )
+  (core instance $i (instantiate $m))
+  (alias core export $i "memory" (core memory $memory))
+  (alias core export $i "cabi_realloc" (core func $realloc))
+  (type $file-ref (record (field "path" string) (field "name" string) (field "size" u64) (field "mtime" u64) (field "is-dir" bool)))
+  (type $search-hit (record (field "title" string) (field "subtitle" string) (field "icon" string) (field "kind" string) (field "path" (option string)) (field "action-id" (option string)) (field "payload" (option string))))
+  (type $hits-return (result (list $search-hit) (error string)))
+  (type $hits-func (func (param "text" string) (param "scope" (option string)) (result $hits-return)))
+  (type $cmd-return (result (error string)))
+  (type $cmd-func (func (param "cmd-id" string) (result $cmd-return)))
+  (type $ctx-return (result string (error string)))
+  (type $ctx-func (func (param "cmd-id" string) (param "dir" string) (param "selected" (list string)) (param "surface" string) (result $ctx-return)))
+  (type $filter-func (func (param "file" $file-ref) (result bool)))
+  (type $extract-func (func (param "file" $file-ref) (result $ctx-return)))
+  (alias core export $i "query-hits" (core func $core-hits))
+  (alias core export $i "cabi_post_query-hits" (core func $post-hits))
+  (func $hits (type $hits-func) (canon lift (core func $core-hits) (memory $memory) (realloc $realloc) string-encoding=utf8 (post-return $post-hits)))
+  (alias core export $i "run-command" (core func $core-cmd))
+  (alias core export $i "cabi_post_run-command" (core func $post-cmd))
+  (func $cmd (type $cmd-func) (canon lift (core func $core-cmd) (memory $memory) (realloc $realloc) string-encoding=utf8 (post-return $post-cmd)))
+  (alias core export $i "run-command-context" (core func $core-ctx))
+  (alias core export $i "cabi_post_run-command-context" (core func $post-ctx))
+  (func $ctx (type $ctx-func) (canon lift (core func $core-ctx) (memory $memory) (realloc $realloc) string-encoding=utf8 (post-return $post-ctx)))
+  (alias core export $i "match-filter" (core func $core-filter))
+  (func $filter (type $filter-func) (canon lift (core func $core-filter) (memory $memory) (realloc $realloc) string-encoding=utf8))
+  (alias core export $i "extract-text" (core func $core-extract))
+  (alias core export $i "cabi_post_extract-text" (core func $post-extract))
+  (func $extract (type $extract-func) (canon lift (core func $core-extract) (memory $memory) (realloc $realloc) string-encoding=utf8 (post-return $post-extract)))
+  (instance $iface
+    (export "file-ref" (type $file-ref))
+    (export "search-hit" (type $search-hit))
+    (export "query-hits" (func $hits))
+    (export "run-command" (func $cmd))
+    (export "run-command-context" (func $ctx))
+    (export "match-filter" (func $filter))
+    (export "extract-text" (func $extract))
+  )
+  (export "arke:plugin/search@1.0.0" (instance $iface))
+)"#
+}
+
+#[test]
+fn search_interface_roundtrips_dynamic_vals() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, search_wat(), "com.arke.search")?;
+    let cap = ScopedCap::default();
+
+    // query-hits：结构化命中项解码。
+    let hits = plugin.query_hits(
+        "hi",
+        Some("demo"),
+        &cap,
+        Duration::from_millis(500),
+        None,
+    )?;
+    assert_eq!(hits.len(), 1);
+    let hit = &hits[0];
+    assert_eq!(hit.title, "Hit");
+    assert_eq!(hit.subtitle, "sub");
+    assert_eq!(hit.icon, "star");
+    assert_eq!(hit.kind, "action");
+    assert_eq!(hit.path, None);
+    assert_eq!(hit.action_id.as_deref(), Some("demo-cmd"));
+    assert_eq!(hit.payload.as_deref(), Some("p"));
+
+    // run-command / run-command-context。
+    plugin.run_command("demo-cmd", &cap, Duration::from_millis(500), None)?;
+    let out = plugin.run_command_context(
+        "demo-cmd",
+        "C:/dir",
+        &["C:/dir/a.txt".to_owned()],
+        "search",
+        &cap,
+        Duration::from_millis(500),
+        None,
+    )?;
+    assert_eq!(out, "ran");
+
+    // match-filter：size 大于 15 命中，按批量化调用。
+    let small = FileRef {
+        size: 3,
+        ..sample_file()
+    };
+    let big = FileRef {
+        size: 42,
+        ..sample_file()
+    };
+    let flags = plugin.match_filter_batch(
+        &[small, big.clone()],
+        &cap,
+        Duration::from_millis(500),
+        None,
+    )?;
+    assert_eq!(flags, vec![false, true]);
+
+    // extract-text：返回文本并受输出上限检查。
+    let text = plugin.extract_text(&big, &cap, Duration::from_millis(500), None)?;
+    assert_eq!(text, "MAGIC_TOKEN");
+    Ok(())
+}
+
+#[test]
+fn search_missing_export_is_reported() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, &init_ok_wat("Plain", "0.1.0"), "com.arke.nosearch")?;
+    let result = plugin.query_hits(
+        "hi",
+        None,
+        &ScopedCap::default(),
+        Duration::from_millis(500),
+        None,
+    );
+    assert!(matches!(result, Err(PluginError::MissingExport(_))));
+    Ok(())
+}
+
+/// 死循环动作组件：`run-action` 永不返回，用于取消/超时中断测试。
+const fn action_loop_wat() -> &'static str {
+    r#"(component
+  (core module $m
+    (memory (export "memory") 1)
+    (global $heap (mut i32) (i32.const 32768))
+    (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32)
+      (local $p i32)
+      global.get $heap
+      i32.const 7
+      i32.add
+      i32.const -8
+      i32.and
+      local.set $p
+      local.get $p
+      local.get 3
+      i32.add
+      global.set $heap
+      local.get $p
+    )
+    (func (export "run-action") (param i32 i32 i32 i32 i32 i32) (result i32)
+      (loop $l (br $l))
+      (i32.const 0)
+    )
+    (func (export "cabi_post_run-action") (param i32))
+  )
+  (core instance $i (instantiate $m))
+  (alias core export $i "memory" (core memory $memory))
+  (alias core export $i "cabi_realloc" (core func $realloc))
+  (type $file-ref (record (field "path" string) (field "name" string) (field "size" u64) (field "mtime" u64) (field "is-dir" bool)))
+  (type $pair (tuple string string))
+  (type $run-return (result string (error string)))
+  (type $run-func (func (param "action-id" string) (param "files" (list $file-ref)) (param "form-values" (list $pair)) (result $run-return)))
+  (alias core export $i "run-action" (core func $core-run))
+  (alias core export $i "cabi_post_run-action" (core func $post))
+  (func $run (type $run-func) (canon lift (core func $core-run) (memory $memory) (realloc $realloc) string-encoding=utf8 (post-return $post)))
+  (instance $iface
+    (export "file-ref" (type $file-ref))
+    (export "run-action" (func $run))
+  )
+  (export "arke:plugin/actions@1.0.0" (instance $iface))
+)"#
+}
+
+#[test]
+fn pre_cancelled_action_reports_cancelled_not_invalid_component() -> PluginResult<()> {
+    // epoch 心跳可能在实例化/入口处就命中已置位的取消令牌：必须返回 Cancelled，而非 InvalidComponent。
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, action_loop_wat(), "com.arke.precancel")?;
+    let cancel = Arc::new(AtomicBool::new(true));
+    let result = plugin.run_action(
+        "optimize",
+        &[sample_file()],
+        &[],
+        &ScopedCap::default(),
+        Duration::from_secs(5),
+        Some(&cancel),
+    );
+    assert!(matches!(result, Err(PluginError::Cancelled(_))));
+    Ok(())
+}
+
+#[test]
+fn pre_cancelled_init_reports_cancelled_not_invalid_component() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, init_loop_wat(), "com.arke.precancelinit")?;
+    let cancel = Arc::new(AtomicBool::new(true));
+    let result = plugin.init_cancellable(&ScopedCap::default(), Duration::from_secs(5), &cancel);
+    assert!(matches!(result, Err(PluginError::Cancelled(_))));
+    Ok(())
+}

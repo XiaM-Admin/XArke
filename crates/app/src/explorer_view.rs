@@ -1821,6 +1821,100 @@ impl Explorer {
         )
     }
 
+    /// 插件搜索提供者的命中区块：标题、来源插件名与可点击行（Enter 或点击执行第一条/对应项）。
+    fn plugin_search_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        let rows = self
+            .plugin_search_hits
+            .iter()
+            .enumerate()
+            .map(|(ix, hit)| {
+                let label = if hit.subtitle.is_empty() {
+                    format!("{} ({})", hit.title, hit.plugin_name)
+                } else {
+                    format!("{} — {} ({})", hit.title, hit.subtitle, hit.plugin_name)
+                };
+                let icon: AnyElement = if hit.icon.is_empty() {
+                    svg()
+                        .path(Icon::Search.path())
+                        .size(theme::icon_sm())
+                        .text_color(theme::text_muted())
+                        .into_any_element()
+                } else {
+                    div()
+                        .text_size(theme::fs_13())
+                        .child(SharedString::from(hit.icon.clone()))
+                        .into_any_element()
+                };
+                div()
+                    .id(("plugin-search-hit", ix))
+                    .debug_selector(move || format!("plugin-search-hit-{ix}"))
+                    .a11y(gpui::Role::Button, label)
+                    .flex()
+                    .items_center()
+                    .gap(theme::s_8())
+                    .px(theme::s_8())
+                    .py(theme::s_4())
+                    .rounded(theme::r_4())
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme::wash()))
+                    .child(icon)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_size(theme::fs_13())
+                                    .text_color(theme::text())
+                                    .truncate()
+                                    .child(SharedString::from(hit.title.clone())),
+                            )
+                            .when(!hit.subtitle.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .text_size(theme::fs_12())
+                                        .text_color(theme::text_muted())
+                                        .truncate()
+                                        .child(SharedString::from(hit.subtitle.clone())),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(theme::fs_12())
+                            .text_color(theme::text_subtle())
+                            .child(SharedString::from(hit.plugin_name.clone())),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.run_plugin_search_hit(ix, window, cx);
+                    }))
+                    .into_any_element()
+            });
+        div()
+            .id("plugin-search-section")
+            .debug_selector(|| "plugin-search-section".to_owned())
+            .flex()
+            .flex_none()
+            .flex_col()
+            .gap(theme::s_4())
+            .pl(theme::list_inset())
+            .pr(theme::s_8() + layout::list_gutter())
+            .pb(theme::s_8())
+            .child(
+                div()
+                    .px(theme::s_8())
+                    .py(theme::s_4())
+                    .text_size(theme::fs_12())
+                    .text_color(theme::text_subtle())
+                    .child(t!("search.plugin_results").into_owned()),
+            )
+            .children(rows)
+            .into_any_element()
+    }
+
     fn render_search_rows(
         &mut self,
         range: Range<usize>,
@@ -2010,12 +2104,15 @@ impl Explorer {
                 .into_any_element()
         };
         if self.search_global
+            && self.plugin_search_hits.is_empty()
             && let Some(placeholder) = self.computer_placeholder(cx)
         {
             return placeholder;
         }
         if self.search_mode {
-            match &self.search_results {
+            let section = (!self.plugin_search_hits.is_empty())
+                .then(|| self.plugin_search_section(cx));
+            let inner = match &self.search_results {
                 _ if self.nothing_to_search() => message(self.search_prompt().into()),
                 Some(r) if r.hits.is_empty() && !r.searching => {
                     self.no_match_state(t!("list.no_match").into_owned(), None, cx)
@@ -2037,6 +2134,18 @@ impl Explorer {
                     self.with_scrollbars(list, &self.search_scroll)
                 }
                 None => message(t!("list.searching").to_string().into()),
+            };
+            if let Some(section) = section {
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .child(section)
+                    .child(inner)
+                    .into_any_element()
+            } else {
+                inner
             }
         } else {
             let view_len = self.view().map(|v| v.len());
@@ -3873,6 +3982,8 @@ impl Explorer {
             .then(|| self.cols.map(|c| c.name))
             .flatten();
         self.sync_plugin_columns(cx);
+        self.sync_plugin_filters(cx);
+        self.ensure_plugin_filters(cx);
         self.cols = self.compute_columns(held_name);
         self.header_x.set(None);
         self.poll_pending_create(cx);

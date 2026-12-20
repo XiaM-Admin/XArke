@@ -14259,3 +14259,44 @@ preview.ql_hint_find:
   es: Buscar
   pt-BR: Localizar
   ja: 検索
+
+plugins.search_enabled:
+  en: Plugin search
+  zh-TW: 外掛搜尋
+  zh-CN: 插件搜索
+  de: Plugin-Suche
+  es: Búsqueda de complementos
+  pt-BR: Pesquisa de plugins
+  ja: プラグイン検索
+plugins.search_enabled_desc:
+  en: "Let enabled plugins answer searches with prefix triggers like demo: and mixed results from providers that joined global search."
+  zh-TW: "允許已啟用的外掛以 demo: 這類前綴觸發搜尋，並讓參與全域搜尋的提供者在混合結果中顯示。"
+  zh-CN: "允许已启用的插件用 demo: 这类前缀触发搜索，并让参与全局搜索的提供者出现在混合结果中。"
+  de: "Aktivierte Plugins beantworten Suchanfragen über Präfix-Auslöser wie demo: und erscheinen mit ihren Anbietern in der gemischten globalen Suche."
+  es: "Permite que los complementos activados respondan búsquedas con prefijos como demo: y que sus proveedores aparezcan en la búsqueda global combinada."
+  pt-BR: "Permite que plugins ativados respondam pesquisas com prefixos como demo: e que seus provedores apareçam na busca global combinada."
+  ja: "有効なプラグインが demo: のような接頭辞で検索に応答し、グローバル検索に参加するプロバイダーの結果を混在表示できるようにします。"
+search.plugin_results:
+  en: From plugins
+  zh-TW: 來自外掛
+  zh-CN: 来自插件
+  de: Von Plugins
+  es: De complementos
+  pt-BR: De plugins
+  ja: プラグインから
+search.plugin_action_done:
+  en: Plugin command finished
+  zh-TW: 外掛命令已完成
+  zh-CN: 插件命令已执行
+  de: Plugin-Befehl ausgeführt
+  es: Comando de complemento ejecutado
+  pt-BR: Comando de plugin executado
+  ja: プラグインコマンドを実行しました
+filters.plugins:
+  en: Plugins
+  zh-TW: 外掛
+  zh-CN: 插件
+  de: Plugins
+  es: Complementos
+  pt-BR: Plugins
+  ja: プラグイン

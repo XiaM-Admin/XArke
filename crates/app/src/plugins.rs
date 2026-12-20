@@ -84,12 +84,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use arke_plugins::manifest::{FormField, Manifest};
+use arke_plugins::manifest::{
+    CommandContribution, FilterContribution, FormField, Manifest, SearchProviderContribution,
+    TextExtractorContribution,
+};
 use arke_plugins::watcher::{MANIFEST_FILE, WASM_FILE};
 use arke_plugins::{
     FileRef, HttpClient, InstalledPlugin, LocalPluginLoader, LoadedPlugin, PluginEngine,
     PluginError, PluginResult, PluginSource, PluginStore, RegistryClient, RegistryPlugin,
-    RegistryVersion, RuntimeConfig, ScopedCap, SelectionItem, Source, StagedPackage,
+    RegistryVersion, RuntimeConfig, ScopedCap, SearchHit, SelectionItem, Source, StagedPackage,
 };
 use gpui::App;
 use parking_lot::{Mutex, RwLock};
@@ -280,6 +283,69 @@ pub(crate) struct PluginPropertiesContribution {
     pub(crate) properties: arke_plugins::manifest::PropertiesContribution,
 }
 
+/// 插件声明的搜索提供者（附带来源插件信息）。
+#[derive(Clone, Debug)]
+pub(crate) struct PluginSearchProviderContribution {
+    /// 来源插件 ID。
+    pub(crate) plugin_id: String,
+    /// 来源插件显示名。
+    pub(crate) plugin_name: String,
+    /// 清单中的搜索提供者贡献。
+    pub(crate) provider: SearchProviderContribution,
+}
+
+/// 插件声明的命令面板命令（附带来源插件信息）。
+#[derive(Clone, Debug)]
+pub(crate) struct PluginCommandContribution {
+    /// 来源插件 ID。
+    pub(crate) plugin_id: String,
+    /// 来源插件显示名。
+    pub(crate) plugin_name: String,
+    /// 清单中的命令贡献。
+    pub(crate) command: CommandContribution,
+}
+
+impl PluginCommandContribution {
+    /// 命令面板与快捷键页的显示名。
+    pub(crate) fn label(&self) -> String {
+        let label = self.command.label().trim();
+        if label.is_empty() || label == self.command.id() {
+            self.command.id().to_owned()
+        } else {
+            label.to_owned()
+        }
+    }
+}
+
+/// 插件声明的目录过滤器（附带来源插件信息）。
+#[derive(Clone, Debug)]
+pub(crate) struct PluginFilterContribution {
+    /// 来源插件 ID。
+    pub(crate) plugin_id: String,
+    /// 来源插件显示名。
+    pub(crate) plugin_name: String,
+    /// 清单中的过滤器贡献。
+    pub(crate) filter: FilterContribution,
+}
+
+impl PluginFilterContribution {
+    /// 过滤器芯片的稳定键：`plugin:<plugin_id>:<filter_id>`。
+    pub(crate) fn stable_id(&self) -> String {
+        format!("plugin:{}:{}", self.plugin_id, self.filter.id)
+    }
+}
+
+/// 插件声明的文本抽取器（附带来源插件信息）。
+#[derive(Clone, Debug)]
+pub(crate) struct PluginTextExtractorContribution {
+    /// 来源插件 ID。
+    pub(crate) plugin_id: String,
+    /// 来源插件显示名。
+    pub(crate) plugin_name: String,
+    /// 清单中的抽取器贡献。
+    pub(crate) extractor: TextExtractorContribution,
+}
+
 /// 当前启用插件声明的全部扩展点快照。
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PluginContributions {
@@ -289,6 +355,14 @@ pub(crate) struct PluginContributions {
     pub(crate) badges: Vec<PluginBadgeContribution>,
     /// 属性元数据。
     pub(crate) properties: Vec<PluginPropertiesContribution>,
+    /// 搜索提供者。
+    pub(crate) providers: Vec<PluginSearchProviderContribution>,
+    /// 命令面板命令。
+    pub(crate) commands: Vec<PluginCommandContribution>,
+    /// 目录过滤器。
+    pub(crate) filters: Vec<PluginFilterContribution>,
+    /// 文本抽取器。
+    pub(crate) extractors: Vec<PluginTextExtractorContribution>,
 }
 
 impl gpui::Global for PluginService {}
@@ -577,13 +651,113 @@ impl PluginService {
             }
             if let Some(properties) = manifest.contributions.properties {
                 out.properties.push(PluginPropertiesContribution {
-                    plugin_id,
-                    plugin_name,
+                    plugin_id: plugin_id.clone(),
+                    plugin_name: plugin_name.clone(),
                     properties,
+                });
+            }
+            if let Some(search) = manifest.contributions.search {
+                for provider in search.providers {
+                    out.providers.push(PluginSearchProviderContribution {
+                        plugin_id: plugin_id.clone(),
+                        plugin_name: plugin_name.clone(),
+                        provider,
+                    });
+                }
+                for command in search.commands {
+                    out.commands.push(PluginCommandContribution {
+                        plugin_id: plugin_id.clone(),
+                        plugin_name: plugin_name.clone(),
+                        command,
+                    });
+                }
+            }
+            for filter in manifest.contributions.filters {
+                out.filters.push(PluginFilterContribution {
+                    plugin_id: plugin_id.clone(),
+                    plugin_name: plugin_name.clone(),
+                    filter,
+                });
+            }
+            for extractor in manifest.contributions.text_extractors {
+                out.extractors.push(PluginTextExtractorContribution {
+                    plugin_id: plugin_id.clone(),
+                    plugin_name: plugin_name.clone(),
+                    extractor,
                 });
             }
         }
         out
+    }
+
+    /// 后台执行结构化搜索查询（`query-hits`）；`provider_id` 作为 WIT `scope` 传给插件。
+    pub(crate) fn query_hits_blocking(
+        &self,
+        plugin_id: &str,
+        provider_id: Option<&str>,
+        text: &str,
+        timeout: Duration,
+        cancel: &Arc<AtomicBool>,
+    ) -> PluginResult<Vec<SearchHit>> {
+        let plugin = self.load_for_call(plugin_id)?;
+        let cap = self.capability_for(plugin_id, std::iter::empty());
+        plugin.query_hits(text, provider_id, &cap, timeout, Some(cancel))
+    }
+
+    /// 后台带上下文执行插件命令（`run-command-context`，缺失时回退旧 `run-command`）。
+    pub(crate) fn run_search_command_blocking(
+        &self,
+        plugin_id: &str,
+        command_id: &str,
+        dir: &str,
+        selected: &[String],
+        surface: &str,
+        timeout: Duration,
+        cancel: &Arc<AtomicBool>,
+    ) -> PluginResult<String> {
+        let plugin = self.load_for_call(plugin_id)?;
+        let mut paths: Vec<PathBuf> = Vec::with_capacity(selected.len() + 1);
+        if !dir.is_empty() {
+            paths.push(PathBuf::from(dir));
+        }
+        paths.extend(selected.iter().map(PathBuf::from));
+        let cap = self.capability_for(
+            plugin_id,
+            paths.iter().map(PathBuf::as_path),
+        );
+        match plugin.run_command_context(command_id, dir, selected, surface, &cap, timeout, Some(cancel)) {
+            Err(PluginError::MissingExport(_)) => {
+                plugin.run_command(command_id, &cap, timeout, Some(cancel))?;
+                Ok(String::new())
+            }
+            other => other,
+        }
+    }
+
+    /// 后台批量求值目录过滤器（`match-filter`）。
+    pub(crate) fn match_filter_blocking(
+        &self,
+        plugin_id: &str,
+        files: &[FileRef],
+        timeout: Duration,
+        cancel: &Arc<AtomicBool>,
+    ) -> PluginResult<Vec<bool>> {
+        let plugin = self.load_for_call(plugin_id)?;
+        let cap = self.capability_for(plugin_id, files.iter().map(|f| Path::new(&f.path)));
+        plugin.match_filter_batch(files, &cap, timeout, Some(cancel))
+    }
+
+    /// 后台调用文本抽取器（`extract-text`）。
+    pub(crate) fn extract_text_blocking(
+        &self,
+        plugin_id: &str,
+        file: &FileRef,
+        timeout: Duration,
+        cancel: &Arc<AtomicBool>,
+    ) -> PluginResult<String> {
+        let plugin = self.load_for_call(plugin_id)?;
+        let cap = self.capability_for(plugin_id, std::iter::once(Path::new(&file.path)));
+        plugin.extract_text(file, &cap, timeout, Some(cancel))
     }
 
     /// 后台批量求值插件列 / 徽章单元格（`evaluate-cells`）。

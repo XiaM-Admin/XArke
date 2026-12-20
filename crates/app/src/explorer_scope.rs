@@ -20,8 +20,10 @@
 //! context bar say what it is doing instead of counting index items.
 
 use std::borrow::Cow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use arke_core::format::format_count;
 use arke_core::index_query as iq;
@@ -658,6 +660,8 @@ impl Explorer {
         self.watch_global(cx);
         self.global_serial += 1;
         let serial = self.global_serial;
+        // 插件搜索提供者：独立于 Everything/内置索引，按前缀或混合模式异步查询（500 ms 超时）。
+        self.run_plugin_search(cx);
         // The index has names only: `content:` is left out (the result area says so).
         let query = iq::without_content(&self.query).trim().to_string();
         let search = GlobalSearch::global(cx).and_then(|g| {
@@ -693,6 +697,144 @@ impl Explorer {
                 cx.notify();
             });
         }));
+    }
+
+    /// 取消上一次插件搜索并派发新的查询；新按键立即中断旧 WASM 调用，过期结果按串行号丢弃。
+    pub(crate) fn run_plugin_search(&mut self, cx: &mut Context<Self>) {
+        self.plugin_search_serial += 1;
+        let serial = self.plugin_search_serial;
+        if let Some(cancel) = self.plugin_search_cancel.take() {
+            cancel.store(true, Ordering::SeqCst);
+        }
+        let text = self.query.trim().to_owned();
+        let enabled = crate::settings::SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .plugin_search_enabled;
+        let service = if text.is_empty() || !enabled {
+            None
+        } else {
+            crate::plugins::PluginService::global(cx)
+        };
+        let Some(service) = service else {
+            self.plugin_search_task = None;
+            self.plugin_search_hits.clear();
+            self.plugin_search_prefix = false;
+            cx.notify();
+            return;
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.plugin_search_cancel = Some(Arc::clone(&cancel));
+        self.plugin_search_task = Some(cx.spawn(async move |this, cx| {
+            let worker = service.clone();
+            let outcome = cx
+                .background_executor()
+                .spawn(async move { crate::plugin_search::query_plugins(&worker, &text, &cancel) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.plugin_search_serial != serial || this.scope() != Scope::Computer {
+                    return;
+                }
+                this.plugin_search_hits = outcome.hits;
+                this.plugin_search_prefix = outcome.prefix_triggered;
+                cx.notify();
+            });
+        }));
+    }
+
+    /// 执行插件搜索命中项：`path` 定位/打开本地路径，`action` 带上下文调用插件命令并弹出提示。
+    pub(crate) fn run_plugin_search_hit(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(hit) = self.plugin_search_hits.get(ix).cloned() else {
+            return;
+        };
+        match hit.action {
+            crate::plugin_search::PluginHitAction::Path(path) => {
+                // 在独立后台线程 stat 目标路径（FakeFs 等实现禁止在 UI 线程调用），
+                // 再回 UI 线程：目录直接进入，文件选中打开。
+                let fs = Arc::clone(&self.services.fs);
+                let (tx, rx) = flume::bounded(1);
+                crate::explorer::spawn_thread("plugin-hit-stat", move || {
+                    let is_dir = fs
+                        .stat(&path)
+                        .is_ok_and(|entry| entry.is_dir_like());
+                    let (dir, select) = if is_dir {
+                        (path.clone(), None)
+                    } else {
+                        let dir = path
+                            .parent()
+                            .map_or_else(|| path.clone(), Path::to_path_buf);
+                        let name = path
+                            .file_name()
+                            .map(|n| Arc::<str>::from(n.to_string_lossy().into_owned()));
+                        (dir, name)
+                    };
+                    let _ = tx.send((dir, select));
+                });
+                cx.spawn_in(window, async move |this, cx| {
+                    if let Ok((dir, select)) = rx.recv_async().await {
+                        let _ = this.update_in(cx, |this, _window, cx| {
+                            this.navigate_selecting(dir, arke_core::NavKind::New, select, cx);
+                        });
+                    }
+                })
+                .detach();
+            }
+            crate::plugin_search::PluginHitAction::Action {
+                plugin_id,
+                action_id,
+                payload: _,
+            } => {
+                let Some(service) = crate::plugins::PluginService::global(cx) else {
+                    return;
+                };
+                let dir = self
+                    .current_path()
+                    .map_or_else(String::new, |p| p.display().to_string());
+                let selected: Vec<String> = self
+                    .selection
+                    .names()
+                    .map(|n| {
+                        self.current_path().map_or_else(
+                            || n.to_string(),
+                            |p| p.join(n.as_ref()).display().to_string(),
+                        )
+                    })
+                    .collect();
+                let (log_plugin, log_action) = (plugin_id.clone(), action_id.clone());
+                cx.spawn_in(window, async move |this, cx| {
+                    let worker = service.clone();
+                    let result = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let cancel = Arc::new(AtomicBool::new(false));
+                            worker.run_search_command_blocking(
+                                &plugin_id,
+                                &action_id,
+                                &dir,
+                                &selected,
+                                "search",
+                                Duration::from_secs(1),
+                                &cancel,
+                            )
+                        })
+                        .await;
+                    let _ = this.update_in(cx, |this, _window, cx| {
+                        let text = match result {
+                            Ok(message) if !message.is_empty() => message,
+                            Ok(_) => t!("search.plugin_action_done").into_owned(),
+                            Err(err) => {
+                                log::warn!(
+                                    "plugin search action {log_plugin}/{log_action} failed: {err}"
+                                );
+                                t!("search.plugin_action_done").into_owned()
+                            }
+                        };
+                        this.show_notice(text, cx);
+                    });
+                })
+                .detach();
+            }
+        }
     }
 
     /// Subscribe to index status on first use of "this PC": requery when built or refreshed,

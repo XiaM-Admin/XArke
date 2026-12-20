@@ -102,6 +102,61 @@
   persistence, disable/uninstall hiding with built-in parity, and properties metadata; existing
   column/properties tests remain unchanged.
 
+## Cloud WASM extension point C: search, commands, filters, text extractors
+
+- **Manifest (`crates/plugins/src/manifest.rs`)**: `SearchContribution` accepts structured
+  `providers: Vec<SearchProviderContribution>` (`id`, `label`/`title`, `prefix: Option<String>`
+  such as `"demo:"`, `global: bool` default `true`, `extensions` whitelist) and structured or
+  legacy `commands: Vec<CommandContribution>` (`Detailed { id, label/title, description,
+  changes_files }` or plain string id). `Contributions` adds `filters: Vec<FilterContribution>`
+  (`id`, `label`/`title`, `description`, `extensions`, `target`) and
+  `text_extractors: Vec<TextExtractorContribution>` (`id`, `label`/`title`, non-empty
+  `extensions`). All new fields are `#[serde(default)]`; `Contributions::validate` rejects empty
+  or duplicate ids, empty labels, invalid prefixes (empty/over 32 bytes/whitespace) and empty
+  extractor extensions. Pure matchers live in `ext.rs`: `provider_prefix_text`,
+  `filter_matches`, `matching_filters`, `text_extractor_matches`, `matching_text_extractors`.
+- **WIT (`wit/v1/search.wit`)**: existing exports keep their signatures; new record
+  `search-hit { title, subtitle, icon, kind, path: option<string>, action-id: option<string>,
+  payload: option<string> }`, `query-hits(text, scope) -> result<list<search-hit>, string>` and
+  `run-command-context(cmd-id, dir, selected, surface) -> result<string, string>`. `world guest`
+  is untouched. `runtime.rs` adds `query_hits` (500 ms timeout), `run_command`,
+  `run_command_context`, `match_filter` / `match_filter_batch` and `extract_text` (1 s timeout,
+  4 MiB output cap) over the same epoch timeout / cancellation / circuit-breaker path.
+- **Global search (`plugin_search.rs`, `explorer_scope.rs`, `explorer_view.rs`)**: input with a
+  provider `prefix` routes only to matching providers; otherwise all `global = true` providers
+  run alongside Everything/built-in index. Queries run on background threads (500 ms per source,
+  max 50 hits per source); a generation serial plus `Arc<AtomicBool>` cancel discards stale
+  results and interrupts old WASM on every keystroke. `kind = "path"` navigates/selects the local
+  path (stat on a worker thread); `kind = "action"` calls `run-command-context` with surface
+  `"search"` and shows a notice. Errors/timeouts/disabled plugins are skipped silently and never
+  affect existing search. `Settings::plugin_search_enabled` (`#[serde(default)]`, default `true`)
+  toggles plugin providers; the switch lives in Settings › Plugins (`plugin-search-enabled`).
+- **Commands & shortcuts (`commands.rs`, `palette.rs`, `workspace.rs`,
+  `workspace_shortcuts.rs`)**: enabled plugins' commands join the palette with stable id
+  `plugin:<plugin_id>:<command_id>`, label, source plugin tag, fuzzy/pinyin search and
+  `recent_commands`. Dispatch uses one parameterized GPUI action
+  `workspace::RunPluginCommand { plugin_id, command_id }`; execution passes current directory,
+  selected paths and surface (`file-list` / `workspace` / `search`). `changes_files: true`
+  commands stay out of the integration API safe list. Settings › Keyboard shortcuts lists plugin
+  rows and stores overrides in `Settings::shortcuts` under the same stable id (existing
+  `BTreeMap<String, Vec<String>>` unchanged). Install / enable / disable / uninstall call
+  `commands::refresh(cx)` to rebuild bindings; disabling/uninstalling removes the command from
+  palette and active bindings while keeping stored overrides.
+- **Directory filters (`explorer_filters.rs`)**: plugin filters render as chips
+  (`plugin-filter-<stable id>`) in the search panel. Active chips evaluate in the background with
+  `match-filter` batches (500 ms timeout, generation cancel); entries not matching the filter's
+  extensions/target pass through, failures/timeouts keep all, and results combine orthogonally
+  with name/pinyin filtering.
+- **Text extractors (`crates/core/src/content.rs`, `explorer_filters.rs`)**: content search adds
+  local files within 4 MiB whose extension matches a plugin `text_extractor` though built-in
+  `worth_reading` rejects them; the worker calls `extract-text` (1 s timeout, 4 MiB output cap)
+  and matches with `ContentMatcher::find_in_text`; failures are ignored.
+- **Tests**: `crates/plugins` manifest/ext/runtime unit tests and WAT integration
+  (`search_interface_roundtrips_dynamic_vals`, `search_missing_export_is_reported`); app
+  `tests_plugins_ext.rs` covers prefix + Enter path/action, rapid typing cancellation, palette
+  command + context, shortcut recording/persistence and disable behavior, filter chips, text
+  extraction and broken-plugin degradation.
+
 ## Tests (`tests_plugins.rs`, `tests_official_plugins.rs`)
 
 Defaults and settings round trip/export-import (including preserved legacy/unknown keys), the

@@ -254,7 +254,7 @@ fn cell_key(
 }
 
 /// 构造传给插件的文件引用。
-fn file_ref(dir: &Path, entry: &Entry) -> FileRef {
+pub(super) fn file_ref(dir: &Path, entry: &Entry) -> FileRef {
     let path = dir.join(&*entry.name);
     let name = path
         .file_name()
