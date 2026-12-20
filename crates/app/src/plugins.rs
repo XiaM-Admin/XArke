@@ -100,12 +100,15 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
-use arke_plugins::{
-    HttpClient, InstalledPlugin, PluginError, PluginResult, PluginSource, PluginStore,
-    RegistryClient, RegistryPlugin, RegistryVersion, Source, StagedPackage,
-};
+use arke_plugins::manifest::{FormField, Manifest};
 use arke_plugins::watcher::{MANIFEST_FILE, WASM_FILE};
+use arke_plugins::{
+    FileRef, HttpClient, InstalledPlugin, LocalPluginLoader, LoadedPlugin, PluginEngine,
+    PluginError, PluginResult, PluginSource, PluginStore, RegistryClient, RegistryPlugin,
+    RegistryVersion, RuntimeConfig, ScopedCap, SelectionItem, Source, StagedPackage,
+};
 use gpui::App;
 use parking_lot::{Mutex, RwLock};
 
@@ -222,17 +225,32 @@ pub(crate) struct MarketEntry {
     pub(crate) source: Source,
 }
 
+/// 菜单里的一条插件动作（`MenuCommand::PluginAction(ix)` 按快照下标回查）。
+#[derive(Clone, Debug)]
+pub(crate) struct PluginActionRef {
+    /// 插件 ID。
+    pub(crate) plugin_id: String,
+    /// 动作 ID。
+    pub(crate) action_id: String,
+    /// 菜单文案（清单中的 label）。
+    pub(crate) label: String,
+    /// 子菜单分组名。
+    pub(crate) group: Option<String>,
+}
+
 /// 云端插件市场与本地插件商店的全局服务（GPUI [`gpui::Global`]）。
 ///
 /// 只持有 `Arc` 句柄，克隆开销极小，可随 `background_spawn` 移入后台线程；UI 只读
-/// 快照，真正的网络 / 验签 / 解压 / 哈希都跑在后台线程。
+/// 快照，真正的网络 / 验签 / 解压 / 哈希 / WASM 调用都跑在后台线程。
 #[derive(Clone)]
 pub(crate) struct PluginService {
     store: Arc<PluginStore>,
     client: Arc<RegistryClient>,
+    loader: Arc<LocalPluginLoader>,
     progress: Arc<DownloadState>,
     market: Arc<RwLock<Vec<MarketEntry>>>,
     market_errors: Arc<RwLock<Vec<String>>>,
+    actions: Arc<RwLock<Vec<PluginActionRef>>>,
 }
 
 impl gpui::Global for PluginService {}
@@ -252,14 +270,29 @@ impl PluginService {
                 return;
             }
         };
+        let engine = match PluginEngine::new(&RuntimeConfig::default()) {
+            Ok(engine) => Arc::new(engine),
+            Err(err) => {
+                log::warn!("creating the plugin engine: {err}");
+                return;
+            }
+        };
+        let loader = Arc::new(LocalPluginLoader::new(
+            Arc::clone(&engine),
+            root.join("data"),
+            RuntimeConfig::default().circuit_threshold,
+            RuntimeConfig::default().circuit_retry_after,
+        ));
         let cache_dir = root.join("cache").join("registries");
         let client = Arc::new(RegistryClient::new(Arc::new(WinHttpClient), cache_dir));
         cx.set_global(Self {
             store,
             client,
+            loader,
             progress: Arc::new(DownloadState::new()),
             market: Arc::new(RwLock::new(Vec::new())),
             market_errors: Arc::new(RwLock::new(Vec::new())),
+            actions: Arc::new(RwLock::new(Vec::new())),
         });
     }
 
@@ -441,6 +474,176 @@ impl PluginService {
     /// 回滚到上一版本。
     pub(crate) fn rollback_blocking(&self, id: &str) -> PluginResult<InstalledPlugin> {
         self.store.rollback(id)
+    }
+
+    /// 读取某已安装插件当前激活版本的清单（本地开发目录读 `dev_dir`）。
+    fn manifest_of(&self, record: &InstalledPlugin) -> Option<Manifest> {
+        let dir = if let Some(dev) = &record.dev_dir {
+            dev.clone()
+        } else {
+            self.store.plugin_dir(&record.id)?
+        };
+        let text = std::fs::read_to_string(dir.join(MANIFEST_FILE)).ok()?;
+        Manifest::from_toml_str(&text).ok()
+    }
+
+    /// 当前选中项可用的插件动作（纯清单匹配，不开 WASM）。
+    ///
+    /// 结果同时存入快照供菜单的 `PluginAction(ix)` 回查；`hidden` 中的
+    /// `plugin:<id>:<action>` 隐藏键与 `Settings::menu_hidden` 一样生效。
+    pub(crate) fn matching_actions(
+        &self,
+        selection: &[SelectionItem],
+        hidden: &[String],
+    ) -> Vec<PluginActionRef> {
+        let mut out = Vec::new();
+        for record in self.installed() {
+            if !record.enabled {
+                continue;
+            }
+            let Some(manifest) = self.manifest_of(&record) else {
+                continue;
+            };
+            for (action_id, action) in arke_plugins::matching_actions(&manifest, selection) {
+                let key = format!("plugin:{}:{action_id}", manifest.plugin.id);
+                if hidden.iter().any(|h| h == &key) {
+                    continue;
+                }
+                out.push(PluginActionRef {
+                    plugin_id: manifest.plugin.id.clone(),
+                    action_id: action_id.to_owned(),
+                    label: action.label.clone(),
+                    group: action.group.clone(),
+                });
+            }
+        }
+        self.actions.write().clone_from(&out);
+        out
+    }
+
+    /// 按最近一次 [`Self::matching_actions`] 的下标回查动作。
+    pub(crate) fn action_at(&self, index: usize) -> Option<PluginActionRef> {
+        self.actions.read().get(index).cloned()
+    }
+
+    /// 读取某插件某动作的（label、表单 schema），用于打开声明式表单弹窗或直接执行。
+    pub(crate) fn action_definition(
+        &self,
+        plugin_id: &str,
+        action_id: &str,
+    ) -> Option<(String, Vec<FormField>)> {
+        let record = self.store.installed(plugin_id).ok()??;
+        let manifest = self.manifest_of(&record)?;
+        let action = manifest.contributions.actions.get(action_id)?;
+        Some((action.label.clone(), action.form.clone()))
+    }
+
+    /// 构造一次插件动作调用的能力范围：按清单权限授予选中文件读写与同目录新建等。
+    pub(crate) fn capability_for<'a>(
+        &self,
+        plugin_id: &str,
+        files: impl IntoIterator<Item = &'a Path>,
+    ) -> ScopedCap {
+        let manifest = self
+            .store
+            .installed(plugin_id)
+            .ok()
+            .flatten()
+            .and_then(|record| self.manifest_of(&record));
+        let Some(manifest) = manifest else {
+            return ScopedCap::default();
+        };
+        let mut cap = ScopedCap::from_permissions(&manifest.permissions);
+        let canonical: Vec<PathBuf> = files
+            .into_iter()
+            .filter_map(|path| std::fs::canonicalize(path).ok())
+            .collect();
+        if manifest.permissions.fs_read_selected {
+            cap.fs_read.clone_from(&canonical);
+        }
+        if manifest.permissions.fs_write_selected {
+            cap.fs_write = canonical;
+        }
+        cap
+    }
+
+    /// 为一次动作/预览调用编译并加载插件组件（启用态二次校验，引擎内按字节缓存）。
+    pub(crate) fn load_for_call(&self, id: &str) -> PluginResult<Arc<LoadedPlugin>> {
+        let record = self.store.installed(id)?.ok_or_else(|| {
+            PluginError::InvalidId(format!(
+                "\u{672a}\u{5b89}\u{88c5}\u{7684}\u{63d2}\u{4ef6} `{id}`"
+            ))
+        })?;
+        if !record.enabled {
+            return Err(PluginError::PermissionDenied(format!(
+                "\u{63d2}\u{4ef6} `{id}` \u{5df2}\u{7981}\u{7528}"
+            )));
+        }
+        let dir = if let Some(dev) = record.dev_dir {
+            dev
+        } else {
+            self.store.plugin_dir(id).ok_or_else(|| {
+                PluginError::State(format!(
+                    "\u{63d2}\u{4ef6} `{id}` \u{7f3a}\u{5c11}\u{6fc0}\u{6d3b}\u{7248}\u{672c}\u{76ee}\u{5f55}"
+                ))
+            })?
+        };
+        self.loader.load_plugin_dir(&dir).map(Arc::new)
+    }
+
+    /// 后台执行一个插件动作：加载组件 → 调 WASM `run-action`。
+    pub(crate) fn run_action_blocking(
+        &self,
+        plugin_id: &str,
+        action_id: &str,
+        files: &[FileRef],
+        form: &[(String, String)],
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: &Arc<AtomicBool>,
+    ) -> PluginResult<String> {
+        let plugin = self.load_for_call(plugin_id)?;
+        plugin.run_action(action_id, files, form, cap, timeout, Some(cancel))
+    }
+
+    /// 为文件寻找插件预览提供者：`(插件 ID, 编译后的插件, 是否 override, 能力范围)`。
+    ///
+    /// 优先返回声明了 `priority = "override"` 的匹配插件；否则返回第一个匹配的
+    /// `fallback` 插件（由预览管道在原生无结果时兜底）。
+    pub(crate) fn preview_provider_for(
+        &self,
+        path: &Path,
+    ) -> Option<(String, Arc<LoadedPlugin>, bool, ScopedCap)> {
+        let extension = arke_plugins::ext::extension_of(path);
+        let mut fallback: Option<(String, Arc<LoadedPlugin>, ScopedCap)> = None;
+        for record in self.installed() {
+            if !record.enabled {
+                continue;
+            }
+            let Some(manifest) = self.manifest_of(&record) else {
+                continue;
+            };
+            let Some(preview) = &manifest.contributions.preview else {
+                continue;
+            };
+            if !arke_plugins::ext::preview_matches(preview, extension.as_deref()) {
+                continue;
+            }
+            let is_override =
+                preview.priority == arke_plugins::manifest::PreviewPriority::Override;
+            if !is_override && fallback.is_some() {
+                continue;
+            }
+            let Ok(plugin) = self.load_for_call(&record.id) else {
+                continue;
+            };
+            let cap = self.capability_for(&record.id, std::iter::once(path));
+            if is_override {
+                return Some((record.id, plugin, true, cap));
+            }
+            fallback = Some((record.id, plugin, cap));
+        }
+        fallback.map(|(id, plugin, cap)| (id, plugin, false, cap))
     }
 
     /// 挂载本地开发目录（开发者模式）：校验 `plugin.toml` 与 `plugin.wasm` 后登记为本地插件。

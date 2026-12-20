@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use arke_plugins::manifest::Manifest;
 use arke_plugins::{
-    CallRecord, HotWatcher, InitOutcome, LoadedPlugin, LocalPluginLoader, PluginEngine, PluginError,
-    PluginResult, RuntimeConfig, ScopedCap,
+    CallRecord, FileRef, HotWatcher, InitOutcome, LoadedPlugin, LocalPluginLoader, PluginEngine,
+    PluginError, PluginResult, RuntimeConfig, ScopedCap,
 };
 
 /// 测试用运行时配置：1ms epoch 心跳、500ms 默认超时、1 页内存上限、3 次失败熔断。
@@ -706,5 +706,199 @@ fn temp_path_conversion_keeps_forward_slashes() -> PluginResult<()> {
     let path: PathBuf = dir.path().join("a.txt");
     let normalized = path.to_string_lossy().replace('\\', "/");
     assert!(!normalized.contains('\\'));
+    Ok(())
+}
+
+/// 动作组件：导出 `arke:plugin/actions@1.0.0` 的 `run-action`，恒返回 ok("done")。
+const fn action_ok_wat() -> &'static str {
+    r#"(component
+  (core module $m
+    (memory (export "memory") 1)
+    (data (i32.const 16) "done")
+    (global $heap (mut i32) (i32.const 32768))
+    (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32)
+      (local $p i32)
+      global.get $heap
+      i32.const 7
+      i32.add
+      i32.const -8
+      i32.and
+      local.set $p
+      local.get $p
+      local.get 3
+      i32.add
+      global.set $heap
+      local.get $p
+    )
+    (func (export "run-action") (param i32 i32 i32 i32 i32 i32) (result i32)
+      (i32.store (i32.const 4096) (i32.const 0))
+      (i32.store (i32.const 4100) (i32.const 16))
+      (i32.store (i32.const 4104) (i32.const 4))
+      (i32.const 4096)
+    )
+    (func (export "cabi_post_run-action") (param i32))
+  )
+  (core instance $i (instantiate $m))
+  (alias core export $i "memory" (core memory $memory))
+  (alias core export $i "cabi_realloc" (core func $realloc))
+  (type $file-ref (record (field "path" string) (field "name" string) (field "size" u64) (field "mtime" u64) (field "is-dir" bool)))
+  (type $pair (tuple string string))
+  (type $run-return (result string (error string)))
+  (type $run-func (func (param "action-id" string) (param "files" (list $file-ref)) (param "form-values" (list $pair)) (result $run-return)))
+  (alias core export $i "run-action" (core func $core-run))
+  (alias core export $i "cabi_post_run-action" (core func $post))
+  (func $run (type $run-func) (canon lift (core func $core-run) (memory $memory) (realloc $realloc) string-encoding=utf8 (post-return $post)))
+  (instance $iface
+    (export "file-ref" (type $file-ref))
+    (export "run-action" (func $run))
+  )
+  (export "arke:plugin/actions@1.0.0" (instance $iface))
+)"#
+}
+
+/// 预览组件：导出 `arke:plugin/preview@1.0.0` 的 `render-preview`，返回文本预览。
+const fn preview_text_wat() -> &'static str {
+    r#"(component
+  (core module $m
+    (memory (export "memory") 1)
+    (data (i32.const 16) "text")
+    (data (i32.const 32) "T")
+    (data (i32.const 48) "hi")
+    (global $heap (mut i32) (i32.const 32768))
+    (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32)
+      (local $p i32)
+      global.get $heap
+      i32.const 7
+      i32.add
+      i32.const -8
+      i32.and
+      local.set $p
+      local.get $p
+      local.get 3
+      i32.add
+      global.set $heap
+      local.get $p
+    )
+    (func (export "render-preview") (param i32 i32 i32 i32 i64 i64 i32 i32 i32) (result i32)
+      ;; 外层 result 判别位：0 = ok；payload（preview-output）从偏移 4 开始
+      (i32.store (i32.const 4096) (i32.const 0))
+      ;; kind = "text"
+      (i32.store (i32.const 4100) (i32.const 16))
+      (i32.store (i32.const 4104) (i32.const 4))
+      ;; title = "T"
+      (i32.store (i32.const 4108) (i32.const 32))
+      (i32.store (i32.const 4112) (i32.const 1))
+      ;; text = Some("hi")
+      (i32.store8 (i32.const 4116) (i32.const 1))
+      (i32.store (i32.const 4120) (i32.const 48))
+      (i32.store (i32.const 4124) (i32.const 2))
+      ;; svg = None
+      (i32.store8 (i32.const 4128) (i32.const 0))
+      ;; png = None
+      (i32.store8 (i32.const 4140) (i32.const 0))
+      (i32.const 4096)
+    )
+    (func (export "cabi_post_render-preview") (param i32))
+  )
+  (core instance $i (instantiate $m))
+  (alias core export $i "memory" (core memory $memory))
+  (alias core export $i "cabi_realloc" (core func $realloc))
+  (type $file-ref (record (field "path" string) (field "name" string) (field "size" u64) (field "mtime" u64) (field "is-dir" bool)))
+  (type $preview-output (record (field "kind" string) (field "title" string) (field "text" (option string)) (field "svg" (option string)) (field "png" (option (list u8)))))
+  (type $preview-return (result $preview-output (error string)))
+  (type $preview-func (func (param "file" $file-ref) (param "width" u32) (param "height" u32) (result $preview-return)))
+  (alias core export $i "render-preview" (core func $core-preview))
+  (alias core export $i "cabi_post_render-preview" (core func $post))
+  (func $preview (type $preview-func) (canon lift (core func $core-preview) (memory $memory) (realloc $realloc) string-encoding=utf8 (post-return $post)))
+  (instance $iface
+    (export "file-ref" (type $file-ref))
+    (export "preview-output" (type $preview-output))
+    (export "render-preview" (func $preview))
+  )
+  (export "arke:plugin/preview@1.0.0" (instance $iface))
+)"#
+}
+
+fn sample_file() -> FileRef {
+    FileRef {
+        path: "C:/docs/a.xlsx".to_owned(),
+        name: "a.xlsx".to_owned(),
+        size: 3,
+        mtime: 1,
+        is_dir: false,
+    }
+}
+
+#[test]
+fn run_action_returns_guest_result() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, action_ok_wat(), "com.arke.act")?;
+    let cap = ScopedCap {
+        fs_create_sibling: true,
+        ..ScopedCap::default()
+    };
+    let files = vec![sample_file()];
+    let form = vec![("level".to_owned(), "max".to_owned())];
+    let out = plugin.run_action(
+        "optimize",
+        &files,
+        &form,
+        &cap,
+        Duration::from_millis(500),
+        None,
+    )?;
+    assert_eq!(out, "done");
+    Ok(())
+}
+
+#[test]
+fn run_action_missing_export_is_reported() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, &init_ok_wat("Plain", "0.1.0"), "com.arke.noact")?;
+    let result = plugin.run_action(
+        "x",
+        &[sample_file()],
+        &[],
+        &ScopedCap::default(),
+        Duration::from_millis(500),
+        None,
+    );
+    assert!(matches!(result, Err(PluginError::MissingExport(_))));
+    Ok(())
+}
+
+#[test]
+fn render_preview_decodes_text_output() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, preview_text_wat(), "com.arke.preview")?;
+    let output = plugin.render_preview(
+        &sample_file(),
+        320,
+        200,
+        &ScopedCap::default(),
+        Duration::from_millis(500),
+        None,
+    )?;
+    assert_eq!(output.kind, "text");
+    assert_eq!(output.title, "T");
+    assert_eq!(output.text.as_deref(), Some("hi"));
+    assert_eq!(output.svg, None);
+    assert_eq!(output.png, None);
+    Ok(())
+}
+
+#[test]
+fn render_preview_missing_export_is_reported() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, &init_ok_wat("Plain", "0.1.0"), "com.arke.noprev")?;
+    let result = plugin.render_preview(
+        &sample_file(),
+        10,
+        10,
+        &ScopedCap::default(),
+        Duration::from_millis(500),
+        None,
+    );
+    assert!(matches!(result, Err(PluginError::MissingExport(_))));
     Ok(())
 }

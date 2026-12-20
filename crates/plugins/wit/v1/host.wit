@@ -32,4 +32,10 @@ interface host {
 
     /// 通过宿主代理发起 HTTPS 请求（仅允许清单白名单域名）。
     http-fetch: func(url: string) -> result<list<u8>, string>;
+
+    /// 在已授权文件所在目录新建唯一名称的兄弟文件，返回最终路径（需 fs_create_sibling）。
+    create-sibling: func(dir: string, name: string, data: list<u8>) -> result<string, string>;
+
+    /// 原子替换已授权的选中文件；`backup` 为真时先把原文件改名为不覆盖已有文件的 `.bak`。
+    commit-atomic-replace: func(target: string, data: list<u8>, backup: bool) -> result<_, string>;
 }

@@ -67,10 +67,12 @@ pub(crate) use parts::ShellMenuEvent;
 /// Which plugin-backed entries the context menu may include, read from the plugin switches
 /// ("compress_excel" and "convert_image") when the menu is built. The right-click menu
 /// settings' own hide switches apply on top of these.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct MenuPlugins {
     compress_excel: bool,
     convert_image: bool,
+    /// 已按当前选中匹配好的插件动作（建菜单时只做清单匹配，零 WASM 调用）。
+    actions: Vec<crate::plugins::PluginActionRef>,
 }
 
 actions!(
@@ -155,6 +157,8 @@ pub(crate) enum MenuCommand {
     MergePdf,
     /// Convert every selected image to this format, a new file each.
     ConvertImage(ConvertFormat),
+    /// 插件动作：下标指向 `PluginService` 最近一次菜单匹配的动作快照。
+    PluginAction(usize),
     /// Move the selection into a new folder.
     MoveToNewFolder,
     /// Split view: copy the selection to the other pane's folder (Alt+C).
@@ -275,6 +279,7 @@ const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::Compress | C::CompressExcel => Icon::Zip,
         C::MergePdf => Icon::MergePdf,
         C::SetBackground | C::ConvertImage(_) => Icon::Image,
+        C::PluginAction(_) => Icon::Bolt,
         C::Refresh => Icon::Refresh,
         C::ViewDetails => Icon::ViewList,
         C::ViewIcons => Icon::ViewGrid,
@@ -1762,6 +1767,10 @@ impl Explorer {
 
     /// The menu for the selected items (or the folder background), with its Windows menu and
     /// pinned commands' sources asked for.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the context menu is one long build sequence: targets, plugin actions, entries"
+    )]
     fn make_context_menu(
         &mut self,
         position: Point<Pixels>,
@@ -1786,12 +1795,24 @@ impl Explorer {
             .map(|e| t!("menu.redo_op", op = t!(e.verb)).into_owned());
         let (hidden, order, plugin_entries) = {
             let settings = &SettingsStore::global(cx).read(cx).settings;
+            let selection: Vec<arke_plugins::SelectionItem> = targets
+                .iter()
+                .map(|(path, is_dir)| arke_plugins::SelectionItem::new(*is_dir, path))
+                .collect();
+            let actions = if self.search_mode {
+                Vec::new()
+            } else {
+                crate::plugins::PluginService::global(cx).map_or_else(Vec::new, |service| {
+                    service.matching_actions(&selection, &settings.menu_hidden)
+                })
+            };
             (
                 settings.menu_hidden.clone(),
                 crate::menu_order::ranks(&settings.menu_order),
                 MenuPlugins {
                     compress_excel: plugins::enabled(PluginId::CompressExcel, settings),
                     convert_image: plugins::enabled(PluginId::ConvertImage, settings),
+                    actions,
                 },
             )
         };
@@ -2429,6 +2450,55 @@ impl Explorer {
                 true,
             )
         });
+        // 插件动作（纯清单匹配）：按 group 归入子菜单，其余作为一级菜单项。
+        if !plugin_entries.actions.is_empty() {
+            entries.push(MenuEntry::Separator);
+            let mut ungrouped: Vec<MenuEntry> = Vec::new();
+            let mut grouped: Vec<(String, Vec<MenuEntry>)> = Vec::new();
+            for (ix, plugin_action) in plugin_entries.actions.iter().enumerate() {
+                let entry = MenuEntry::Item(MenuItem {
+                    label: SharedString::from(plugin_action.label.clone()),
+                    access: None,
+                    shortcut: None,
+                    command: C::PluginAction(ix),
+                    enabled: true,
+                    icon: None,
+                    glyph: Some(Icon::Bolt),
+                    checked: false,
+                    bold: false,
+                    danger: false,
+                    pin: None,
+                    verb: None,
+                });
+                match &plugin_action.group {
+                    Some(group) => {
+                        if let Some((_, children)) = grouped.iter_mut().find(|(g, _)| g == group) {
+                            children.push(entry);
+                        } else {
+                            grouped.push((group.clone(), vec![entry]));
+                        }
+                    }
+                    None => ungrouped.push(entry),
+                }
+            }
+            entries.extend(ungrouped);
+            for (group, children) in grouped {
+                let label: SharedString = SharedString::from(group);
+                let access = own_access("plugin_group", &label, None);
+                entries.push(MenuEntry::Submenu {
+                    label,
+                    access,
+                    enabled: true,
+                    icon: None,
+                    glyph: Some(Icon::Bolt),
+                    children,
+                    shell: false,
+                    lazy: None,
+                    key: None,
+                    pin: None,
+                });
+            }
+        }
         entries.extend([
             item(
                 lab("reveal", t!("menu.reveal_in_explorer")),
@@ -2893,6 +2963,19 @@ impl Explorer {
                     &SettingsStore::global(cx).read(cx).settings,
                 ) {
                     self.start_convert(&targets, format, cx);
+                }
+            }
+            C::PluginAction(ix) => {
+                // 菜单可能开到一半插件被禁用：运行前按 `action_at` 快照 + 启用态二次校验。
+                if let Some(action) = crate::plugins::PluginService::global(cx)
+                    .and_then(|service| service.action_at(ix))
+                {
+                    let files: Vec<PathBuf> = targets.iter().map(|(p, _)| p.clone()).collect();
+                    cx.emit(ExplorerEvent::PluginAction {
+                        plugin_id: action.plugin_id,
+                        action_id: action.action_id,
+                        files,
+                    });
                 }
             }
             C::MoveToNewFolder => self.move_into_new_folder(cx),

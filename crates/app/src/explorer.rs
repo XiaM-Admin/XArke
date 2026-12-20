@@ -672,6 +672,13 @@ pub(crate) enum ExplorerEvent {
     CompressExcel {
         path: PathBuf,
     },
+    /// A plugin action picked from the context menu: the workspace asks for its form (when it
+    /// declares one), runs it in the background and refreshes `files`' folder afterwards.
+    PluginAction {
+        plugin_id: String,
+        action_id: String,
+        files: Vec<PathBuf>,
+    },
     /// The batch rename dialog was asked for: these rows, in the order the list shows them. The
     /// workspace opens the dialog (it holds the file system and shell it needs).
     BatchRename {
@@ -1300,6 +1307,8 @@ pub(crate) struct Explorer {
     /// Quick Look's picture menu (right-click on an image: copy the picture), while it is open.
     pub(crate) image_menu: Option<preview::ImageCopyMenu>,
     preview_task: Option<Task<()>>,
+    /// 插件预览调用（WASM）的取消令牌：切换文件时置位，旧任务在下个 epoch 被中断。
+    plugin_preview_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// Quick Look actual-size mode.
     pub(crate) zoom: preview::Zoom,
     /// Recently rendered PDF pages, so paging back and moving between files is instant.
@@ -1765,6 +1774,7 @@ impl Explorer {
             ),
             cloud: cloud::CloudStates::default(),
             preview_task: None,
+            plugin_preview_cancel: None,
             pane_width: crate::theme::scaled_px(1000.),
             fit: layout::Fit::default(),
             cols: None,
@@ -1884,6 +1894,12 @@ impl Explorer {
         if self.current_path() == Some(path) {
             self.reload(cx);
         }
+    }
+
+    /// Shows a transient notice toast at the bottom of the pane.
+    pub(crate) fn show_notice(&mut self, text: String, cx: &mut Context<Self>) {
+        self.notice = Some(text);
+        cx.notify();
     }
 
     /// The folder shown is on an SFTP or WebDAV server.

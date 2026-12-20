@@ -140,6 +140,26 @@ pub fn sanitize_storage_key(key: &str) -> PluginResult<PathBuf> {
     Ok(PathBuf::from(key))
 }
 
+/// 校验单个文件名（不含路径分隔符、控制字符与非法字符），返回原样文件名。
+pub fn sanitize_file_name(name: &str) -> PluginResult<String> {
+    let name = name.trim();
+    if name.is_empty() || name == "." || name == ".." {
+        return Err(PluginError::PermissionDenied(
+            "文件名不能为空或为 `.`/`..`".to_owned(),
+        ));
+    }
+    if name.len() > 200 {
+        return Err(PluginError::PermissionDenied("文件名过长".to_owned()));
+    }
+    let bad = name.chars().any(|c| {
+        matches!(c, '/' | '\\' | ':' | '\0' | '<' | '>' | '"' | '|' | '?' | '*') || c.is_control()
+    });
+    if bad || name.ends_with('.') || name.ends_with(' ') {
+        return Err(PluginError::PermissionDenied(format!("文件名 `{name}` 非法")));
+    }
+    Ok(name.to_owned())
+}
+
 /// 从 URL 中提取裸主机名（仅接受 `https://`）。
 ///
 /// 严格拒绝包含 userinfo（`@`）、反斜杠（`\`）、端口（`:`）或空白/控制字符

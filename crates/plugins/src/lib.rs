@@ -22,6 +22,7 @@ mod bindings {
 }
 
 pub mod error;
+pub mod ext;
 pub mod http;
 pub mod manifest;
 pub mod registry;
@@ -40,13 +41,15 @@ use std::time::Duration;
 use parking_lot::RwLock;
 
 pub use error::{PluginError, PluginResult};
+pub use ext::{SelectionItem, action_matches, matching_actions, validate_form};
 pub use http::HttpClient;
 pub use registry::{
     FetchedIndex, PluginSource, RegistryClient, RegistryIndex, RegistryPlugin, RegistryVersion,
     Source,
 };
 pub use runtime::{
-    CallRecord, CircuitBreaker, InitOutcome, LoadedPlugin, PluginEngine, RuntimeConfig,
+    CallRecord, CircuitBreaker, FileRef, InitOutcome, LoadedPlugin, PluginEngine, PreviewRender,
+    RuntimeConfig,
 };
 pub use sandbox::ScopedCap;
 pub use store::{permission_names, InstalledPlugin, PluginStore, StagedPackage};

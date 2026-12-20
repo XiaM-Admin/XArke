@@ -14,7 +14,7 @@ const MAX_NAME_LEN: usize = 64;
 pub const API_VERSION: &str = "1";
 
 /// 一个完整解析后的插件清单（`plugin.toml`）。
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Manifest {
     /// 插件元信息。
     pub plugin: PluginMeta,
@@ -35,12 +35,13 @@ impl Manifest {
         Ok(manifest)
     }
 
-    /// 校验清单的静态约束（ID、版本、`api_version`、域名白名单等）。
+    /// 校验清单的静态约束（ID、版本、`api_version`、域名白名单、贡献点 schema 等）。
     pub fn validate(&self) -> PluginResult<()> {
         self.plugin.validate_id()?;
         self.plugin.validate_name()?;
         self.plugin.validate_version()?;
         self.permissions.validate()?;
+        self.contributions.validate()?;
         Ok(())
     }
 
@@ -205,7 +206,7 @@ fn validate_hostname(host: &str) -> PluginResult<()> {
 }
 
 /// 插件贡献的扩展点（`[contributions]` 段），默认全部为空。
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub struct Contributions {
     /// 右键动作，以动作 ID 为键。
@@ -228,11 +229,184 @@ pub struct Contributions {
     pub hooks: Vec<String>,
 }
 
+impl Contributions {
+    /// 校验贡献点的静态 schema（表单字段、选项与范围约束）。
+    fn validate(&self) -> PluginResult<()> {
+        for (action_id, action) in &self.actions {
+            if action_id.trim().is_empty() {
+                return Err(PluginError::Manifest("动作 ID 不能为空".to_owned()));
+            }
+            if action.label.trim().is_empty() {
+                return Err(PluginError::Manifest(format!(
+                    "动作 `{action_id}` 缺少 label"
+                )));
+            }
+            if let (Some(min), Some(max)) = (action.min_selection, action.max_selection)
+                && min > max
+            {
+                return Err(PluginError::Manifest(format!(
+                    "动作 `{action_id}` 的 min_selection 大于 max_selection"
+                )));
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            for field in &action.form {
+                validate_form_field(action_id, field, &mut seen)?;
+            }
+        }
+        if let Some(preview) = &self.preview {
+            if preview.label.trim().is_empty() {
+                return Err(PluginError::Manifest("preview 缺少 label".to_owned()));
+            }
+            if preview.extensions.is_empty() {
+                return Err(PluginError::Manifest(
+                    "preview 必须声明至少一个 extensions 扩展名".to_owned(),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// 校验单个表单字段 schema。
+fn validate_form_field(
+    action_id: &str,
+    field: &FormField,
+    seen: &mut std::collections::BTreeSet<String>,
+) -> PluginResult<()> {
+    let id = field.id.trim();
+    if id.is_empty() || field.label.trim().is_empty() {
+        return Err(PluginError::Manifest(format!(
+            "动作 `{action_id}` 的表单字段缺少 id 或 label"
+        )));
+    }
+    if !seen.insert(id.to_owned()) {
+        return Err(PluginError::Manifest(format!(
+            "动作 `{action_id}` 的表单字段 `{id}` 重复"
+        )));
+    }
+    match field.kind {
+        FormKind::Radio | FormKind::Select => {
+            if field.options.is_empty() {
+                return Err(PluginError::Manifest(format!(
+                    "动作 `{action_id}` 的表单字段 `{id}` 缺少 options"
+                )));
+            }
+        }
+        FormKind::Number | FormKind::Range => {
+            if let (Some(min), Some(max)) = (field.min, field.max)
+                && min > max
+            {
+                return Err(PluginError::Manifest(format!(
+                    "动作 `{action_id}` 的表单字段 `{id}` 的 min 大于 max"
+                )));
+            }
+        }
+        FormKind::Checkbox | FormKind::Text => {}
+    }
+    Ok(())
+}
+
 /// 单个右键动作贡献。
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct ActionContribution {
-    /// 动作显示名。
+    /// 动作显示名（菜单项文案）。
     pub label: String,
+    /// 一句话说明（可空）。
+    #[serde(default)]
+    pub description: String,
+    /// 子菜单分组名：`Some` 时归入同名子菜单。
+    #[serde(default)]
+    pub group: Option<String>,
+    /// 允许的扩展名白名单（小写、不含点）；空表示不限扩展名。
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    /// 适用的选中对象类型。
+    #[serde(default)]
+    pub target: ActionTarget,
+    /// 最少选中数量。
+    #[serde(default)]
+    pub min_selection: Option<usize>,
+    /// 最多选中数量。
+    #[serde(default)]
+    pub max_selection: Option<usize>,
+    /// 声明式参数表单字段；空表示无参数、点击即执行。
+    #[serde(default)]
+    pub form: Vec<FormField>,
+}
+
+/// 动作适用的选中对象类型。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionTarget {
+    /// 仅文件。
+    Files,
+    /// 仅文件夹。
+    Folders,
+    /// 文件或文件夹（可混合）。
+    #[default]
+    Both,
+}
+
+/// 声明式参数表单字段类型。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FormKind {
+    /// 单选档位。
+    #[default]
+    Radio,
+    /// 下拉框。
+    Select,
+    /// 数字输入。
+    Number,
+    /// 滑块。
+    Range,
+    /// 开关。
+    Checkbox,
+    /// 文本输入。
+    Text,
+}
+
+/// 单选 / 下拉的一个选项。
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct FormOption {
+    /// 提交给插件的值。
+    pub value: String,
+    /// 展示名（缺省用 value）。
+    #[serde(default)]
+    pub label: String,
+}
+
+/// 一个声明式参数表单字段（与 WIT `form-field` 同构）。
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FormField {
+    /// 字段 ID（提交 `form-values` 时的键）。
+    pub id: String,
+    /// 展示名。
+    pub label: String,
+    /// 控件类型。
+    #[serde(default)]
+    pub kind: FormKind,
+    /// 是否必填。
+    #[serde(default)]
+    pub required: bool,
+    /// 默认值。
+    #[serde(default)]
+    pub default: Option<String>,
+    /// Radio / Select 的选项。
+    #[serde(default)]
+    pub options: Vec<FormOption>,
+    /// 数值下限（Number / Range）。
+    #[serde(default)]
+    pub min: Option<f64>,
+    /// 数值上限（Number / Range）。
+    #[serde(default)]
+    pub max: Option<f64>,
+    /// 步进（Range）。
+    #[serde(default)]
+    pub step: Option<f64>,
+    /// 字段说明（可空）。
+    #[serde(default)]
+    pub description: String,
 }
 
 /// 文件预览贡献。
@@ -240,6 +414,23 @@ pub struct ActionContribution {
 pub struct PreviewContribution {
     /// 预览显示名。
     pub label: String,
+    /// 匹配的扩展名白名单（小写、不含点）。
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    /// 与原生预览的优先级关系。
+    #[serde(default)]
+    pub priority: PreviewPriority,
+}
+
+/// 插件预览相对原生预览的优先级。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewPriority {
+    /// 默认：不抢占原生预览，只在原生无可用预览时兜底。
+    #[default]
+    Fallback,
+    /// 允许覆盖原生预览（由用户在插件设置中显式开启）。
+    Override,
 }
 
 /// 单个自定义列贡献。

@@ -4868,6 +4868,54 @@ plugins.dev_dir_failed:
   es: "Error al montar la carpeta de desarrollo: %{error}"
   pt-BR: "Falha ao montar a pasta de desenvolvimento: %{error}"
   ja: "開発フォルダーのマウントに失敗しました：%{error}"
+plugins.form_submit:
+  en: Run
+  zh-TW: 執行
+  zh-CN: 执行
+  de: Ausführen
+  es: Ejecutar
+  pt-BR: Executar
+  ja: 実行
+plugins.action_done:
+  en: "%{label}: %{result}"
+  zh-TW: "%{label}：%{result}"
+  zh-CN: "%{label}：%{result}"
+  de: "%{label}: %{result}"
+  es: "%{label}: %{result}"
+  pt-BR: "%{label}: %{result}"
+  ja: "%{label}：%{result}"
+plugins.action_finished:
+  en: "%{label} completed"
+  zh-TW: "%{label} 已完成"
+  zh-CN: "%{label} 已完成"
+  de: "%{label} abgeschlossen"
+  es: "%{label} completado"
+  pt-BR: "%{label} concluído"
+  ja: "%{label} が完了しました"
+plugins.action_cancelled:
+  en: "%{label} was cancelled"
+  zh-TW: "%{label} 已取消"
+  zh-CN: "%{label} 已取消"
+  de: "%{label} wurde abgebrochen"
+  es: "%{label} se canceló"
+  pt-BR: "%{label} foi cancelado"
+  ja: "%{label} はキャンセルされました"
+plugins.action_failed:
+  en: "%{label} failed: %{error}"
+  zh-TW: "%{label} 失敗：%{error}"
+  zh-CN: "%{label} 失败：%{error}"
+  de: "%{label} fehlgeschlagen: %{error}"
+  es: "%{label} falló: %{error}"
+  pt-BR: "%{label} falhou: %{error}"
+  ja: "%{label} に失敗しました：%{error}"
+op.plugin_action:
+  en: "Plugin action"
+  zh-TW: "外掛動作"
+  zh-CN: "插件动作"
+  de: "Plugin-Aktion"
+  es: "Acción de complemento"
+  pt-BR: "Ação de plugin"
+  ja: "プラグインアクション"
 settings.about:
   en: About
   zh-TW: 關於

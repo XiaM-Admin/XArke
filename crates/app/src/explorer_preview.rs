@@ -343,8 +343,28 @@ pub(crate) enum PreviewData {
     VideoPoster {
         poster: Option<Arc<RenderImage>>,
     },
+    /// 插件 `render-preview` 的输出（后台线程映射为纯数据，`handle_preview` 落成 body）。
+    Plugin(PluginPreviewData),
     Unreadable(String),
     Nothing,
+}
+
+/// 插件预览的中间数据。
+pub(crate) enum PluginPreviewData {
+    /// 文本 / 代码 / Markdown / 表格（Markdown 形式）预览。
+    Text {
+        text: String,
+        /// `code` 输出的高亮语言。
+        lang: Option<&'static arke_core::highlight::Lang>,
+        /// 以 Markdown 渲染（`markdown` / `table` / `keyvalues`）。
+        markdown: bool,
+    },
+    /// SVG / PNG 输出渲染成的位图。
+    Image {
+        image: Arc<RenderImage>,
+        width: u32,
+        height: u32,
+    },
 }
 
 /// A rendered PDF page, ready to draw.
@@ -1305,6 +1325,146 @@ fn load_svg(fs: &dyn Fs, renderer: &gpui::SvgRenderer, path: &Path, size: u64) -
     }
 }
 
+/// 插件预览的单次调用时限。
+const PLUGIN_PREVIEW_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// 构造 WIT `file-ref`（预览用；元数据读失败时以 0 填补）。
+fn plugin_file_ref(path: &Path) -> arke_plugins::FileRef {
+    let meta = std::fs::metadata(path).ok();
+    arke_plugins::FileRef {
+        path: path.to_string_lossy().into_owned(),
+        name: path
+            .file_name()
+            .map_or_default(|n| n.to_string_lossy().into_owned()),
+        size: meta.as_ref().map_or(0, std::fs::Metadata::len),
+        mtime: meta
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs()),
+        is_dir: meta.as_ref().is_some_and(std::fs::Metadata::is_dir),
+    }
+}
+
+/// 调插件 `render-preview` 并映射成预览数据；任何失败（缺失导出 / 超时 / 报错 /
+/// 不支持的输出）都回退为 `PreviewData::Nothing`（宿主继续走默认预览）。
+fn run_plugin_preview(
+    plugin_id: &str,
+    plugin: &arke_plugins::LoadedPlugin,
+    cap: &arke_plugins::ScopedCap,
+    path: &Path,
+    svg: &gpui::SvgRenderer,
+    cancel: &Arc<std::sync::atomic::AtomicBool>,
+) -> PreviewData {
+    let file = plugin_file_ref(path);
+    let render = match plugin.render_preview(
+        &file,
+        640,
+        480,
+        cap,
+        PLUGIN_PREVIEW_TIMEOUT,
+        Some(cancel),
+    ) {
+        Ok(render) => render,
+        Err(err) => {
+            log::debug!(
+                "plugin {plugin_id} preview for {}: {err}",
+                path.display()
+            );
+            return PreviewData::Nothing;
+        }
+    };
+    match render.kind.as_str() {
+        "text" | "code" | "markdown" | "table" | "keyvalues" => {
+            let text = render.text.unwrap_or_default();
+            let markdown = matches!(render.kind.as_str(), "markdown" | "table" | "keyvalues");
+            let lang = if render.kind == "code" {
+                path.extension()
+                    .and_then(|e| e.to_str())
+                    .and_then(arke_core::highlight::lang_for)
+            } else {
+                None
+            };
+            PreviewData::Plugin(PluginPreviewData::Text {
+                text,
+                lang,
+                markdown,
+            })
+        }
+        "svg" => render.svg.as_deref().map_or(PreviewData::Nothing, |source| {
+            render_svg_source(source, svg).map_or(PreviewData::Nothing, |(image, width, height)| {
+                PreviewData::Plugin(PluginPreviewData::Image {
+                    image,
+                    width,
+                    height,
+                })
+            })
+        }),
+        "png" => render.png.as_deref().map_or(PreviewData::Nothing, |bytes| {
+            png_to_render_image(bytes).map_or(PreviewData::Nothing, |(image, width, height)| {
+                PreviewData::Plugin(PluginPreviewData::Image {
+                    image,
+                    width,
+                    height,
+                })
+            })
+        }),
+        _ => PreviewData::Nothing,
+    }
+}
+
+/// 把插件给出的 SVG 文本渲染成位图（与 `load_svg` 同一条安全 `resvg` 管线）。
+fn render_svg_source(source: &str, renderer: &gpui::SvgRenderer) -> Option<(Arc<RenderImage>, u32, u32)> {
+    use gpui::{DevicePixels, SvgSize};
+    let bytes = source.as_bytes();
+    if bytes.is_empty() || bytes.len() as u64 > SVG_MAX_SOURCE || !svg_is_self_contained(bytes) {
+        return None;
+    }
+    let device = |v: u32| DevicePixels(i32::try_from(v).unwrap_or(i32::MAX));
+    let parsed = renderer.parse_svg(bytes).ok()?;
+    let probe = renderer
+        .render_parsed(
+            &parsed,
+            SvgSize::Size(gpui::size(device(SVG_PROBE_SIDE), device(SVG_PROBE_SIDE))),
+        )
+        .ok()?;
+    let probe_size = probe.size(0);
+    let aspect = u32::try_from(probe_size.width.0).unwrap_or(1).max(1) as f32
+        / u32::try_from(probe_size.height.0).unwrap_or(1).max(1) as f32;
+    let picture = if aspect >= 1. {
+        renderer.render_parsed(
+            &parsed,
+            SvgSize::Size(gpui::size(device(IMAGE_SIDE), device(IMAGE_SIDE))),
+        )
+    } else {
+        let width = (IMAGE_SIDE as f32 * aspect).round().max(1.) as u32;
+        renderer.render_parsed(
+            &parsed,
+            SvgSize::ExactSize(gpui::size(device(width), device(IMAGE_SIDE))),
+        )
+    };
+    let image = picture.ok()?;
+    let final_size = image.size(0);
+    Some((
+        image,
+        u32::try_from(final_size.width.0).unwrap_or(1),
+        u32::try_from(final_size.height.0).unwrap_or(1),
+    ))
+}
+
+/// 把插件给出的 PNG 字节解码成 `RenderImage`（BGRA 顺序，与图片预览一致）。
+fn png_to_render_image(bytes: &[u8]) -> Option<(Arc<RenderImage>, u32, u32)> {
+    let decoded = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let (width, height) = decoded.dimensions();
+    let mut bgra = decoded.into_raw();
+    for pixel in bgra.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    let buffer = image::RgbaImage::from_raw(width, height, bgra)?;
+    let image = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
+    Some((image, width, height))
+}
+
 /// A plain `.gz`: the inner name and size, and the content when it is small text. Reads the
 /// header, the last four bytes and at most `TEXT_HEAD` of content, however large the file is.
 /// Not on a server (opening would fetch the whole file).
@@ -2067,6 +2227,15 @@ impl Explorer {
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
         let svg = cx.svg_renderer();
+        // 插件预览提供者：`override` 优先于原生；`fallback` 仅在原生为 `Nothing` 时兜底。
+        let plugin_preview = crate::plugins::PluginService::global(cx)
+            .and_then(|service| service.preview_provider_for(&path));
+        // 切文件即取消上一轮插件预览（WASM epoch 中断），旧结果由 generation 丢弃。
+        if let Some(previous) = self.plugin_preview_cancel.take() {
+            previous.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let preview_cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.plugin_preview_cancel = Some(Arc::clone(&preview_cancel));
         self.preview_task = Some(cx.spawn(async move |this, cx| {
             if !PREVIEW_DELAY.is_zero() {
                 cx.background_executor().timer(PREVIEW_DELAY).await;
@@ -2089,17 +2258,42 @@ impl Explorer {
                         created,
                     });
                 }
-                let data = load(
-                    fs.as_ref(),
-                    shell.as_ref(),
-                    &path,
-                    &target,
-                    &custom_text,
-                    show_hidden,
-                    sort,
-                    pdf_target,
-                    &svg,
-                );
+                let data = match &plugin_preview {
+                    Some((provider_id, provider, true, cap)) => run_plugin_preview(
+                        provider_id,
+                        provider,
+                        cap,
+                        &path,
+                        &svg,
+                        &preview_cancel,
+                    ),
+                    fallback => {
+                        let native = load(
+                            fs.as_ref(),
+                            shell.as_ref(),
+                            &path,
+                            &target,
+                            &custom_text,
+                            show_hidden,
+                            sort,
+                            pdf_target,
+                            &svg,
+                        );
+                        match (&native, fallback) {
+                            (PreviewData::Nothing, Some((provider_id, provider, _, cap))) => {
+                                run_plugin_preview(
+                                    provider_id,
+                                    provider,
+                                    cap,
+                                    &path,
+                                    &svg,
+                                    &preview_cancel,
+                                )
+                            }
+                            _ => native,
+                        }
+                    }
+                };
                 let _ = tx.send(AppEvent::Preview { generation, data });
             });
         }));
@@ -2179,6 +2373,9 @@ impl Explorer {
                     poster: Some(image),
                     ..
                 } => crate::media::drop_image_later(image, cx),
+                PreviewData::Plugin(PluginPreviewData::Image { image, .. }) => {
+                    crate::media::drop_image_later(image, cx);
+                }
                 PreviewData::Document(view) => view.drop_images(cx),
                 PreviewData::Workbook(loaded) => office::drop_image_set(loaded.images, cx),
                 PreviewData::Slides { thumb, images, .. } => {
@@ -2311,6 +2508,50 @@ impl Explorer {
                     images,
                 } => PreviewBody::Slides(SlidesView::new(deck, thumb, images)),
                 PreviewData::Unreadable(reason) => PreviewBody::Unreadable(reason.into()),
+                // 插件预览：文本类落成 Text / Markdown body，位图类落成 Image body。
+                PreviewData::Plugin(plugin) => match plugin {
+                    PluginPreviewData::Image {
+                        image,
+                        width,
+                        height,
+                    } => PreviewBody::Image {
+                        image,
+                        width,
+                        height,
+                        info: None,
+                        rotation: 0,
+                        cad: None,
+                    },
+                    PluginPreviewData::Text {
+                        text,
+                        lang,
+                        markdown,
+                    } => {
+                        let marks =
+                            lang.map_or_default(|lang| arke_core::highlight::highlight(&text, lang));
+                        let encoding = TextEncoding::Utf8;
+                        let head = TextHead {
+                            lines: split_lines(&text, &marks),
+                            head_len: 0,
+                            encoding,
+                            source: None,
+                            bom: false,
+                            eol: text::eol_of(&text),
+                        };
+                        if markdown {
+                            PreviewBody::Markdown {
+                                doc: Arc::new(markdown_doc(&text)),
+                                text: Rc::new(TextDoc::new(generation, head, None)),
+                            }
+                        } else {
+                            PreviewBody::Text {
+                                doc: Rc::new(TextDoc::new(generation, head, None)),
+                                encoding,
+                                inner: None,
+                            }
+                        }
+                    }
+                },
                 // Merged above: the poster must not clobber a live frame, the metadata or the
                 // playback state.
                 PreviewData::VideoPoster { .. } => return,

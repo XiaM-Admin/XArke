@@ -8,7 +8,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
+use wasmtime::component::{Component, HasSelf, Linker, ResourceTable, Val};
 use wasmtime::{Config, Engine, Store, Strategy, Trap, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
@@ -17,6 +17,12 @@ use crate::bindings::arke::plugin::host::Host;
 use crate::error::{PluginError, PluginResult};
 use crate::manifest::Manifest;
 use crate::sandbox::{self, PluginLimiter, ScopedCap};
+use crate::util::atomic_replace;
+
+/// `actions` 接口的组件导出名。
+pub const ACTIONS_INTERFACE: &str = "arke:plugin/actions@1.0.0";
+/// `preview` 接口的组件导出名。
+pub const PREVIEW_INTERFACE: &str = "arke:plugin/preview@1.0.0";
 
 /// 单次调用最多记录的宿主桥调用条数，防止恶意插件高频调用耗尽宿主内存。
 const MAX_RECORDS: usize = 256;
@@ -319,6 +325,37 @@ impl LoadedPlugin {
         timeout: Duration,
         cancel: Option<Arc<AtomicBool>>,
     ) -> PluginResult<InitOutcome> {
+        let (mut store, context, flags) = self.prepare_call(cap, timeout, cancel)?;
+        let linker = self.new_linker()?;
+        let plugin = bindings::Plugin::instantiate(&mut store, &self.component, &linker)
+            .map_err(|e| PluginError::InvalidComponent(format!("{e:?}")))?;
+        match plugin.call_init(&mut store) {
+            Ok(Ok(result)) => {
+                self.breaker.record_success();
+                Ok(InitOutcome {
+                    name: result.name,
+                    version: result.version,
+                    records: std::mem::take(&mut context.records.lock()),
+                })
+            }
+            Ok(Err(message)) => {
+                self.breaker.record_failure();
+                Err(PluginError::Guest(message))
+            }
+            Err(e) => {
+                self.breaker.record_failure();
+                Err(flags.map_trap(e))
+            }
+        }
+    }
+
+    /// 构造一次调用的 `Store`、上下文与超时/取消/内存标志（init 与扩展点调用共用）。
+    fn prepare_call(
+        &self,
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<Arc<AtomicBool>>,
+    ) -> PluginResult<(Store<CallState>, Arc<CallContext>, CallFlags)> {
         self.breaker.allow()?;
 
         let memory_denied = Arc::new(AtomicBool::new(false));
@@ -366,7 +403,16 @@ impl LoadedPlugin {
             }
             Ok(UpdateDeadline::Continue(1))
         });
+        let flags = CallFlags {
+            memory_denied,
+            cancelled,
+            timed_out,
+        };
+        Ok((store, context, flags))
+    }
 
+    /// 构造带 WASI 与 `arke:plugin/host` 的调用级 `Linker`。
+    fn new_linker(&self) -> PluginResult<Linker<CallState>> {
         let mut linker = Linker::<CallState>::new(self.engine.engine());
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker)
             .map_err(|e| PluginError::Engine(e.to_string()))?;
@@ -375,33 +421,113 @@ impl LoadedPlugin {
             |state| state,
         )
         .map_err(|e| PluginError::Engine(e.to_string()))?;
+        Ok(linker)
+    }
 
-        let plugin = bindings::Plugin::instantiate(&mut store, &self.component, &linker)
-            .map_err(|e| PluginError::InvalidComponent(format!("{e:?}")))?;
+    /// 调用 `arke:plugin/actions@1.0.0` 的 `run-action` 导出。
+    ///
+    /// 返回插件给出的结构化结果文本；`form_values` 需先经
+    /// [`crate::ext::validate_form`] 校验。`cancel` 置位后在下一个 epoch tick 中断。
+    pub fn run_action(
+        &self,
+        action_id: &str,
+        files: &[FileRef],
+        form_values: &[(String, String)],
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<&Arc<AtomicBool>>,
+    ) -> PluginResult<String> {
+        let params = vec![
+            Val::String(action_id.to_owned()),
+            Val::List(files.iter().map(FileRef::to_val).collect()),
+            Val::List(
+                form_values
+                    .iter()
+                    .map(|(key, value)| {
+                        Val::Tuple(vec![Val::String(key.clone()), Val::String(value.clone())])
+                    })
+                    .collect(),
+            ),
+        ];
+        let value = self.invoke_export(
+            ACTIONS_INTERFACE,
+            "run-action",
+            params,
+            cap,
+            timeout,
+            cancel.cloned(),
+        )?;
+        decode_string_result(value, "run-action")
+    }
 
-        match plugin.call_init(&mut store) {
-            Ok(Ok(result)) => {
-                self.breaker.record_success();
-                Ok(InitOutcome {
-                    name: result.name,
-                    version: result.version,
-                    records: std::mem::take(&mut context.records.lock()),
-                })
-            }
-            Ok(Err(message)) => {
-                self.breaker.record_failure();
-                Err(PluginError::Guest(message))
-            }
-            Err(e) => {
-                self.breaker.record_failure();
-                Err(map_trap(
-                    e,
-                    memory_denied.load(Ordering::SeqCst),
-                    cancelled.load(Ordering::SeqCst),
-                    timed_out.load(Ordering::SeqCst),
-                ))
-            }
+    /// 调用 `arke:plugin/preview@1.0.0` 的 `render-preview` 导出。
+    pub fn render_preview(
+        &self,
+        file: &FileRef,
+        width: u32,
+        height: u32,
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<&Arc<AtomicBool>>,
+    ) -> PluginResult<PreviewRender> {
+        let params = vec![file.to_val(), Val::U32(width), Val::U32(height)];
+        let value = self.invoke_export(
+            PREVIEW_INTERFACE,
+            "render-preview",
+            params,
+            cap,
+            timeout,
+            cancel.cloned(),
+        )?;
+        decode_preview_result(value)
+    }
+
+    /// 调用可选导出接口中的函数；缺失导出返回 [`PluginError::MissingExport`]。
+    fn invoke_export(
+        &self,
+        interface: &str,
+        function: &str,
+        params: Vec<Val>,
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<Arc<AtomicBool>>,
+    ) -> PluginResult<Val> {
+        let result = self.invoke_export_inner(interface, function, &params, cap, timeout, cancel);
+        match &result {
+            Ok(_) => self.breaker.record_success(),
+            Err(PluginError::MissingExport(_)) => {}
+            Err(_) => self.breaker.record_failure(),
         }
+        result
+    }
+
+    fn invoke_export_inner(
+        &self,
+        interface: &str,
+        function: &str,
+        params: &[Val],
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<Arc<AtomicBool>>,
+    ) -> PluginResult<Val> {
+        let (mut store, _context, flags) = self.prepare_call(cap, timeout, cancel)?;
+        let linker = self.new_linker()?;
+        let instance = linker
+            .instantiate(&mut store, &self.component)
+            .map_err(|e| PluginError::InvalidComponent(format!("{e:?}")))?;
+        let iface_idx = instance
+            .get_export_index(&mut store, None, interface)
+            .ok_or_else(|| PluginError::MissingExport(interface.to_owned()))?;
+        let func_idx = instance
+            .get_export_index(&mut store, Some(&iface_idx), function)
+            .ok_or_else(|| PluginError::MissingExport(format!("{interface}#{function}")))?;
+        let func = instance
+            .get_func(&mut store, func_idx)
+            .ok_or_else(|| PluginError::MissingExport(format!("{interface}#{function}")))?;
+        let mut results = [Val::Bool(false)];
+        func.call(&mut store, params, &mut results)
+            .map_err(|e| flags.map_trap(e))?;
+        Ok(results.into_iter().next().unwrap_or(Val::Bool(false)))
     }
 
     /// 依据清单权限计算本次调用的线性内存上限。
@@ -412,6 +538,248 @@ impl LoadedPlugin {
             self.engine.config().default_memory_limit
         }
     }
+}
+
+/// 一次调用的失败标志：trap 后用于区分取消 / 超时 / 内存超限。
+struct CallFlags {
+    memory_denied: Arc<AtomicBool>,
+    cancelled: Arc<AtomicBool>,
+    timed_out: Arc<AtomicBool>,
+}
+
+impl CallFlags {
+    /// 把执行错误映射为语义化 [`PluginError`]。
+    fn map_trap(&self, error: wasmtime::Error) -> PluginError {
+        map_trap(
+            error,
+            self.memory_denied.load(Ordering::SeqCst),
+            self.cancelled.load(Ordering::SeqCst),
+            self.timed_out.load(Ordering::SeqCst),
+        )
+    }
+}
+
+/// 动作/预览调用使用的文件引用（与 WIT `file-ref` 同构）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileRef {
+    /// 绝对路径。
+    pub path: String,
+    /// 显示名（文件名）。
+    pub name: String,
+    /// 文件大小（字节）。
+    pub size: u64,
+    /// 修改时间（Unix 秒）。
+    pub mtime: u64,
+    /// 是否为目录。
+    pub is_dir: bool,
+}
+
+impl FileRef {
+    /// 转为动态调用使用的 [`Val`]（字段名与 WIT 契约一致）。
+    fn to_val(&self) -> Val {
+        Val::Record(vec![
+            ("path".to_owned(), Val::String(self.path.clone())),
+            ("name".to_owned(), Val::String(self.name.clone())),
+            ("size".to_owned(), Val::U64(self.size)),
+            ("mtime".to_owned(), Val::U64(self.mtime)),
+            ("is-dir".to_owned(), Val::Bool(self.is_dir)),
+        ])
+    }
+}
+
+/// 插件预览输出（与 WIT `preview-output` 同构）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreviewRender {
+    /// 输出类型（`text` / `markdown` / `svg` / `png` / `table` / `keyvalues` …）。
+    pub kind: String,
+    /// 标题（可空）。
+    pub title: String,
+    /// 文本 / Markdown 正文。
+    pub text: Option<String>,
+    /// SVG 文本。
+    pub svg: Option<String>,
+    /// PNG 字节。
+    pub png: Option<Vec<u8>>,
+}
+
+/// 解码 `result<string, string>` 返回值。
+fn decode_string_result(value: Val, function: &str) -> PluginResult<String> {
+    match value {
+        Val::Result(Ok(Some(inner))) => match *inner {
+            Val::String(text) => Ok(text),
+            other => Err(PluginError::InvalidComponent(format!(
+                "{function} 的返回值不是字符串：{other:?}"
+            ))),
+        },
+        Val::Result(Err(Some(inner))) => match *inner {
+            Val::String(message) => Err(PluginError::Guest(message)),
+            other => Err(PluginError::Guest(format!("{other:?}"))),
+        },
+        Val::Result(Err(None)) => Err(PluginError::Guest(format!("{function} 返回了空错误"))),
+        Val::Result(Ok(None)) => Err(PluginError::InvalidComponent(format!(
+            "{function} 未返回结果"
+        ))),
+        other => Err(PluginError::InvalidComponent(format!(
+            "{function} 的返回值类型不符：{other:?}"
+        ))),
+    }
+}
+
+/// 解码 `result<preview-output, string>` 返回值。
+fn decode_preview_result(value: Val) -> PluginResult<PreviewRender> {
+    match value {
+        Val::Result(Ok(Some(inner))) => match *inner {
+            Val::Record(fields) => preview_from_record(&fields),
+            other => Err(PluginError::InvalidComponent(format!(
+                "render-preview 的返回值不是 record：{other:?}"
+            ))),
+        },
+        Val::Result(Err(Some(inner))) => match *inner {
+            Val::String(message) => Err(PluginError::Guest(message)),
+            other => Err(PluginError::Guest(format!("{other:?}"))),
+        },
+        Val::Result(Err(None)) => Err(PluginError::Guest(
+            "render-preview 返回了空错误".to_owned(),
+        )),
+        Val::Result(Ok(None)) => Err(PluginError::InvalidComponent(
+            "render-preview 未返回结果".to_owned(),
+        )),
+        other => Err(PluginError::InvalidComponent(format!(
+            "render-preview 的返回值类型不符：{other:?}"
+        ))),
+    }
+}
+
+/// 从 `preview-output` record 字段解出 [`PreviewRender`]。
+fn preview_from_record(fields: &[(String, Val)]) -> PluginResult<PreviewRender> {
+    let field = |name: &str| {
+        fields
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value)
+    };
+    let string_field = |name: &str| -> PluginResult<String> {
+        match field(name) {
+            Some(Val::String(text)) => Ok(text.clone()),
+            Some(other) => Err(PluginError::InvalidComponent(format!(
+                "preview-output.{name} 不是字符串：{other:?}"
+            ))),
+            None => Err(PluginError::InvalidComponent(format!(
+                "preview-output 缺少字段 {name}"
+            ))),
+        }
+    };
+    let optional_string = |name: &str| -> PluginResult<Option<String>> {
+        match field(name) {
+            Some(Val::Option(Some(inner))) => match inner.as_ref() {
+                Val::String(text) => Ok(Some(text.clone())),
+                other => Err(PluginError::InvalidComponent(format!(
+                    "preview-output.{name} 不是字符串：{other:?}"
+                ))),
+            },
+            Some(Val::Option(None)) | None => Ok(None),
+            Some(other) => Err(PluginError::InvalidComponent(format!(
+                "preview-output.{name} 类型不符：{other:?}"
+            ))),
+        }
+    };
+    let png = match field("png") {
+        Some(Val::Option(Some(inner))) => match inner.as_ref() {
+            Val::List(items) => {
+                let mut bytes = Vec::with_capacity(items.len());
+                for item in items {
+                    match item {
+                        Val::U8(byte) => bytes.push(*byte),
+                        other => {
+                            return Err(PluginError::InvalidComponent(format!(
+                                "preview-output.png 包含非字节值：{other:?}"
+                            )));
+                        }
+                    }
+                }
+                Some(bytes)
+            }
+            other => {
+                return Err(PluginError::InvalidComponent(format!(
+                    "preview-output.png 不是字节列表：{other:?}"
+                )));
+            }
+        },
+        Some(Val::Option(None)) | None => None,
+        Some(other) => {
+            return Err(PluginError::InvalidComponent(format!(
+                "preview-output.png 类型不符：{other:?}"
+            )));
+        }
+    };
+    Ok(PreviewRender {
+        kind: string_field("kind")?,
+        title: string_field("title")?,
+        text: optional_string("text")?,
+        svg: optional_string("svg")?,
+        png,
+    })
+}
+
+/// 在 `dir` 下创建不重名的文件 `name`（重名时 `name (2).ext` 递增），返回最终路径。
+fn write_unique(dir: &Path, name: &str, data: &[u8]) -> std::io::Result<PathBuf> {
+    use std::io::Write as _;
+    let stem = Path::new(name)
+        .file_stem()
+        .map_or_else(|| name.to_owned(), |s| s.to_string_lossy().into_owned());
+    let ext = Path::new(name)
+        .extension()
+        .map(|e| e.to_string_lossy().into_owned());
+    for ix in 0..1000u32 {
+        let file_name = if ix == 0 {
+            name.to_owned()
+        } else if let Some(ext) = &ext {
+            let n = ix + 1;
+            format!("{stem} ({n}).{ext}")
+        } else {
+            let n = ix + 1;
+            format!("{stem} ({n})")
+        };
+        let candidate = dir.join(&file_name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(mut file) => {
+                file.write_all(data)?;
+                return Ok(candidate);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "同名文件过多",
+    ))
+}
+
+/// 与 `target` 同目录、不覆盖已有文件的 `.bak` 路径（`x.bak`、`x.bak.1` …）。
+fn unique_backup_path(target: &Path) -> Result<PathBuf, String> {
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .ok_or_else(|| format!("`{}` 没有文件名", target.display()))?;
+    let parent = target
+        .parent()
+        .ok_or_else(|| format!("`{}` 没有父目录", target.display()))?;
+    let first = parent.join(format!("{name}.bak"));
+    if !first.exists() {
+        return Ok(first);
+    }
+    for ix in 1..1000u32 {
+        let candidate = parent.join(format!("{name}.bak.{ix}"));
+        if !candidate.exists() {
+            return Ok(candidate);
+        }
+    }
+    Err(format!("`{name}` 的备份名已用尽"))
 }
 
 /// 插件 `init` 成功返回的结构化结果与观测记录。
@@ -564,9 +932,78 @@ impl Host for CallState {
     fn http_fetch(&mut self, url: String) -> Result<Vec<u8>, String> {
         self.host_http_fetch(&url)
     }
+
+    fn create_sibling(&mut self, dir: String, name: String, data: Vec<u8>) -> Result<String, String> {
+        self.host_create_sibling(&dir, &name, &data)
+    }
+
+    fn commit_atomic_replace(
+        &mut self,
+        target: String,
+        data: Vec<u8>,
+        backup: bool,
+    ) -> Result<(), String> {
+        self.host_commit_atomic_replace(&target, &data, backup)
+    }
 }
 
 impl CallState {
+    /// 新建同目录兄弟文件：目录须是某个已授权文件（读或写）的父目录，自动避让重名。
+    fn host_create_sibling(&self, dir: &str, name: &str, data: &[u8]) -> Result<String, String> {
+        if !self.context.cap.fs_create_sibling {
+            return Err("权限拒绝：未授权 fs_create_sibling".to_owned());
+        }
+        let dir_path = sandbox::canonicalize_existing(Path::new(dir))
+            .map_err(|e| format!("目录 `{dir}` 无效：{e}"))?;
+        if !dir_path.is_dir() {
+            return Err(format!("`{dir}` 不是目录"));
+        }
+        let authorized = self
+            .context
+            .cap
+            .fs_read
+            .iter()
+            .chain(self.context.cap.fs_write.iter())
+            .filter_map(|path| path.parent())
+            .any(|parent| parent == dir_path);
+        if !authorized {
+            return Err(format!("权限拒绝：目录 `{dir}` 不在授权范围内"));
+        }
+        let name = sandbox::sanitize_file_name(name).map_err(|e| e.to_string())?;
+        let path =
+            write_unique(&dir_path, &name, data).map_err(|e| format!("新建文件失败：{e}"))?;
+        Ok(path.to_string_lossy().into_owned())
+    }
+
+    /// 原子替换已授权的选中文件；`backup` 为真时先把原文件改名为不冲突的 `.bak`。
+    fn host_commit_atomic_replace(
+        &self,
+        target: &str,
+        data: &[u8],
+        backup: bool,
+    ) -> Result<(), String> {
+        let target_path = sandbox::canonicalize_existing(Path::new(target))
+            .map_err(|e| format!("路径 `{target}` 无效：{e}"))?;
+        if !self.context.cap.allows_write(&target_path) {
+            return Err(format!("权限拒绝：不允许写入 `{target}`"));
+        }
+        let bak = if backup {
+            let bak = unique_backup_path(&target_path)?;
+            std::fs::rename(&target_path, &bak)
+                .map_err(|e| format!("备份 `{target}` 失败：{e}"))?;
+            Some(bak)
+        } else {
+            None
+        };
+        if let Err(e) = atomic_replace(&target_path, data) {
+            if let Some(bak) = &bak {
+                let _ = std::fs::rename(bak, &target_path);
+            }
+            return Err(format!("原子替换 `{target}` 失败：{e}"));
+        }
+        Ok(())
+    }
+
     /// 由存储键解析出已通过词法与穿越校验的绝对路径。
     fn storage_path(&self, key: &str) -> Result<PathBuf, String> {
         let rel = sandbox::sanitize_storage_key(key).map_err(|e| e.to_string())?;
@@ -813,5 +1250,136 @@ mod tests {
             sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    fn call_state_for(
+        dir: &tempfile::TempDir,
+        cap: ScopedCap,
+    ) -> PluginResult<CallState> {
+        let context = Arc::new(CallContext {
+            plugin_id: "com.arke.test".to_owned(),
+            data_dir: dir.path().to_path_buf(),
+            cap,
+            records: Mutex::new(Vec::new()),
+        });
+        Ok(CallState {
+            wasi: sandbox::build_wasi_ctx(dir.path(), false)?,
+            table: ResourceTable::new(),
+            limiter: PluginLimiter::new(64 * 1024, Arc::new(AtomicBool::new(false))),
+            context,
+        })
+    }
+
+    #[test]
+    fn create_sibling_requires_permission_and_avoids_collisions() -> PluginResult<()> {
+        let dir = tempfile::tempdir()?;
+        let existing = dir.path().join("a.txt");
+        std::fs::write(&existing, b"orig")?;
+        let canonical = std::fs::canonicalize(&existing)?;
+        let dir_str = dir.path().to_string_lossy().into_owned();
+
+        // 未授权 fs_create_sibling：拒绝。
+        let denied = call_state_for(&dir, ScopedCap::default())?;
+        assert!(denied.host_create_sibling(&dir_str, "b.txt", b"x").is_err());
+
+        // 合法授权：重名自动避让（a (2).txt），原文件不被覆盖。
+        let state = call_state_for(
+            &dir,
+            ScopedCap {
+                fs_create_sibling: true,
+                fs_read: vec![canonical],
+                ..ScopedCap::default()
+            },
+        )?;
+        let created = state
+            .host_create_sibling(&dir_str, "a.txt", b"new")
+            .map_err(PluginError::Guest)?;
+        assert!(created.ends_with("a (2).txt"), "{created}");
+        assert_eq!(std::fs::read(&created)?, b"new");
+        assert_eq!(std::fs::read(&existing)?, b"orig");
+        let second = state
+            .host_create_sibling(&dir_str, "a.txt", b"newer")
+            .map_err(PluginError::Guest)?;
+        assert!(second.ends_with("a (3).txt"), "{second}");
+
+        // 非法文件名与未授权目录都拒绝。
+        assert!(state.host_create_sibling(&dir_str, "../evil", b"x").is_err());
+        assert!(state.host_create_sibling(&dir_str, "sub/x.txt", b"x").is_err());
+        let other = tempfile::tempdir()?;
+        assert!(
+            state
+                .host_create_sibling(&other.path().to_string_lossy(), "b.txt", b"x")
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn commit_atomic_replace_backs_up_and_guards_write() -> PluginResult<()> {
+        let dir = tempfile::tempdir()?;
+        let target = dir.path().join("data.bin");
+        std::fs::write(&target, b"old")?;
+        let canonical = std::fs::canonicalize(&target)?;
+        let target_str = canonical.to_string_lossy().into_owned();
+        let state = call_state_for(
+            &dir,
+            ScopedCap {
+                fs_write: vec![canonical],
+                ..ScopedCap::default()
+            },
+        )?;
+
+        // 带备份替换：目标更新，原内容进 data.bin.bak。
+        state
+            .host_commit_atomic_replace(&target_str, b"new", true)
+            .map_err(PluginError::Guest)?;
+        assert_eq!(std::fs::read(&target)?, b"new");
+        assert_eq!(std::fs::read(dir.path().join("data.bin.bak"))?, b"old");
+
+        // 再次替换（不备份）：不覆盖已有 .bak，内容直接更新。
+        state
+            .host_commit_atomic_replace(&target_str, b"newer", false)
+            .map_err(PluginError::Guest)?;
+        assert_eq!(std::fs::read(&target)?, b"newer");
+        assert_eq!(std::fs::read(dir.path().join("data.bin.bak"))?, b"old");
+
+        // 未授权的目标拒绝写入。
+        let other = dir.path().join("other.bin");
+        std::fs::write(&other, b"x")?;
+        assert!(
+            state
+                .host_commit_atomic_replace(&other.to_string_lossy(), b"y", false)
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&other)?, b"x");
+        Ok(())
+    }
+
+    #[test]
+    fn preview_render_decodes_val_record() -> PluginResult<()> {
+        let value = Val::Result(Ok(Some(Box::new(Val::Record(vec![
+            ("kind".to_owned(), Val::String("text".to_owned())),
+            ("title".to_owned(), Val::String("T".to_owned())),
+            (
+                "text".to_owned(),
+                Val::Option(Some(Box::new(Val::String("hi".to_owned())))),
+            ),
+            ("svg".to_owned(), Val::Option(None)),
+            (
+                "png".to_owned(),
+                Val::Option(Some(Box::new(Val::List(vec![Val::U8(1), Val::U8(2)])))),
+            ),
+        ])))));
+        let render = decode_preview_result(value)?;
+        assert_eq!(render.kind, "text");
+        assert_eq!(render.title, "T");
+        assert_eq!(render.text.as_deref(), Some("hi"));
+        assert_eq!(render.svg, None);
+        assert_eq!(render.png, Some(vec![1, 2]));
+
+        // 插件返回 err 字符串：映射为 Guest 错误。
+        let err = Val::Result(Err(Some(Box::new(Val::String("boom".to_owned())))));
+        assert!(matches!(decode_preview_result(err), Err(PluginError::Guest(_))));
+        Ok(())
     }
 }

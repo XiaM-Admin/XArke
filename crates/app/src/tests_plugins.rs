@@ -803,3 +803,441 @@ fn plugin_market_tab_lists_entries_with_install_action(cx: &mut TestAppContext) 
         "the market entry offers an install action"
     );
 }
+
+// ───────────────────────── Extension points: actions & previews ─────────────────────────
+
+/// 动作测试组件：导出 `arke:plugin/actions@1.0.0` 的 `run-action`，恒返回 ok("done")。
+const fn action_ok_wat() -> &'static str {
+    r#"(component
+  (core module $m
+    (memory (export "memory") 1)
+    (data (i32.const 16) "done")
+    (global $heap (mut i32) (i32.const 32768))
+    (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32)
+      (local $p i32)
+      global.get $heap
+      i32.const 7
+      i32.add
+      i32.const -8
+      i32.and
+      local.set $p
+      local.get $p
+      local.get 3
+      i32.add
+      global.set $heap
+      local.get $p
+    )
+    (func (export "run-action") (param i32 i32 i32 i32 i32 i32) (result i32)
+      (i32.store (i32.const 4096) (i32.const 0))
+      (i32.store (i32.const 4100) (i32.const 16))
+      (i32.store (i32.const 4104) (i32.const 4))
+      (i32.const 4096)
+    )
+    (func (export "cabi_post_run-action") (param i32))
+  )
+  (core instance $i (instantiate $m))
+  (alias core export $i "memory" (core memory $memory))
+  (alias core export $i "cabi_realloc" (core func $realloc))
+  (type $file-ref (record (field "path" string) (field "name" string) (field "size" u64) (field "mtime" u64) (field "is-dir" bool)))
+  (type $pair (tuple string string))
+  (type $run-return (result string (error string)))
+  (type $run-func (func (param "action-id" string) (param "files" (list $file-ref)) (param "form-values" (list $pair)) (result $run-return)))
+  (alias core export $i "run-action" (core func $core-run))
+  (alias core export $i "cabi_post_run-action" (core func $post))
+  (func $run (type $run-func) (canon lift (core func $core-run) (memory $memory) (realloc $realloc) string-encoding=utf8 (post-return $post)))
+  (instance $iface
+    (export "file-ref" (type $file-ref))
+    (export "run-action" (func $run))
+  )
+  (export "arke:plugin/actions@1.0.0" (instance $iface))
+)"#
+}
+
+/// 死循环动作组件：`run-action` 永不返回，用于取消中断测试。
+const fn action_loop_wat() -> &'static str {
+    r#"(component
+  (core module $m
+    (memory (export "memory") 1)
+    (global $heap (mut i32) (i32.const 32768))
+    (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32)
+      (local $p i32)
+      global.get $heap
+      i32.const 7
+      i32.add
+      i32.const -8
+      i32.and
+      local.set $p
+      local.get $p
+      local.get 3
+      i32.add
+      global.set $heap
+      local.get $p
+    )
+    (func (export "run-action") (param i32 i32 i32 i32 i32 i32) (result i32)
+      (loop $l (br $l))
+      (i32.const 0)
+    )
+    (func (export "cabi_post_run-action") (param i32))
+  )
+  (core instance $i (instantiate $m))
+  (alias core export $i "memory" (core memory $memory))
+  (alias core export $i "cabi_realloc" (core func $realloc))
+  (type $file-ref (record (field "path" string) (field "name" string) (field "size" u64) (field "mtime" u64) (field "is-dir" bool)))
+  (type $pair (tuple string string))
+  (type $run-return (result string (error string)))
+  (type $run-func (func (param "action-id" string) (param "files" (list $file-ref)) (param "form-values" (list $pair)) (result $run-return)))
+  (alias core export $i "run-action" (core func $core-run))
+  (alias core export $i "cabi_post_run-action" (core func $post))
+  (func $run (type $run-func) (canon lift (core func $core-run) (memory $memory) (realloc $realloc) string-encoding=utf8 (post-return $post)))
+  (instance $iface
+    (export "file-ref" (type $file-ref))
+    (export "run-action" (func $run))
+  )
+  (export "arke:plugin/actions@1.0.0" (instance $iface))
+)"#
+}
+
+/// 预览测试组件：导出 `arke:plugin/preview@1.0.0`，返回文本预览（text "hi"）。
+const fn preview_text_wat() -> &'static str {
+    r#"(component
+  (core module $m
+    (memory (export "memory") 1)
+    (data (i32.const 16) "text")
+    (data (i32.const 32) "T")
+    (data (i32.const 48) "hi")
+    (global $heap (mut i32) (i32.const 32768))
+    (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32)
+      (local $p i32)
+      global.get $heap
+      i32.const 7
+      i32.add
+      i32.const -8
+      i32.and
+      local.set $p
+      local.get $p
+      local.get 3
+      i32.add
+      global.set $heap
+      local.get $p
+    )
+    (func (export "render-preview") (param i32 i32 i32 i32 i64 i64 i32 i32 i32) (result i32)
+      (i32.store (i32.const 4096) (i32.const 0))
+      (i32.store (i32.const 4100) (i32.const 16))
+      (i32.store (i32.const 4104) (i32.const 4))
+      (i32.store (i32.const 4108) (i32.const 32))
+      (i32.store (i32.const 4112) (i32.const 1))
+      (i32.store8 (i32.const 4116) (i32.const 1))
+      (i32.store (i32.const 4120) (i32.const 48))
+      (i32.store (i32.const 4124) (i32.const 2))
+      (i32.store8 (i32.const 4128) (i32.const 0))
+      (i32.store8 (i32.const 4140) (i32.const 0))
+      (i32.const 4096)
+    )
+    (func (export "cabi_post_render-preview") (param i32))
+  )
+  (core instance $i (instantiate $m))
+  (alias core export $i "memory" (core memory $memory))
+  (alias core export $i "cabi_realloc" (core func $realloc))
+  (type $file-ref (record (field "path" string) (field "name" string) (field "size" u64) (field "mtime" u64) (field "is-dir" bool)))
+  (type $preview-output (record (field "kind" string) (field "title" string) (field "text" (option string)) (field "svg" (option string)) (field "png" (option (list u8)))))
+  (type $preview-return (result $preview-output (error string)))
+  (type $preview-func (func (param "file" $file-ref) (param "width" u32) (param "height" u32) (result $preview-return)))
+  (alias core export $i "render-preview" (core func $core-preview))
+  (alias core export $i "cabi_post_render-preview" (core func $post))
+  (func $preview (type $preview-func) (canon lift (core func $core-preview) (memory $memory) (realloc $realloc) string-encoding=utf8 (post-return $post)))
+  (instance $iface
+    (export "file-ref" (type $file-ref))
+    (export "preview-output" (type $preview-output))
+    (export "render-preview" (func $preview))
+  )
+  (export "arke:plugin/preview@1.0.0" (instance $iface))
+)"#
+}
+
+/// 动作插件清单：子菜单分组动作（Optimize）与带声明式表单的单选动作（Greet）。
+fn action_manifest() -> &'static str {
+    r#"[plugin]
+id = "com.arke.act"
+name = "Act"
+version = "1.0.0"
+api_version = "1"
+
+[permissions]
+fs_read_selected = true
+notify = true
+
+[contributions.actions.optimize]
+label = "Optimize txt"
+group = "Plugin Tools"
+extensions = ["txt"]
+
+[contributions.actions.greet]
+label = "Greet"
+extensions = ["txt"]
+min_selection = 1
+max_selection = 1
+
+[[contributions.actions.greet.form]]
+id = "who"
+label = "Who"
+kind = "text"
+required = true
+"#
+}
+
+/// 预览插件清单：`fallback` 兜底 `.foo`。
+fn preview_manifest() -> &'static str {
+    r#"[plugin]
+id = "com.arke.prev"
+name = "Prev"
+version = "1.0.0"
+api_version = "1"
+
+[contributions.preview]
+label = "Sample preview"
+extensions = ["foo"]
+priority = "fallback"
+"#
+}
+
+/// 以临时目录初始化插件服务并返回句柄（保持 tempdir 存活）。
+fn init_plugin_service(
+    cx: &mut VisualTestContext,
+) -> (tempfile::TempDir, crate::plugins::PluginService) {
+    let tmp = tempfile::tempdir().unwrap();
+    cx.update(|_, cx| {
+        crate::plugins::PluginService::init(Some(tmp.path().to_path_buf()), cx);
+    });
+    let service = cx
+        .update(|_, cx| crate::plugins::PluginService::global(cx))
+        .expect("plugin service");
+    (tmp, service)
+}
+
+/// 把 `manifest + wasm` 打成 `.xarke-plugin` 并以本地来源安装。
+fn install_plugin(
+    service: &crate::plugins::PluginService,
+    id: &str,
+    manifest: &str,
+    wasm: &[u8],
+) {
+    use std::io::Write as _;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    zip.start_file("plugin.toml", opts).unwrap();
+    zip.write_all(manifest.as_bytes()).unwrap();
+    zip.start_file("plugin.wasm", opts).unwrap();
+    zip.write_all(wasm).unwrap();
+    let bytes = zip.finish().unwrap().into_inner();
+    let staged = service.store().stage_package(&bytes).expect("stage");
+    service
+        .store()
+        .with_install_lock(id, || {
+            service
+                .store()
+                .install(staged, arke_plugins::PluginSource::Local, "")
+        })
+        .expect("install");
+}
+
+/// 等待 OpCenter 里出现指定状态的 `op.plugin_action` 任务。
+fn wait_for_action_job(
+    cx: &mut VisualTestContext,
+    what: &str,
+    pred: impl Fn(&crate::op_center::JobState) -> bool,
+) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        cx.run_until_parked();
+        let hit = cx.update(|_, cx| {
+            crate::op_center::OpCenter::jobs(cx)
+                .iter()
+                .any(|job| job.verb == "op.plugin_action" && pred(&job.state))
+        });
+        if hit {
+            return;
+        }
+        assert!(std::time::Instant::now() < deadline, "timed out: {what}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[gpui::test]
+fn plugin_action_menu_item_follows_selection_and_enabled_state(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\s", vec![file("a.txt", 1), file("b.png", 1)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\s");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\s"));
+    let (_tmp, service) = init_plugin_service(cx);
+    install_plugin(
+        &service,
+        "com.arke.act",
+        action_manifest(),
+        &wat::parse_str(action_ok_wat()).expect("wat"),
+    );
+
+    // 匹配文件：出现子菜单分组与一级动作（子菜单标签带 ` ›` 后缀）。
+    let labels = menu_for(&view, cx, &["a.txt"]).expect("menu opens");
+    assert!(
+        labels.iter().any(|l| l.starts_with("Plugin Tools")),
+        "{labels:?}"
+    );
+    assert!(labels.iter().any(|l| l == "Greet"), "{labels:?}");
+    // 不匹配文件：插件项不出现。
+    let labels = menu_for(&view, cx, &["b.png"]).expect("menu opens");
+    assert!(
+        !labels
+            .iter()
+            .any(|l| l == "Greet" || l.starts_with("Plugin Tools")),
+        "{labels:?}"
+    );
+
+    // 禁用插件：菜单项立即消失；重新启用后恢复。
+    service.store().set_enabled("com.arke.act", false).unwrap();
+    let labels = menu_for(&view, cx, &["a.txt"]).expect("menu opens");
+    assert!(!labels.iter().any(|l| l == "Greet"), "{labels:?}");
+    service.store().set_enabled("com.arke.act", true).unwrap();
+    let labels = menu_for(&view, cx, &["a.txt"]).expect("menu opens");
+    assert!(labels.iter().any(|l| l == "Greet"), "{labels:?}");
+}
+
+#[gpui::test]
+fn plugin_action_form_validates_and_runs_in_background(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\s", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\s");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\s"));
+    let (_tmp, service) = init_plugin_service(cx);
+    install_plugin(
+        &service,
+        "com.arke.act",
+        action_manifest(),
+        &wat::parse_str(action_ok_wat()).expect("wat"),
+    );
+
+    // 动作按 ID 排序：0 = greet（带表单），1 = optimize。
+    let _ = menu_for(&view, cx, &["a.txt"]).expect("menu opens");
+    run_command(&view, cx, MenuCommand::PluginAction(0));
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("plugin-form-dialog").is_some(),
+        "the declarative form dialog opens"
+    );
+    let dialog = ws
+        .update(cx, |ws, _| ws.plugin_form_for_test())
+        .expect("form dialog entity");
+    assert_eq!(dialog.read_with(cx, |d, _| d.title_for_test().to_owned()), "Greet");
+
+    // 必填为空：提交被拒，错误留在弹窗内。
+    let bounds = cx.debug_bounds("plugin-form-submit").expect("submit");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(dialog.read_with(cx, |d, _| d.error_for_test().is_some()));
+    assert!(cx.debug_bounds("plugin-form-dialog").is_some());
+
+    // 填上值后提交：弹窗关闭，后台执行完成写入 OpCenter。
+    let input = dialog
+        .read_with(cx, |d, _| d.input_for_test(0))
+        .expect("text input");
+    input.update(cx, |input, cx| input.set_text("world", cx));
+    let bounds = cx.debug_bounds("plugin-form-submit").expect("submit");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("plugin-form-dialog").is_none(),
+        "dialog closes on submit"
+    );
+    wait_for_action_job(cx, "action job done", |state| {
+        matches!(state, crate::op_center::JobState::Done { .. })
+    });
+}
+
+#[gpui::test]
+fn plugin_action_cancel_interrupts_running_wasm(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\s", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\s");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\s"));
+    let (_tmp, service) = init_plugin_service(cx);
+    let manifest = r#"[plugin]
+id = "com.arke.spin"
+name = "Spin"
+version = "1.0.0"
+api_version = "1"
+
+[contributions.actions.spin]
+label = "Spin forever"
+extensions = ["txt"]
+"#;
+    install_plugin(
+        &service,
+        "com.arke.spin",
+        manifest,
+        &wat::parse_str(action_loop_wat()).expect("wat"),
+    );
+
+    // 无表单动作：点击即后台执行。
+    let _ = menu_for(&view, cx, &["a.txt"]).expect("menu opens");
+    run_command(&view, cx, MenuCommand::PluginAction(0));
+    cx.run_until_parked();
+    // 等任务登记到 OpCenter 后点取消：WASM 在下个 epoch 被中断，任务以 Cancelled 结束。
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        cx.run_until_parked();
+        let started = cx.update(|_, cx| {
+            crate::op_center::OpCenter::jobs(cx)
+                .iter()
+                .find(|job| job.verb == "op.plugin_action")
+                .map(|job| {
+                    job.progress
+                        .cancel
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                })
+                .is_some()
+        });
+        if started {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "job did not start");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    wait_for_action_job(cx, "action job cancelled", |state| {
+        matches!(state, crate::op_center::JobState::Cancelled)
+    });
+}
+
+#[gpui::test]
+fn plugin_preview_renders_text_for_matching_files_and_falls_back(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\s", vec![file("a.foo", 1), file("b.bar", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\s");
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(800.)));
+    wait_until(cx, &view, "load", loaded(r"C:\s"));
+    set_preview_pane(cx, true);
+    let (_tmp, service) = init_plugin_service(cx);
+    install_plugin(
+        &service,
+        "com.arke.prev",
+        preview_manifest(),
+        &wat::parse_str(preview_text_wat()).expect("wat"),
+    );
+
+    // 匹配 `.foo`：原生无预览（Nothing）→ fallback 插件预览（Text）。
+    cx.simulate_keystrokes("down");
+    wait_until(cx, &view, "plugin text preview", |v| {
+        matches!(body_of(v), Some(PreviewBody::Text { .. }))
+    });
+    // 不匹配 `.bar`：仍走默认预览。
+    cx.simulate_keystrokes("down");
+    wait_until(cx, &view, "native default preview", is_nothing);
+
+    // 禁用插件后，`.foo` 回到默认预览。
+    service.store().set_enabled("com.arke.prev", false).unwrap();
+    cx.simulate_keystrokes("up");
+    wait_until(cx, &view, "native default after disable", is_nothing);
+}

@@ -50,6 +50,8 @@ pub(crate) mod pindrop;
 mod place_rename;
 #[path = "plugin_dialogs.rs"]
 mod plugin_dialogs;
+#[path = "plugin_form.rs"]
+mod plugin_form;
 #[path = "workspace_plugins.rs"]
 mod plugins_page;
 #[path = "workspace_rail.rs"]
@@ -486,6 +488,8 @@ pub(crate) struct Workspace {
     batch_rename: Option<BatchRenameSlot>,
     /// The Excel compress options panel over the panes.
     compress_excel: Option<CompressExcelSlot>,
+    /// 插件动作的声明式参数表单（打开时显示为模态，绑定发起的标签页）。
+    plugin_form: Option<PluginFormSlot>,
     /// The saved workspace this window was opened from or saved as last (#269).
     saved_shown: Option<saved::ShownWorkspace>,
     _saved_workspaces: Subscription,
@@ -597,6 +601,18 @@ struct CompressExcelSlot {
     view: WeakEntity<Explorer>,
     /// The workbook the panel was opened for.
     path: PathBuf,
+    _events: Subscription,
+    _source: Subscription,
+}
+
+/// 插件动作表单，跟随发起右键的标签页（关闭标签页时弹窗一起消失）。
+struct PluginFormSlot {
+    dialog: Entity<plugin_form::PluginFormDialog>,
+    view: WeakEntity<Explorer>,
+    plugin_id: String,
+    action_id: String,
+    label: String,
+    files: Vec<PathBuf>,
     _events: Subscription,
     _source: Subscription,
 }
@@ -1155,6 +1171,7 @@ impl Workspace {
             tab_compare_result: None,
             batch_rename: None,
             compress_excel: None,
+            plugin_form: None,
             saved_shown: None,
             _saved_workspaces: saved_workspaces,
             settings_panel: None,
@@ -1873,6 +1890,20 @@ impl Workspace {
             }
             ExplorerEvent::CompressExcel { path } => {
                 self.open_compress_excel(source, path.clone(), window, cx);
+            }
+            ExplorerEvent::PluginAction {
+                plugin_id,
+                action_id,
+                files,
+            } => {
+                self.open_plugin_action(
+                    source,
+                    plugin_id.clone(),
+                    action_id.clone(),
+                    files.clone(),
+                    window,
+                    cx,
+                );
             }
             ExplorerEvent::BatchRename { items } => {
                 self.open_batch_rename(source, items.clone(), window, cx);
@@ -4036,6 +4067,7 @@ impl Render for Workspace {
                     .as_ref()
                     .map(|slot| slot.dialog.clone()),
             )
+            .children(self.plugin_form.as_ref().map(|slot| slot.dialog.clone()))
             .children(self.palette.as_ref().map(|(palette, _)| {
                 // Ctrl+T: clicking the backdrop closes it.
                 let veil = div()
