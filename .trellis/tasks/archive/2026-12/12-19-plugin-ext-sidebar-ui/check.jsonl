@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/arke-app/backend/error-handling.md", "reason": "Verify node limit/depth guards and fault isolation"}
+{"file": ".trellis/spec/arke-app/backend/quality-guidelines.md", "reason": "Verify lazy activation and throttled context updates"}
