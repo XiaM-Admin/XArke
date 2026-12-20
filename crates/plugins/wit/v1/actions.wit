@@ -1,0 +1,12 @@
+package arke:plugin@1.0.0;
+
+interface actions {
+    use types.{file-ref};
+
+    /// 执行动作并返回结构化结果文本。
+    run-action: func(
+        action-id: string,
+        files: list<file-ref>,
+        form-values: list<tuple<string, string>>,
+    ) -> result<string, string>;
+}

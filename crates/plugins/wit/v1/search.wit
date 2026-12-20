@@ -1,0 +1,17 @@
+package arke:plugin@1.0.0;
+
+interface search {
+    use types.{file-ref};
+
+    /// 文本查询，返回命中项。
+    query: func(text: string, scope: option<string>) -> result<list<string>, string>;
+
+    /// 运行命令。
+    run-command: func(cmd-id: string) -> result<_, string>;
+
+    /// 判断文件是否匹配过滤器。
+    match-filter: func(file: file-ref) -> bool;
+
+    /// 抽取文件全文。
+    extract-text: func(file: file-ref) -> result<string, string>;
+}

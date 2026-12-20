@@ -4,6 +4,7 @@ members = [
     "crates/core",
     "crates/app",
     "crates/indexd",
+    "crates/plugins",
     "crates/remote",
     "tools/genfiles",
     "tools/genicon",
@@ -23,6 +24,7 @@ publish = false
 [workspace.dependencies]
 arke-core = { path = "crates/core" }
 arke-indexd = { path = "crates/indexd" }
+arke-plugins = { path = "crates/plugins" }
 arke-remote = { path = "crates/remote" }
 
 # The official `gpui` on crates.io stopped at 0.2.2; `gpui-pre` is a weekly snapshot of Zed
@@ -114,6 +116,25 @@ minisign-verify = "0.2.5"
 minisign = { version = "0.7.9", default-features = false }
 # The release tooling reads the signing key's bytes itself (xtask `signing_key`).
 base64 = "0.22"
+
+# ─── WASM plugin host (`crates/plugins`) ─────────────────────────────
+# Wasmtime/WASI are Apache-2.0 WITH LLVM-exception (no GPL). Features are
+# trimmed: no `wat`, no GC, no pooling allocator, no profiling/coredump.
+wasmtime = { version = "=51.0.1", default-features = false, features = [
+    "component-model",
+    "cranelift",
+    "parallel-compilation",
+    "runtime",
+    "std",
+    # Required by wasmtime-wasi's WASI Preview 2 implementation.
+    "async",
+] }
+wasmtime-wasi = { version = "=51.0.1", default-features = false, features = ["p2"] }
+# Plugin manifest (`plugin.toml`) and version parsing.
+toml = "0.8"
+semver = "1"
+# Tests build Component Model `.wasm` fixtures from WAT text (dev-only).
+wat = "1"
 
 # ─── Lints (crates opt in with `[lints] workspace = true`)
 [workspace.lints.rust]

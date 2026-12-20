@@ -1,0 +1,21 @@
+package arke:plugin@1.0.0;
+
+interface preview {
+    use types.{file-ref};
+
+    /// 预览输出，宿主按 `kind` 选择渲染器。
+    record preview-output {
+        kind: string,
+        title: string,
+        text: option<string>,
+        svg: option<string>,
+        png: option<list<u8>>,
+    }
+
+    /// 渲染预览并返回结构化输出。
+    render-preview: func(
+        file: file-ref,
+        width: u32,
+        height: u32,
+    ) -> result<preview-output, string>;
+}

@@ -1,0 +1,35 @@
+package arke:plugin@1.0.0;
+
+interface host {
+    use types.{log-level};
+
+    /// 记录一条日志。
+    log: func(level: log-level, message: string);
+
+    /// 弹出系统通知。
+    notify: func(title: string, body: string);
+
+    /// 更新任务进度。
+    progress: func(task-id: string, percent: u32, label: string);
+
+    /// 写入系统剪贴板。
+    set-clipboard: func(text: string) -> result<_, string>;
+
+    /// 读取插件私有存储中的键。
+    storage-get: func(key: string) -> result<option<string>, string>;
+
+    /// 写入插件私有存储中的键。
+    storage-set: func(key: string, value: string) -> result<_, string>;
+
+    /// 删除插件私有存储中的键。
+    storage-delete: func(key: string) -> result<_, string>;
+
+    /// 读取宿主按调用授权的文件内容。
+    read-file: func(path: string) -> result<list<u8>, string>;
+
+    /// 写入宿主按调用授权的文件内容。
+    write-file: func(path: string, data: list<u8>) -> result<_, string>;
+
+    /// 通过宿主代理发起 HTTPS 请求（仅允许清单白名单域名）。
+    http-fetch: func(url: string) -> result<list<u8>, string>;
+}

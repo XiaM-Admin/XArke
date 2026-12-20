@@ -1,0 +1,710 @@
+//! 插件运行时端到端集成测试。
+//!
+//! 所有 `.wasm` 组件 fixture 都在测试内通过 `wat::parse_str` 从 Component Model
+//! WAT 文本生成，不依赖 `wasm32-wasip2` 交叉编译或全局工具。
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use arke_plugins::manifest::Manifest;
+use arke_plugins::{
+    CallRecord, HotWatcher, InitOutcome, LoadedPlugin, LocalPluginLoader, PluginEngine, PluginError,
+    PluginResult, RuntimeConfig, ScopedCap,
+};
+
+/// 测试用运行时配置：1ms epoch 心跳、500ms 默认超时、1 页内存上限、3 次失败熔断。
+const fn test_config() -> RuntimeConfig {
+    RuntimeConfig {
+        epoch_interval: Duration::from_millis(1),
+        default_timeout: Duration::from_millis(500),
+        default_memory_limit: 64 * 1024,
+        high_memory_limit: 64 * 1024,
+        circuit_threshold: 3,
+        circuit_retry_after: Duration::from_secs(60),
+    }
+}
+
+/// 构造测试引擎。
+fn engine(config: &RuntimeConfig) -> PluginResult<Arc<PluginEngine>> {
+    PluginEngine::new(config).map(Arc::new)
+}
+
+/// 用 WAT 文本生成真实 Component Model `.wasm` 字节。
+fn parse_component(wat: &str) -> PluginResult<Vec<u8>> {
+    wat::parse_str(wat).map_err(|e| PluginError::InvalidComponent(format!("WAT 解析失败：{e}")))
+}
+
+/// 生成一段合法清单 TOML。
+fn manifest_toml(id: &str) -> String {
+    format!(
+        r#"[plugin]
+id = "{id}"
+name = "Sample"
+version = "0.1.0"
+api_version = "1"
+
+[permissions]
+storage = true
+"#
+    )
+}
+
+/// 由 WAT 与清单 ID 直接构造已加载插件，同时返回保活用的临时目录。
+fn load_plugin(
+    engine: &Arc<PluginEngine>,
+    wat: &str,
+    id: &str,
+) -> PluginResult<(LoadedPlugin, tempfile::TempDir)> {
+    let bytes = parse_component(wat)?;
+    let component = engine.compile(&bytes)?;
+    let manifest = Manifest::from_toml_str(&manifest_toml(id))?;
+    let dir = tempfile::tempdir()?;
+    let data_dir = dir.path().join("data");
+    std::fs::create_dir_all(&data_dir)?;
+    let wasm_path = dir.path().join("plugin.wasm");
+    let plugin = LoadedPlugin::new(
+        manifest,
+        component,
+        data_dir,
+        wasm_path,
+        Arc::clone(engine),
+        engine.config().circuit_threshold,
+        engine.config().circuit_retry_after,
+    );
+    Ok((plugin, dir))
+}
+
+/// 生成导出 `init` 并返回 `ok(name, version)` 的组件（无宿主导入）。
+fn init_ok_wat(name: &str, version: &str) -> String {
+    let name_off = 16usize;
+    let version_off = name_off + name.len();
+    let ret = 4096usize;
+    format!(
+        r#"(component
+  (core module $m
+    (memory (export "memory") 1)
+    (data (i32.const {name_off}) "{name}")
+    (data (i32.const {version_off}) "{version}")
+    (func (export "init") (result i32)
+      (i32.store (i32.const {ret}) (i32.const 0))
+      (i32.store (i32.const {r4}) (i32.const {name_off}))
+      (i32.store (i32.const {r8}) (i32.const {name_len}))
+      (i32.store (i32.const {r12}) (i32.const {version_off}))
+      (i32.store (i32.const {r16}) (i32.const {version_len}))
+      (i32.const {ret})
+    )
+    (func (export "cabi_post_init") (param i32))
+  )
+  (core instance $i (instantiate $m))
+  (alias core export $i "memory" (core memory $memory))
+  (type $init-result (record (field "name" string) (field "version" string)))
+  (export $init-result-ty "init-result" (type $init-result))
+  (type $init-return (result $init-result-ty (error string)))
+  (type $init-func (func (result $init-return)))
+  (alias core export $i "init" (core func $core-init))
+  (alias core export $i "cabi_post_init" (core func $post))
+  (func $init (type $init-func) (canon lift (core func $core-init) (memory $memory) string-encoding=utf8 (post-return $post)))
+  (export "init" (func $init))
+)"#,
+        name_off = name_off,
+        version_off = version_off,
+        name = name,
+        version = version,
+        ret = ret,
+        r4 = ret + 4,
+        r8 = ret + 8,
+        r12 = ret + 12,
+        r16 = ret + 16,
+        name_len = name.len(),
+        version_len = version.len(),
+    )
+}
+
+/// 死循环组件：`init` 永不返回，用于 epoch 超时。
+const fn init_loop_wat() -> &'static str {
+    r#"(component
+  (core module $m
+    (memory (export "memory") 1)
+    (func (export "init") (result i32)
+      (loop $l (br $l))
+      (i32.const 0)
+    )
+    (func (export "cabi_post_init") (param i32))
+  )
+  (core instance $i (instantiate $m))
+  (alias core export $i "memory" (core memory $memory))
+  (type $init-result (record (field "name" string) (field "version" string)))
+  (export $init-result-ty "init-result" (type $init-result))
+  (type $init-return (result $init-result-ty (error string)))
+  (type $init-func (func (result $init-return)))
+  (alias core export $i "init" (core func $core-init))
+  (alias core export $i "cabi_post_init" (core func $post))
+  (func $init (type $init-func) (canon lift (core func $core-init) (memory $memory) string-encoding=utf8 (post-return $post)))
+  (export "init" (func $init))
+)"#
+}
+
+/// 内存增长组件：`init` 持续 `memory.grow`，用于 OOM 限额。
+const fn init_oom_wat() -> &'static str {
+    r#"(component
+  (core module $m
+    (memory (export "memory") 1)
+    (func (export "init") (result i32)
+      (loop $l
+        (drop (memory.grow (i32.const 1)))
+        (br $l)
+      )
+      (i32.const 0)
+    )
+    (func (export "cabi_post_init") (param i32))
+  )
+  (core instance $i (instantiate $m))
+  (alias core export $i "memory" (core memory $memory))
+  (type $init-result (record (field "name" string) (field "version" string)))
+  (export $init-result-ty "init-result" (type $init-result))
+  (type $init-return (result $init-result-ty (error string)))
+  (type $init-func (func (result $init-return)))
+  (alias core export $i "init" (core func $core-init))
+  (alias core export $i "cabi_post_init" (core func $post))
+  (func $init (type $init-func) (canon lift (core func $core-init) (memory $memory) string-encoding=utf8 (post-return $post)))
+  (export "init" (func $init))
+)"#
+}
+
+/// 组件返回业务错误 `err("boom")`，用于熔断测试。
+const fn init_guest_err_wat() -> &'static str {
+    r#"(component
+  (core module $m
+    (memory (export "memory") 1)
+    (data (i32.const 32) "boom")
+    (func (export "init") (result i32)
+      (i32.store (i32.const 4096) (i32.const 1))
+      (i32.store (i32.const 4100) (i32.const 32))
+      (i32.store (i32.const 4104) (i32.const 4))
+      (i32.const 4096)
+    )
+    (func (export "cabi_post_init") (param i32))
+  )
+  (core instance $i (instantiate $m))
+  (alias core export $i "memory" (core memory $memory))
+  (type $init-result (record (field "name" string) (field "version" string)))
+  (export $init-result-ty "init-result" (type $init-result))
+  (type $init-return (result $init-result-ty (error string)))
+  (type $init-func (func (result $init-return)))
+  (alias core export $i "init" (core func $core-init))
+  (alias core export $i "cabi_post_init" (core func $post))
+  (func $init (type $init-func) (canon lift (core func $core-init) (memory $memory) string-encoding=utf8 (post-return $post)))
+  (export "init" (func $init))
+)"#
+}
+
+/// 组件导入 `host.notify` 并调用，验证宿主桥端到端可用。
+const fn host_notify_wat() -> &'static str {
+    r#"(component
+  (type $host-type (instance
+    (type (func (param "title" string) (param "body" string)))
+    (export "notify" (func (type 0)))
+  ))
+  (import "arke:plugin/host@1.0.0" (instance $host (type $host-type)))
+  (core module $shim (memory (export "$memory") 1))
+  (core instance $shim-i (instantiate $shim))
+  (alias core export $shim-i "$memory" (core memory $memory))
+  (core instance $env (export "memory" (memory $memory)))
+  (alias export $host "notify" (func $host-notify))
+  (core func $notify-lowered (canon lower (func $host-notify) (memory $memory) string-encoding=utf8))
+  (core instance $host-imports (export "notify" (func $notify-lowered)))
+  (core module $m
+    (type (func (param i32 i32 i32 i32)))
+    (import "host" "notify" (func $notify (type 0)))
+    (import "env" "memory" (memory 1))
+    (data (i32.const 16) "Hi")
+    (data (i32.const 32) "Body")
+    (data (i32.const 48) "Sample")
+    (data (i32.const 64) "0.1.0")
+    (func (export "init") (result i32)
+      (call $notify (i32.const 16) (i32.const 2) (i32.const 32) (i32.const 4))
+      (i32.store (i32.const 4096) (i32.const 0))
+      (i32.store (i32.const 4100) (i32.const 48))
+      (i32.store (i32.const 4104) (i32.const 6))
+      (i32.store (i32.const 4108) (i32.const 64))
+      (i32.store (i32.const 4112) (i32.const 5))
+      (i32.const 4096)
+    )
+    (func (export "cabi_post_init") (param i32))
+  )
+  (core instance $m-i (instantiate $m (with "env" (instance $env)) (with "host" (instance $host-imports))))
+  (type $init-result (record (field "name" string) (field "version" string)))
+  (export $init-result-ty "init-result" (type $init-result))
+  (type $init-return (result $init-result-ty (error string)))
+  (type $init-func (func (result $init-return)))
+  (alias core export $m-i "init" (core func $core-init))
+  (alias core export $m-i "cabi_post_init" (core func $post))
+  (func $init (type $init-func) (canon lift (core func $core-init) (memory $memory) string-encoding=utf8 (post-return $post)))
+  (export "init" (func $init))
+)"#
+}
+
+/// 生成一个导入 `host.{import_name}`（签名 `string -> result<list<u8>, string>`）并
+/// 在 `init` 内调用、把宿主返回的 `err` 原样透传为 `init` 错误的组件。
+fn deny_wat(import_name: &str, arg: &str) -> String {
+    let arg_len = arg.len();
+    let arg = arg.replace('\\', "\\\\");
+    format!(
+        r#"(component
+  (type $host-type (instance
+    (type (list u8))
+    (type (result 0 (error string)))
+    (type (func (param "arg" string) (result 1)))
+    (export "{import_name}" (func (type 2)))
+  ))
+  (import "arke:plugin/host@1.0.0" (instance $host (type $host-type)))
+  (core module $shim
+    (type (func (param i32 i32 i32 i32) (result i32)))
+    (table 1 1 funcref)
+    (memory 1)
+    (export "0" (func $realloc-tramp))
+    (export "$imports" (table 0))
+    (export "$memory" (memory 0))
+    (func $realloc-tramp (type 0) (param i32 i32 i32 i32) (result i32)
+      local.get 0
+      local.get 1
+      local.get 2
+      local.get 3
+      i32.const 0
+      call_indirect (type 0)
+    )
+  )
+  (core instance $shim-i (instantiate $shim))
+  (alias core export $shim-i "$memory" (core memory $memory))
+  (core instance $env (export "memory" (memory $memory)))
+  (alias export $host "{import_name}" (func $host-fn))
+  (alias core export $shim-i "0" (core func $realloc-tramp))
+  (core func $fn-lowered (canon lower (func $host-fn) (memory $memory) (realloc $realloc-tramp) string-encoding=utf8))
+  (core instance $host-imports (export "{import_name}" (func $fn-lowered)))
+  (core module $m
+    (type (func (param i32 i32 i32)))
+    (import "host" "{import_name}" (func $host-call (type 0)))
+    (import "env" "memory" (memory 1))
+    (export "cabi_realloc" (func $realloc))
+    (export "init" (func $init))
+    (export "cabi_post_init" (func $post-init))
+    (data (i32.const 16) "{arg}")
+    (global $heap (mut i32) (i32.const 16384))
+    (func $realloc (param i32 i32 i32 i32) (result i32)
+      (local $p i32)
+      global.get $heap
+      i32.const 7
+      i32.add
+      i32.const -8
+      i32.and
+      local.set $p
+      local.get $p
+      local.get 3
+      i32.add
+      global.set $heap
+      local.get $p
+    )
+    (func $init (result i32)
+      (call $host-call (i32.const 16) (i32.const {arg_len}) (i32.const 8192))
+      (i32.store (i32.const 4096) (i32.const 1))
+      (i32.store (i32.const 4100) (i32.load (i32.const 8196)))
+      (i32.store (i32.const 4104) (i32.load (i32.const 8200)))
+      (i32.const 4096)
+    )
+    (func $post-init (param i32))
+  )
+  (core instance $m-i (instantiate $m (with "env" (instance $env)) (with "host" (instance $host-imports))))
+  (core module $fixup
+    (type (func (param i32 i32 i32 i32) (result i32)))
+    (import "actual" "0" (func $0 (type 0)))
+    (import "shim" "$imports" (table 1 1 funcref))
+    (elem (i32.const 0) func $0)
+  )
+  (alias core export $m-i "cabi_realloc" (core func $realloc-real))
+  (core instance $actual (export "0" (func $realloc-real)))
+  (core instance $fixup-i (instantiate $fixup (with "actual" (instance $actual)) (with "shim" (instance $shim-i))))
+  (type $init-result (record (field "name" string) (field "version" string)))
+  (export $init-result-ty "init-result" (type $init-result))
+  (type $init-return (result $init-result-ty (error string)))
+  (type $init-func (func (result $init-return)))
+  (alias core export $m-i "init" (core func $core-init))
+  (alias core export $m-i "cabi_post_init" (core func $post))
+  (func $init (type $init-func) (canon lift (core func $core-init) (memory $memory) string-encoding=utf8 (post-return $post)))
+  (export "init" (func $init))
+)"#,
+        import_name = import_name,
+        arg = arg,
+        arg_len = arg_len,
+    )
+}
+
+/// 探测组件：调用 WASI `preopens.get-directories` 统计预打开目录数。
+///
+/// 返回 `init-result.name`：
+/// * `"blocked"` — 目录数为 0（`storage=false`，未预打开 `/data`）；
+/// * `"exposed"` — 目录数为 1（`storage=true`，已预打开 `/data`）。
+const fn storage_probe_wat() -> &'static str {
+    r#"(component
+  (type $types-ty (instance
+    (export "descriptor" (type (sub resource)))
+  ))
+  (import "wasi:filesystem/types@0.2.12" (instance $types (type $types-ty)))
+  (alias export $types "descriptor" (type $descriptor))
+  (type $descriptor-own (own $descriptor))
+  (type $dir-entry (tuple $descriptor-own string))
+  (type $getdir (func (result (list $dir-entry))))
+  (type $preopens-ty (instance
+    (export "get-directories" (func (type $getdir)))
+  ))
+  (import "wasi:filesystem/preopens@0.2.12" (instance $preopens (type $preopens-ty)))
+  (alias export $preopens "get-directories" (func $get-directories))
+  (core module $shim
+    (type (func (param i32 i32 i32 i32) (result i32)))
+    (table 1 1 funcref)
+    (memory 1)
+    (export "0" (func $realloc-tramp))
+    (export "$imports" (table 0))
+    (export "$memory" (memory 0))
+    (func $realloc-tramp (type 0) (param i32 i32 i32 i32) (result i32)
+      local.get 0
+      local.get 1
+      local.get 2
+      local.get 3
+      i32.const 0
+      call_indirect (type 0)
+    )
+  )
+  (core instance $shim-i (instantiate $shim))
+  (alias core export $shim-i "$memory" (core memory $memory))
+  (core instance $env (export "memory" (memory $memory)))
+  (alias core export $shim-i "0" (core func $realloc-tramp))
+  (core func $getdir-lowered (canon lower (func $get-directories) (memory $memory) (realloc $realloc-tramp) string-encoding=utf8))
+  (core instance $preopens-imports (export "get-directories" (func $getdir-lowered)))
+  (core module $m
+    (type (func (param i32)))
+    (import "wasi" "get-directories" (func $getdir (type 0)))
+    (import "env" "memory" (memory 1))
+    (export "cabi_realloc" (func $realloc))
+    (export "init" (func $init))
+    (export "cabi_post_init" (func $post-init))
+    (data (i32.const 16) "blocked")
+    (data (i32.const 32) "exposed")
+    (data (i32.const 48) "0.1.0")
+    (global $heap (mut i32) (i32.const 16384))
+    (func $realloc (param i32 i32 i32 i32) (result i32)
+      (local $p i32)
+      global.get $heap
+      i32.const 7
+      i32.add
+      i32.const -8
+      i32.and
+      local.set $p
+      local.get $p
+      local.get 3
+      i32.add
+      global.set $heap
+      local.get $p
+    )
+    (func $init (result i32)
+      (local $name-ptr i32)
+      (call $getdir (i32.const 8192))
+      (i32.load (i32.const 8196))
+      (i32.eqz)
+      (if (result i32)
+        (then (i32.const 16))
+        (else (i32.const 32))
+      )
+      (local.set $name-ptr)
+      (i32.store (i32.const 4096) (i32.const 0))
+      (i32.store (i32.const 4100) (local.get $name-ptr))
+      (i32.store (i32.const 4104) (i32.const 7))
+      (i32.store (i32.const 4108) (i32.const 48))
+      (i32.store (i32.const 4112) (i32.const 5))
+      (i32.const 4096)
+    )
+    (func $post-init (param i32))
+  )
+  (core instance $m-i (instantiate $m (with "env" (instance $env)) (with "wasi" (instance $preopens-imports))))
+  (core module $fixup
+    (type (func (param i32 i32 i32 i32) (result i32)))
+    (import "actual" "0" (func $0 (type 0)))
+    (import "shim" "$imports" (table 1 1 funcref))
+    (elem (i32.const 0) func $0)
+  )
+  (alias core export $m-i "cabi_realloc" (core func $realloc-real))
+  (core instance $actual (export "0" (func $realloc-real)))
+  (core instance $fixup-i (instantiate $fixup (with "actual" (instance $actual)) (with "shim" (instance $shim-i))))
+  (type $init-result (record (field "name" string) (field "version" string)))
+  (export $init-result-ty "init-result" (type $init-result))
+  (type $init-return (result $init-result-ty (error string)))
+  (type $init-func (func (result $init-return)))
+  (alias core export $m-i "init" (core func $core-init))
+  (alias core export $m-i "cabi_post_init" (core func $post))
+  (func $init (type $init-func) (canon lift (core func $core-init) (memory $memory) string-encoding=utf8 (post-return $post)))
+  (export "init" (func $init))
+)"#
+}
+
+#[test]
+fn init_ok_returns_structured_result() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, &init_ok_wat("Sample", "0.1.0"), "com.arke.sample")?;
+    let outcome = plugin.init(&ScopedCap::default(), Duration::from_millis(500))?;
+    assert_eq!(outcome.name, "Sample");
+    assert_eq!(outcome.version, "0.1.0");
+    assert!(outcome.records.is_empty());
+    Ok(())
+}
+
+#[test]
+fn init_loop_hits_epoch_timeout() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, init_loop_wat(), "com.arke.loop")?;
+    let result = plugin.init(&ScopedCap::default(), Duration::from_millis(200));
+    assert!(matches!(result, Err(PluginError::Timeout(_))));
+    Ok(())
+}
+
+#[test]
+fn init_oom_reports_resource_limit() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, init_oom_wat(), "com.arke.oom")?;
+    let result = plugin.init(&ScopedCap::default(), Duration::from_secs(2));
+    assert!(matches!(result, Err(PluginError::ResourceLimit(_))));
+    Ok(())
+}
+
+#[test]
+fn circuit_breaker_opens_after_repeated_guest_errors() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, init_guest_err_wat(), "com.arke.breaker")?;
+    for _ in 0..3 {
+        assert!(matches!(
+            plugin.init(&ScopedCap::default(), Duration::from_millis(500)),
+            Err(PluginError::Guest(_))
+        ));
+    }
+    assert!(matches!(
+        plugin.init(&ScopedCap::default(), Duration::from_millis(500)),
+        Err(PluginError::CircuitOpen(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn host_notify_is_recorded() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, host_notify_wat(), "com.arke.notify")?;
+    let cap = ScopedCap {
+        notify: true,
+        ..ScopedCap::default()
+    };
+    let outcome = plugin.init(&cap, Duration::from_millis(500))?;
+    assert!(matches!(
+        outcome.records.as_slice(),
+        [CallRecord::Notify { title, body }] if title == "Hi" && body == "Body"
+    ));
+    Ok(())
+}
+
+#[test]
+fn unauthorized_read_file_is_denied_end_to_end() -> PluginResult<()> {
+    let secret_dir = tempfile::tempdir()?;
+    let secret = secret_dir.path().join("secret.txt");
+    std::fs::write(&secret, b"top-secret")?;
+    let path = secret.to_string_lossy().replace('\\', "/");
+
+    let engine = engine(&test_config())?;
+    let wat = deny_wat("read-file", &path);
+    let (plugin, _dir) = load_plugin(&engine, &wat, "com.arke.read")?;
+    // deny-by-default：未授权任何可读路径。
+    let result = plugin.init(&ScopedCap::default(), Duration::from_millis(500));
+    match result {
+        Err(PluginError::Guest(msg)) => assert!(msg.contains("权限拒绝"), "unexpected: {msg}"),
+        other => assert!(
+            matches!(other, Err(PluginError::Guest(_))),
+            "expected Guest(权限拒绝), got {other:?}"
+        ),
+    }
+    Ok(())
+}
+
+#[test]
+fn unauthorized_http_fetch_is_denied_end_to_end() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let wat = deny_wat("http-fetch", "https://evil.example.com/x");
+    let (plugin, _dir) = load_plugin(&engine, &wat, "com.arke.http")?;
+    // deny-by-default：域名白名单为空。
+    let result = plugin.init(&ScopedCap::default(), Duration::from_millis(500));
+    match result {
+        Err(PluginError::Guest(msg)) => assert!(msg.contains("不在白名单"), "unexpected: {msg}"),
+        other => assert!(
+            matches!(other, Err(PluginError::Guest(_))),
+            "expected Guest(不在白名单), got {other:?}"
+        ),
+    }
+    Ok(())
+}
+
+#[test]
+fn storage_disabled_blocks_wasi_data_access() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, storage_probe_wat(), "com.arke.storage")?;
+
+    // storage=false：不预打开 `/data`，WASI `preopens.get-directories` 应为空。
+    let blocked = plugin.init(&ScopedCap::default(), Duration::from_millis(500))?;
+    assert_eq!(blocked.name, "blocked");
+
+    // storage=true：预打开 `/data`，WASI 应能看到 1 个目录。
+    let cap = ScopedCap {
+        storage: true,
+        ..ScopedCap::default()
+    };
+    let exposed = plugin.init(&cap, Duration::from_millis(500))?;
+    assert_eq!(exposed.name, "exposed");
+    Ok(())
+}
+
+#[test]
+fn external_cancel_interrupts_loop() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, init_loop_wat(), "com.arke.cancel")?;
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel_handle = Arc::clone(&cancel);
+    let handle = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        cancel_handle.store(true, Ordering::SeqCst);
+    });
+
+    let result = plugin.init_cancellable(&ScopedCap::default(), Duration::from_secs(30), &cancel);
+    let _ = handle.join();
+    assert!(matches!(result, Err(PluginError::Cancelled(_))));
+    Ok(())
+}
+
+#[test]
+fn load_all_isolated_skips_broken_plugins() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let root = tempfile::tempdir()?;
+    let loader = LocalPluginLoader::new(
+        Arc::clone(&engine),
+        root.path().join("data"),
+        3,
+        Duration::from_secs(60),
+    );
+
+    let good = root.path().join("com.arke.good");
+    std::fs::create_dir_all(&good)?;
+    std::fs::write(good.join("plugin.toml"), manifest_toml("com.arke.good"))?;
+    std::fs::write(
+        good.join("plugin.wasm"),
+        parse_component(&init_ok_wat("good", "0.1.0"))?,
+    )?;
+
+    // 损坏插件：缺少 plugin.wasm。
+    let bad = root.path().join("com.arke.bad");
+    std::fs::create_dir_all(&bad)?;
+    std::fs::write(bad.join("plugin.toml"), manifest_toml("com.arke.bad"))?;
+
+    let (plugins, failures) = loader.load_all_isolated(root.path());
+    assert_eq!(plugins.len(), 1);
+    assert_eq!(plugins[0].manifest().plugin.id, "com.arke.good");
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0].0, bad);
+    assert!(matches!(failures[0].1, PluginError::InvalidComponent(_)));
+    Ok(())
+}
+
+#[test]
+fn local_loader_reload_reflects_changed_wasm() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let root = tempfile::tempdir()?;
+    let loader = LocalPluginLoader::new(
+        Arc::clone(&engine),
+        root.path().join("data"),
+        3,
+        Duration::from_secs(60),
+    );
+    let plugin_dir = root.path().join("com.arke.reload");
+    std::fs::create_dir_all(&plugin_dir)?;
+    std::fs::write(
+        plugin_dir.join("plugin.toml"),
+        manifest_toml("com.arke.reload"),
+    )?;
+    std::fs::write(
+        plugin_dir.join("plugin.wasm"),
+        parse_component(&init_ok_wat("v1", "0.1.0"))?,
+    )?;
+
+    let first = loader.load_plugin_dir(&plugin_dir)?;
+    let first_outcome = first.init(&ScopedCap::default(), Duration::from_millis(500))?;
+    assert_eq!(first_outcome.name, "v1");
+
+    // 热重载：替换 plugin.wasm 后重新加载。
+    std::fs::write(
+        plugin_dir.join("plugin.wasm"),
+        parse_component(&init_ok_wat("v2", "0.2.0"))?,
+    )?;
+    let second = loader.load_plugin_dir(&plugin_dir)?;
+    let second_outcome = second.init(&ScopedCap::default(), Duration::from_millis(500))?;
+    assert_eq!(second_outcome.name, "v2");
+    Ok(())
+}
+
+#[test]
+fn hot_watcher_detects_file_change() -> PluginResult<()> {
+    let dir = tempfile::tempdir()?;
+    let watcher = HotWatcher::watch(dir.path())?;
+    std::fs::write(dir.path().join("changed.txt"), b"x")?;
+    assert!(watcher.wait(Duration::from_secs(10))?);
+    Ok(())
+}
+
+#[test]
+fn manifest_accepts_valid_and_rejects_invalid() -> PluginResult<()> {
+    let valid = Manifest::from_toml_str(&manifest_toml("com.arke.ok"))?;
+    assert_eq!(valid.plugin.id, "com.arke.ok");
+
+    let invalid = manifest_toml("com.arke.ok").replace("com.arke.ok", "../evil");
+    assert!(matches!(
+        Manifest::from_toml_str(&invalid),
+        Err(PluginError::InvalidId(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn path_traversal_is_blocked() -> PluginResult<()> {
+    let root = tempfile::tempdir()?;
+    let base = root.path().join("base");
+    std::fs::create_dir_all(&base)?;
+    let result = arke_plugins::sandbox::resolve_within(&base, Path::new("../escape.txt"));
+    assert!(matches!(result, Err(PluginError::PermissionDenied(_))));
+    Ok(())
+}
+
+/// 验证 [`InitOutcome`] 对外导出且结构符合预期（防止门面遗漏）。
+#[test]
+fn init_outcome_type_is_exported() {
+    let outcome = InitOutcome {
+        name: "n".to_owned(),
+        version: "v".to_owned(),
+        records: Vec::new(),
+    };
+    assert_eq!(outcome.name, "n");
+    assert_eq!(outcome.version, "v");
+    assert!(outcome.records.is_empty());
+}
+
+/// 验证测试 fixture 使用的路径语义（供跨平台运行时保持一致）。
+#[test]
+fn temp_path_conversion_keeps_forward_slashes() -> PluginResult<()> {
+    let dir = tempfile::tempdir()?;
+    let path: PathBuf = dir.path().join("a.txt");
+    let normalized = path.to_string_lossy().replace('\\', "/");
+    assert!(!normalized.contains('\\'));
+    Ok(())
+}

@@ -1,0 +1,9 @@
+package arke:plugin@1.0.0;
+
+world plugin {
+    use types.{init-result};
+
+    import host;
+
+    export init: func() -> result<init-result, string>;
+}

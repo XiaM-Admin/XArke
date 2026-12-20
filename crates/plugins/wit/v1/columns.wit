@@ -1,0 +1,14 @@
+package arke:plugin@1.0.0;
+
+interface columns {
+    use types.{file-ref};
+
+    /// 对一组文件求列值，按 `(文件, 列)` 展开为行。
+    evaluate-columns: func(
+        files: list<file-ref>,
+        col-ids: list<string>,
+    ) -> result<list<list<string>>, string>;
+
+    /// 获取单文件的属性键值对。
+    get-properties: func(file: file-ref) -> result<list<tuple<string, string>>, string>;
+}
