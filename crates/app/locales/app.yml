@@ -14300,3 +14300,51 @@ filters.plugins:
   es: Complementos
   pt-BR: Plugins
   ja: プラグイン
+plugin_panel.loading:
+  en: Loading panel…
+  zh-TW: 正在載入面板…
+  zh-CN: 正在加载面板…
+  de: Panel wird geladen…
+  es: Cargando panel…
+  pt-BR: Carregando painel…
+  ja: パネルを読み込み中…
+plugin_panel.error_title:
+  en: This panel could not be displayed
+  zh-TW: 無法顯示這個面板
+  zh-CN: 无法显示该面板
+  de: Dieses Panel konnte nicht angezeigt werden
+  es: No se pudo mostrar este panel
+  pt-BR: Não foi possível exibir este painel
+  ja: このパネルを表示できませんでした
+plugin_panel.error_hint:
+  en: The plugin returned an invalid response or stopped responding. Other panels are unaffected.
+  zh-TW: 外掛傳回無效的回應或已停止回應，其他面板不受影響。
+  zh-CN: 插件返回了无效响应或已停止响应，其他面板不受影响。
+  de: Das Plugin hat eine ungültige Antwort geliefert oder reagiert nicht mehr. Andere Panels sind nicht betroffen.
+  es: El complemento devolvió una respuesta no válida o dejó de responder. Los demás paneles no se ven afectados.
+  pt-BR: O plugin retornou uma resposta inválida ou parou de responder. Os outros painéis não foram afetados.
+  ja: プラグインが無効な応答を返したか応答しなくなりました。他のパネルには影響しません。
+plugin_panel.reload:
+  en: Reload
+  zh-TW: 重新載入
+  zh-CN: 重新加载
+  de: Neu laden
+  es: Recargar
+  pt-BR: Recarregar
+  ja: 再読み込み
+plugin_panel.close:
+  en: Close panel
+  zh-TW: 關閉面板
+  zh-CN: 关闭面板
+  de: Panel schließen
+  es: Cerrar panel
+  pt-BR: Fechar painel
+  ja: パネルを閉じる
+plugin_panel.resize:
+  en: Resize panel
+  zh-TW: 調整面板寬度
+  zh-CN: 调整面板宽度
+  de: Panelbreite ändern
+  es: Cambiar el ancho del panel
+  pt-BR: Redimensionar painel
+  ja: パネルの幅を変更

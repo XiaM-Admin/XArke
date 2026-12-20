@@ -2003,6 +2003,7 @@ impl Workspace {
             .flex_none()
             .flex()
             .flex_col()
+            .children(self.render_plugin_sidebar_entries(cx))
             .child(self.render_settings_button(cx))
             .into_any_element()
     }

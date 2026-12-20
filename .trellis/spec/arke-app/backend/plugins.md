@@ -157,6 +157,52 @@
   command + context, shortcut recording/persistence and disable behavior, filter chips, text
   extraction and broken-plugin degradation.
 
+## Extension point D: side panels & declarative UI tree (`ui.rs`, `plugin_ui.rs`)
+
+- **Manifest (`crates/plugins/src/manifest.rs`)**: `UiContribution { id, title }` adds
+  `#[serde(default)] icon: Option<String>`, `dock: Dock` (`left` / `right`, default `right`) and
+  `order: i32`. `Contributions::validate` enforces unique non-empty ids, non-empty titles (≤128
+  chars) and icon safety: names must be in `ALLOWED_ICON_NAMES`; inline SVG is sanitized by
+  `ui::sanitize_icon` (tag/attribute whitelist, ≤16 KiB, no script/event/links/style/url()/text).
+- **WIT & runtime (`crates/plugins/src/ui.rs`, `runtime.rs`)**: contract `arke:plugin/ui@1.0.0`
+  keeps the existing JSON-in/JSON-out `render-panel(panel-id, ctx)` and
+  `handle-event(panel-id, event)` signatures; `world guest` is untouched. `LoadedPlugin` exposes
+  `render_panel` / `handle_event` with `UI_CALL_TIMEOUT` (2 s), cancellation and the same epoch /
+  circuit-breaker path as other dynamic calls.
+- **UI protocol (`crates/plugins/src/ui.rs`)**: `parse_ui_tree` / `parse_ui_response` accept a
+  node-table `UiTree { version: 1, roots, nodes }` with controlled components only (layout/info:
+  `Column`, `Row`, `Section`, `Divider`, `Spacer`, `Text`, `Icon`, `Badge`, `KeyValue`,
+  `Progress`, `EmptyState`, `CodeBlock`; interactive: `Button`, `TextInput`, `Toggle`, `Select`,
+  `List`, `Tree`) and reject unknown components/fields. Limits: ≤2000 nodes, depth ≤16, ≤512 KiB
+  JSON, ≤32 intents, no index out-of-range/cycles/unreachable nodes. `UiEvent { widget_id, kind,
+  payload }` kinds: `click`, `input`, `toggle`, `select`, `list_select`, `tree_select`. Host
+  intents `UiIntent`: `navigate_to { path }`, `select_files { paths }`, `notify { message }`,
+  `copy_text { text }`.
+- **App rendering & lifecycle (`crates/app/src/plugin_ui.rs`, `workspace*.rs`,
+  `settings.rs`, `plugin_ui::svg_cache`, `assets.rs`)**: panel entries render in the full sidebar
+  footer (`plugin-panel-entry:<plugin>:<panel>`) and collapsed rail
+  (`plugin-panel-rail:<plugin>:<panel>`). The open panel docks on the right auxiliary area with a
+  `Splitter` handle (`plugin-panel-edge`), width clamped 200–640 and persisted via
+  `Settings::plugin_panel_{open,active,width}`. Activation is lazy: `render-panel` is only
+  called while the panel is open and visible; closing cancels the in-flight call, drops the
+  session and stops context pushes. Context `{ dir, selected, dark, theme }` is computed from the
+  active tab and pushed with a 100 ms throttle; render/event calls time out after 2 s and can be
+  cancelled. Widget state (`TextInput` entity/cursor, list/tree `UniformListScrollHandle`,
+  debounce 200 ms) is kept per `(plugin_id, panel_id, widget_id)`. Bad trees, traps and timeouts
+  stay inside the panel as an error card with a reload button (`plugin-panel-error`,
+  `plugin-panel-reload:<plugin>:<panel>`); the main UI and other panels are unaffected. All
+  styling uses `theme.rs` tokens and all new copy lives under `plugin_panel.*` in all 7 locales.
+- **Intents**: `NavigateTo` and `SelectFiles` validate paths first (absolute, no `..`/NUL,
+  remote schemes allowed without traversal); `SelectFiles` navigates the active tab to the common
+  parent and selects the files; `Notify` shows the explorer notice; `CopyText` writes the
+  clipboard.
+- **Tests**: `crates/plugins/tests/integration.rs` (`ui_panel_round_trip_and_validation`,
+  `manifest_ui_contribution_validation_and_legacy_compat`) and ui.rs unit tests cover parsing
+  limits, icon sanitizing, events and intents; `crates/app/src/tests_plugin_panel.rs` covers
+  entries in sidebar/rail, lazy activation, component render, all event kinds, intent handling
+  (navigate/select/notify/copy), settings persistence, throttled context refresh, error cards
+  (bad tree/trap/timeout) and no-plugin regression.
+
 ## Tests (`tests_plugins.rs`, `tests_official_plugins.rs`)
 
 Defaults and settings round trip/export-import (including preserved legacy/unknown keys), the

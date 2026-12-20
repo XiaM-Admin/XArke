@@ -70,6 +70,13 @@ impl Settings {
   `"plugin:<plugin-id>:<command-id>"`; disabling/uninstalling a plugin never deletes these
   entries, and older settings files without either field load with defaults unchanged.
 
+- **Plugin panel state (extension point D)**: `plugin_panel_open: bool` (default `false`),
+  `plugin_panel_active: Option<String>` (key `"<plugin-id>:<panel-id>"`, default `None`) and
+  `plugin_panel_width: f32` (default `0.0` = use built-in default width) all carry
+  `#[serde(default)]`. Old files load closed/None/0; unknown keys survive a parse/export round
+  trip; `plugin_panel_state_defaults_and_round_trips` covers both `parse_settings` and
+  `parse_export`.
+
 - **External command settings are use-time validated**: `external_copy`, `external_preview` and
   `terminal_program` are plain `String`s; parse them with `external::Command::parse` only when the
   action runs, never at load. An unusable value must load and export unchanged (fixing it is the

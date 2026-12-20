@@ -349,6 +349,7 @@ impl Workspace {
                 ))
             })
             .child(div().flex_1().min_h(theme::s_8()))
+            .children(self.render_plugin_rail_entries(cx))
             .child(Self::rail_settings(settings_open, cx))
     }
 

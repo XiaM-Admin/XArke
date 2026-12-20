@@ -875,6 +875,15 @@ pub(crate) struct Settings {
     /// Height of the sidebar's places (favorites, This PC, Network) above the tabs, dragged on the
     /// line between them, at 100% scale; 0 shares the room by itself (the tabs give way first).
     pub(crate) sidebar_split: f32,
+    /// 插件侧边面板是否展开（跨重启记忆）。
+    #[serde(default)]
+    pub(crate) plugin_panel_open: bool,
+    /// 最近打开的插件面板键（`<plugin_id>:<panel_id>`），重启后恢复。
+    #[serde(default)]
+    pub(crate) plugin_panel_active: Option<String>,
+    /// 插件侧边面板宽度（100% 缩放下的像素）；0 表示默认宽度。
+    #[serde(default)]
+    pub(crate) plugin_panel_width: f32,
     /// Show hidden items (Ctrl+H, applies to all tabs).
     pub(crate) show_hidden: bool,
     #[serde(deserialize_with = "lenient::start_location")]
@@ -1145,6 +1154,9 @@ impl Default for Settings {
             ui_scale: 100,
             sidebar_width: 0.,
             sidebar_split: 0.,
+            plugin_panel_open: false,
+            plugin_panel_active: None,
+            plugin_panel_width: 0.,
             show_hidden: false,
             start_location: StartLocation::default(),
             show_extensions: true,
@@ -2308,6 +2320,53 @@ mod tests {
         assert!(!parse_settings(raw, Path::new("settings.json"))
             .unwrap()
             .plugin_search_enabled);
+    }
+
+    /// 插件侧边面板展开/选中/宽度：旧文件缺字段按默认关闭，settings 与导出导入双路径往返一致。
+    #[test]
+    fn plugin_panel_state_defaults_and_round_trips() {
+        let default = Settings::default();
+        assert!(!default.plugin_panel_open);
+        assert!(default.plugin_panel_active.is_none());
+        assert_eq!(default.plugin_panel_width, 0.);
+
+        let old = parse_settings(b"{}", Path::new("settings.json")).unwrap();
+        assert!(!old.plugin_panel_open);
+        assert!(old.plugin_panel_active.is_none());
+        assert_eq!(old.plugin_panel_width, 0.);
+
+        let custom = Settings {
+            plugin_panel_open: true,
+            plugin_panel_active: Some("com.arke.demo:board".to_owned()),
+            plugin_panel_width: 320.,
+            ..Settings::default()
+        };
+        // settings.json 往返。
+        let saved = parse_settings(
+            &serde_json::to_vec(&custom).unwrap(),
+            Path::new("settings.json"),
+        )
+        .unwrap();
+        assert!(saved.plugin_panel_open);
+        assert_eq!(
+            saved.plugin_panel_active.as_deref(),
+            Some("com.arke.demo:board")
+        );
+        assert_eq!(saved.plugin_panel_width, 320.);
+        // 导出 / 导入往返。
+        let imported = parse_export(&export_json(&custom).unwrap()).unwrap();
+        assert!(imported.plugin_panel_open);
+        assert_eq!(
+            imported.plugin_panel_active.as_deref(),
+            Some("com.arke.demo:board")
+        );
+        assert_eq!(imported.plugin_panel_width, 320.);
+        // 原始 JSON 缺字段时走默认值。
+        let raw = br#"{"plugin_panel_open":true,"unknown_key":1}"#;
+        let parsed = parse_settings(raw, Path::new("settings.json")).unwrap();
+        assert!(parsed.plugin_panel_open);
+        assert!(parsed.plugin_panel_active.is_none());
+        assert_eq!(parsed.plugin_panel_width, 0.);
     }
 
     /// 老用户迁移提示条开关：默认显示，旧文件缺字段时按默认显示，双路径往返与未知 key 保留。

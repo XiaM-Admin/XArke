@@ -573,6 +573,8 @@ pub(crate) struct Workspace {
     look_seen: u32,
     /// How this window's start is timed; handed to the pane its first frame shows.
     start_clock: StartClock,
+    /// 插件侧边面板宿主状态（展开、宽度、会话、控件状态与节流）。
+    pub(crate) plugin_ui: crate::plugin_ui::PanelHost,
 }
 
 /// Open archive password dialog, and the pane and archive it extracts.
@@ -1128,6 +1130,7 @@ impl Workspace {
         let bounds = cx.observe_window_bounds(window, |this: &mut Self, window, cx| {
             this.remember_bounds(window, cx);
         });
+        let plugin_ui = crate::plugin_ui::PanelHost::from_settings(&store.read(cx).settings);
         let mut this = Self {
             closed: Vec::new(),
             services,
@@ -1201,6 +1204,7 @@ impl Workspace {
             bounds_task: None,
             look_seen: theme::look(),
             start_clock: StartClock::for_window(started_at),
+            plugin_ui,
         };
         let pane = this.make_pane(start_path, bench, started_at, window, cx);
         this.tabs.push(Tab::new(pane));
@@ -3887,6 +3891,7 @@ impl Render for Workspace {
         Self::whats_new_on_startup(window, cx);
         self.save_session_if_changed(window, cx);
         self.refresh_compare(cx);
+        self.sync_plugin_panel(cx);
         let horizontal = Self::horizontal_tabs(cx);
         // Left column: title row (window drag area) and sidebar, or the column of icons it
         // collapses to.
@@ -3933,6 +3938,7 @@ impl Render for Workspace {
                     },
                 },
             })
+            .children(self.render_plugin_panel(window, cx))
             .children(self.render_sidebar_edge(cx));
         // A transition drawn in the sidebar (rows dropping in) is still playing.
         if self.sidebar_ui.frame_wanted.take() {

@@ -1342,3 +1342,207 @@ fn pre_cancelled_init_reports_cancelled_not_invalid_component() -> PluginResult<
     assert!(matches!(result, Err(PluginError::Cancelled(_))));
     Ok(())
 }
+
+/// 生成导出 `arke:plugin/ui@1.0.0` 的 WAT 组件：`render-panel` 返回固定 UI 树，
+/// `handle-event` 返回更新后的树与宿主意图（`notify` + `copy_text`）。
+fn ui_wat() -> String {
+    let render_json = r#"{"version":1,"roots":[0],"nodes":[{"type":"column","children":[1,2],"gap":"sm"},{"type":"text","text":"hello ui"},{"type":"button","id":"refresh","label":"Refresh"}]}"#;
+    let event_json = r#"{"tree":{"version":1,"roots":[0],"nodes":[{"type":"text","text":"clicked"}]},"intents":[{"type":"notify","message":"done"},{"type":"copy_text","text":"copied"}]}"#;
+    let render_data = render_json.replace('"', "\\\"");
+    let event_data = event_json.replace('"', "\\\"");
+    format!(
+        r#"(component
+  (core module $m
+    (memory (export "memory") 1)
+    (data (i32.const 16) "{render_data}")
+    (data (i32.const 2048) "{event_data}")
+    (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32)
+      (i32.const 8192)
+    )
+    (func (export "render-panel") (param i32 i32 i32 i32) (result i32)
+      (i32.store (i32.const 4096) (i32.const 0))
+      (i32.store (i32.const 4100) (i32.const 16))
+      (i32.store (i32.const 4104) (i32.const {render_len}))
+      (i32.const 4096)
+    )
+    (func (export "cabi_post_render-panel") (param i32))
+    (func (export "handle-event") (param i32 i32 i32 i32) (result i32)
+      (i32.store (i32.const 4096) (i32.const 0))
+      (i32.store (i32.const 4100) (i32.const 2048))
+      (i32.store (i32.const 4104) (i32.const {event_len}))
+      (i32.const 4096)
+    )
+    (func (export "cabi_post_handle-event") (param i32))
+  )
+  (core instance $i (instantiate $m))
+  (alias core export $i "memory" (core memory $memory))
+  (alias core export $i "cabi_realloc" (core func $realloc))
+  (type $ui-return (result string (error string)))
+  (type $ui-func (func (param "panel-id" string) (param "ctx" string) (result $ui-return)))
+  (alias core export $i "render-panel" (core func $core-render))
+  (alias core export $i "cabi_post_render-panel" (core func $post-render))
+  (func $render (type $ui-func) (canon lift (core func $core-render) (memory $memory) (realloc $realloc) string-encoding=utf8 (post-return $post-render)))
+  (alias core export $i "handle-event" (core func $core-event))
+  (alias core export $i "cabi_post_handle-event" (core func $post-event))
+  (func $event (type $ui-func) (canon lift (core func $core-event) (memory $memory) (realloc $realloc) string-encoding=utf8 (post-return $post-event)))
+  (instance $iface
+    (export "render-panel" (func $render))
+    (export "handle-event" (func $event))
+  )
+  (export "arke:plugin/ui@1.0.0" (instance $iface))
+)"#,
+        render_len = render_json.len(),
+        event_len = event_json.len(),
+    )
+}
+
+/// 返回非法 UI 树的组件（未知组件）。
+fn ui_bad_wat() -> String {
+    let bad = r#"{"version":1,"roots":[0],"nodes":[{"type":"webview"}]}"#;
+    let bad_data = bad.replace('"', "\\\"");
+    format!(
+        r#"(component
+  (core module $m
+    (memory (export "memory") 1)
+    (data (i32.const 16) "{bad_data}")
+    (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32)
+      (i32.const 8192)
+    )
+    (func (export "render-panel") (param i32 i32 i32 i32) (result i32)
+      (i32.store (i32.const 4096) (i32.const 0))
+      (i32.store (i32.const 4100) (i32.const 16))
+      (i32.store (i32.const 4104) (i32.const {len}))
+      (i32.const 4096)
+    )
+    (func (export "cabi_post_render-panel") (param i32))
+    (func (export "handle-event") (param i32 i32 i32 i32) (result i32)
+      (i32.store (i32.const 4096) (i32.const 0))
+      (i32.store (i32.const 4100) (i32.const 16))
+      (i32.store (i32.const 4104) (i32.const {len}))
+      (i32.const 4096)
+    )
+    (func (export "cabi_post_handle-event") (param i32))
+  )
+  (core instance $i (instantiate $m))
+  (alias core export $i "memory" (core memory $memory))
+  (alias core export $i "cabi_realloc" (core func $realloc))
+  (type $ui-return (result string (error string)))
+  (type $ui-func (func (param "panel-id" string) (param "ctx" string) (result $ui-return)))
+  (alias core export $i "render-panel" (core func $core-render))
+  (alias core export $i "cabi_post_render-panel" (core func $post-render))
+  (func $render (type $ui-func) (canon lift (core func $core-render) (memory $memory) (realloc $realloc) string-encoding=utf8 (post-return $post-render)))
+  (alias core export $i "handle-event" (core func $core-event))
+  (alias core export $i "cabi_post_handle-event" (core func $post-event))
+  (func $event (type $ui-func) (canon lift (core func $core-event) (memory $memory) (realloc $realloc) string-encoding=utf8 (post-return $post-event)))
+  (instance $iface
+    (export "render-panel" (func $render))
+    (export "handle-event" (func $event))
+  )
+  (export "arke:plugin/ui@1.0.0" (instance $iface))
+)"#,
+        len = bad.len(),
+    )
+}
+
+#[test]
+fn ui_panel_round_trip_and_validation() -> PluginResult<()> {
+    use arke_plugins::ui::{UiEvent, UiEventKind, UiIntent};
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, &ui_wat(), "com.arke.ui")?;
+
+    let rendered = plugin.render_panel(
+        "panel",
+        r#"{"dir":"C:\\start","dark":false}"#,
+        &ScopedCap::default(),
+        Duration::from_secs(2),
+        None,
+    )?;
+    let tree = rendered
+        .tree
+        .ok_or_else(|| PluginError::Guest("render-panel 未返回 UI 树".into()))?;
+    assert_eq!(tree.nodes.len(), 3);
+
+    let event = UiEvent::new("refresh", UiEventKind::Click, "");
+    let handled = plugin.handle_event(
+        "panel",
+        &event.to_json()?,
+        &ScopedCap::default(),
+        Duration::from_secs(2),
+        None,
+    )?;
+    let tree = handled
+        .tree
+        .ok_or_else(|| PluginError::Guest("handle-event 未返回 UI 树".into()))?;
+    assert_eq!(tree.nodes.len(), 1);
+    assert_eq!(handled.intents.len(), 2);
+    assert!(matches!(&handled.intents[0], UiIntent::Notify { message } if message == "done"));
+    assert!(matches!(&handled.intents[1], UiIntent::CopyText { text } if text == "copied"));
+
+    // 非法 UI 树在运行时边界被拒绝。
+    let (bad, _bad_dir) = load_plugin(&engine, &ui_bad_wat(), "com.arke.uibad")?;
+    let result = bad.render_panel(
+        "panel",
+        "{}",
+        &ScopedCap::default(),
+        Duration::from_secs(2),
+        None,
+    );
+    assert!(matches!(result, Err(PluginError::Guest(_))));
+    Ok(())
+}
+
+#[test]
+fn manifest_ui_contribution_validation_and_legacy_compat() -> PluginResult<()> {
+    let base = manifest_toml("com.arke.ui");
+    // 旧清单没有 ui 贡献：照常解析。
+    assert!(Manifest::from_toml_str(&base)?.contributions.ui.is_empty());
+
+    let good = format!(
+        r#"{base}
+[[contributions.ui]]
+id = "board"
+title = "Board"
+icon = "list"
+dock = "left"
+order = -2
+
+[[contributions.ui]]
+id = "chat"
+title = "Chat"
+icon = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><path d=\"M1 1h14\"/></svg>"
+"#
+    );
+    let manifest = Manifest::from_toml_str(&good)?;
+    assert_eq!(manifest.contributions.ui.len(), 2);
+    assert_eq!(manifest.contributions.ui[0].icon.as_deref(), Some("list"));
+    assert_eq!(manifest.contributions.ui[0].dock, arke_plugins::ui::Dock::Left);
+    assert_eq!(manifest.contributions.ui[0].order, -2);
+    assert_eq!(
+        manifest.contributions.ui[1].dock,
+        arke_plugins::ui::Dock::Right
+    );
+    assert!(
+        manifest.contributions.ui[1]
+            .icon
+            .as_deref()
+            .is_some_and(|icon| arke_plugins::ui::sanitize_icon(icon).is_some())
+    );
+
+    // 不安全图标 / 重复 id / 空标题均被拒绝。
+    for (icon, expected) in [
+        ("<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>", "icon"),
+        ("<svg><path d=\"M0 0\" onclick=\"x\"/></svg>", "icon"),
+        ("unknown-icon", "icon"),
+    ] {
+        let bad = format!("{base}\n[[contributions.ui]]\nid = \"p\"\ntitle = \"P\"\nicon = \"{}\"\n", icon.replace('"', "\\\""));
+        assert!(Manifest::from_toml_str(&bad).is_err(), "应拒绝 {expected}: {icon}");
+    }
+    let dup = format!("{base}\n[[contributions.ui]]\nid = \"p\"\ntitle = \"P\"\n[[contributions.ui]]\nid = \"p\"\ntitle = \"Q\"\n");
+    assert!(Manifest::from_toml_str(&dup).is_err());
+    let empty = format!("{base}\n[[contributions.ui]]\nid = \"p\"\ntitle = \"  \"\n");
+    assert!(Manifest::from_toml_str(&empty).is_err());
+    let huge_icon = format!("<svg xmlns=\"http://www.w3.org/2000/svg\"><path d=\"{}\"/></svg>", "M0 0 ".repeat(4000));
+    let huge = format!("{base}\n[[contributions.ui]]\nid = \"p\"\ntitle = \"P\"\nicon = \"{}\"\n", huge_icon);
+    assert!(Manifest::from_toml_str(&huge).is_err());
+    Ok(())
+}

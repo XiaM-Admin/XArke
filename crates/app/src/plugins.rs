@@ -346,6 +346,17 @@ pub(crate) struct PluginTextExtractorContribution {
     pub(crate) extractor: TextExtractorContribution,
 }
 
+/// 插件声明的侧边面板贡献（附带来源插件信息）。
+#[derive(Clone, Debug)]
+pub(crate) struct PluginUiContribution {
+    /// 来源插件 ID。
+    pub(crate) plugin_id: String,
+    /// 来源插件显示名。
+    pub(crate) plugin_name: String,
+    /// 清单中的面板贡献。
+    pub(crate) ui: arke_plugins::manifest::UiContribution,
+}
+
 /// 当前启用插件声明的全部扩展点快照。
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PluginContributions {
@@ -363,6 +374,8 @@ pub(crate) struct PluginContributions {
     pub(crate) filters: Vec<PluginFilterContribution>,
     /// 文本抽取器。
     pub(crate) extractors: Vec<PluginTextExtractorContribution>,
+    /// 侧边面板。
+    pub(crate) ui: Vec<PluginUiContribution>,
 }
 
 impl gpui::Global for PluginService {}
@@ -686,8 +699,43 @@ impl PluginService {
                     extractor,
                 });
             }
+            for ui in manifest.contributions.ui {
+                out.ui.push(PluginUiContribution {
+                    plugin_id: plugin_id.clone(),
+                    plugin_name: plugin_name.clone(),
+                    ui,
+                });
+            }
         }
         out
+    }
+
+    /// 后台调用侧边面板的 `render-panel`（2 秒超时、可取消，返回值已通过安全校验）。
+    pub(crate) fn render_panel_blocking(
+        &self,
+        plugin_id: &str,
+        panel_id: &str,
+        ctx_json: &str,
+        timeout: Duration,
+        cancel: &Arc<AtomicBool>,
+    ) -> PluginResult<arke_plugins::ui::UiResponse> {
+        let plugin = self.load_for_call(plugin_id)?;
+        let cap = self.capability_for(plugin_id, std::iter::empty());
+        plugin.render_panel(panel_id, ctx_json, &cap, timeout, Some(cancel))
+    }
+
+    /// 后台调用侧边面板的 `handle-event`（2 秒超时、可取消，返回值已通过安全校验）。
+    pub(crate) fn handle_panel_event_blocking(
+        &self,
+        plugin_id: &str,
+        panel_id: &str,
+        event_json: &str,
+        timeout: Duration,
+        cancel: &Arc<AtomicBool>,
+    ) -> PluginResult<arke_plugins::ui::UiResponse> {
+        let plugin = self.load_for_call(plugin_id)?;
+        let cap = self.capability_for(plugin_id, std::iter::empty());
+        plugin.handle_event(panel_id, event_json, &cap, timeout, Some(cancel))
     }
 
     /// 后台执行结构化搜索查询（`query-hits`）；`provider_id` 作为 WIT `scope` 传给插件。

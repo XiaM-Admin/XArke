@@ -93,6 +93,7 @@ mod pdf_session;
 mod pdfium;
 mod place_names;
 mod plugin_search;
+mod plugin_ui;
 mod plugins;
 mod popup;
 mod prefs;

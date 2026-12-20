@@ -243,6 +243,10 @@ pub struct Contributions {
 
 impl Contributions {
     /// 校验贡献点的静态 schema（表单字段、选项与范围约束）。
+    #[allow(
+        clippy::too_many_lines,
+        reason = "contribution validation walks every extension point in declaration order"
+    )]
     fn validate(&self) -> PluginResult<()> {
         for (action_id, action) in &self.actions {
             if action_id.trim().is_empty() {
@@ -332,6 +336,39 @@ impl Contributions {
                 )));
             }
             validate_extensions("文本抽取器", &extractor.id, &extractor.extensions)?;
+        }
+        // 侧边面板：ID 唯一、标题非空、图标大小上限与安全清洗。
+        let mut seen_ui = std::collections::BTreeSet::new();
+        for ui in &self.ui {
+            validate_contribution_id("侧边面板", &ui.id, &mut seen_ui)?;
+            if ui.title.trim().is_empty() {
+                return Err(PluginError::Manifest(format!(
+                    "侧边面板 `{}` 缺少 title",
+                    ui.id
+                )));
+            }
+            if ui.title.chars().count() > 128 {
+                return Err(PluginError::Manifest(format!(
+                    "侧边面板 `{}` 的 title 超过 128 字符上限",
+                    ui.id
+                )));
+            }
+            if let Some(icon) = &ui.icon {
+                if icon.len() > crate::ui::MAX_ICON_BYTES {
+                    return Err(PluginError::Manifest(format!(
+                        "侧边面板 `{}` 的 icon 共 {} 字节，超过上限 {}",
+                        ui.id,
+                        icon.len(),
+                        crate::ui::MAX_ICON_BYTES
+                    )));
+                }
+                if crate::ui::sanitize_icon(icon).is_none() {
+                    return Err(PluginError::Manifest(format!(
+                        "侧边面板 `{}` 的 icon 不在白名单或含不安全内容",
+                        ui.id
+                    )));
+                }
+            }
         }
         Ok(())
     }
@@ -799,6 +836,15 @@ pub struct UiContribution {
     pub id: String,
     /// 面板标题。
     pub title: String,
+    /// 面板图标：受限图标名白名单（如 `info`、`list`）或安全清洗后的内联 SVG 文本。
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// 停靠区域（`left` / `right`，缺省停靠右侧辅助面板区）.
+    #[serde(default)]
+    pub dock: crate::ui::Dock,
+    /// 同区域入口的排序权重（越小越靠前，缺省为 0）。
+    #[serde(default)]
+    pub order: i32,
 }
 
 #[cfg(test)]

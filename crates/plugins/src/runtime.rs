@@ -27,11 +27,15 @@ pub const PREVIEW_INTERFACE: &str = "arke:plugin/preview@1.0.0";
 pub const COLUMNS_INTERFACE: &str = "arke:plugin/columns@1.0.0";
 /// `search` 接口的组件导出名。
 pub const SEARCH_INTERFACE: &str = "arke:plugin/search@1.0.0";
+/// `ui` 接口的组件导出名。
+pub const UI_INTERFACE: &str = "arke:plugin/ui@1.0.0";
 
 /// 搜索提供者查询的默认超时（500 ms）。
 pub const SEARCH_QUERY_TIMEOUT: Duration = Duration::from_millis(500);
 /// 文本抽取的默认超时（1 秒）。
 pub const EXTRACT_TEXT_TIMEOUT: Duration = Duration::from_secs(1);
+/// 侧边面板单次调用（`render-panel` / `handle-event`）的默认超时（2 秒）。
+pub const UI_CALL_TIMEOUT: Duration = Duration::from_secs(2);
 /// 文本抽取允许的最大输出字节数（4 MiB）。
 pub const MAX_EXTRACT_TEXT_BYTES: usize = 4 * 1024 * 1024;
 
@@ -741,6 +745,61 @@ impl LoadedPlugin {
             )));
         }
         Ok(text)
+    }
+
+    /// 调用 `arke:plugin/ui@1.0.0` 的 `render-panel` 导出，返回安全校验后的 UI 响应。
+    ///
+    /// `ctx_json` 为宿主推送的只读上下文摘要 JSON；插件返回字符串后经
+    /// [`crate::ui::parse_ui_response`] 校验（节点数、深度、索引与字段白名单）。
+    pub fn render_panel(
+        &self,
+        panel_id: &str,
+        ctx_json: &str,
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<&Arc<AtomicBool>>,
+    ) -> PluginResult<crate::ui::UiResponse> {
+        let params = vec![
+            Val::String(panel_id.to_owned()),
+            Val::String(ctx_json.to_owned()),
+        ];
+        let value = self.invoke_export(
+            UI_INTERFACE,
+            "render-panel",
+            params,
+            cap,
+            timeout,
+            cancel.cloned(),
+        )?;
+        let text = decode_string_result(value, "render-panel")?;
+        crate::ui::parse_ui_response(&text)
+    }
+
+    /// 调用 `arke:plugin/ui@1.0.0` 的 `handle-event` 导出，返回安全校验后的 UI 响应。
+    ///
+    /// `event_json` 为宿主序列化的 [`crate::ui::UiEvent`]。
+    pub fn handle_event(
+        &self,
+        panel_id: &str,
+        event_json: &str,
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<&Arc<AtomicBool>>,
+    ) -> PluginResult<crate::ui::UiResponse> {
+        let params = vec![
+            Val::String(panel_id.to_owned()),
+            Val::String(event_json.to_owned()),
+        ];
+        let value = self.invoke_export(
+            UI_INTERFACE,
+            "handle-event",
+            params,
+            cap,
+            timeout,
+            cancel.cloned(),
+        )?;
+        let text = decode_string_result(value, "handle-event")?;
+        crate::ui::parse_ui_response(&text)
     }
 
     /// 调用可选导出接口中的函数；缺失导出返回 [`PluginError::MissingExport`]。

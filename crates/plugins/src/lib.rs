@@ -30,6 +30,7 @@ pub mod registry;
 pub mod runtime;
 pub mod sandbox;
 pub mod store;
+pub mod ui;
 pub mod watcher;
 
 mod util;
@@ -57,7 +58,7 @@ pub use registry::{
 pub use runtime::{
     CallRecord, CellBadge, CellValue, CircuitBreaker, EXTRACT_TEXT_TIMEOUT, FileRef, InitOutcome,
     LoadedPlugin, MAX_EXTRACT_TEXT_BYTES, PluginEngine, PreviewRender, RuntimeConfig,
-    SEARCH_QUERY_TIMEOUT, SearchHit,
+    SEARCH_QUERY_TIMEOUT, SearchHit, UI_CALL_TIMEOUT, UI_INTERFACE,
 };
 pub use sandbox::ScopedCap;
 pub use store::{permission_names, InstalledPlugin, PluginStore, StagedPackage};
