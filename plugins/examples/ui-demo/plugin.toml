@@ -1,0 +1,19 @@
+[plugin]
+id = "example.ui-demo"
+name = "UI Demo"
+version = "1.0.0"
+description = "Sidebar panel with a counter, controls and host intents"
+author = "Arke"
+api_version = "1"
+
+[permissions]
+storage = true
+notify = true
+clipboard = true
+
+[[contributions.ui]]
+id = "demo"
+title = "Demo Panel"
+icon = "note"
+dock = "right"
+order = 0

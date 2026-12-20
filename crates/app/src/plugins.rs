@@ -238,6 +238,8 @@ pub(crate) struct PluginService {
     actions: Arc<RwLock<Vec<PluginActionRef>>>,
     /// 贡献点快照修订号：安装、卸载、回滚、启停或挂载开发目录后递增，供详情视图刷新列定义。
     revision: Arc<std::sync::atomic::AtomicU64>,
+    /// 生命周期事件钩子总线（有界队列 + 后台分发线程）。
+    hooks: Arc<crate::plugin_hooks::HookBus>,
 }
 
 /// 插件声明的自定义列（附带来源插件信息）。
@@ -410,7 +412,9 @@ impl PluginService {
         ));
         let cache_dir = root.join("cache").join("registries");
         let client = Arc::new(RegistryClient::new(Arc::new(WinHttpClient), cache_dir));
-        cx.set_global(Self {
+        let hooks =
+            crate::plugin_hooks::HookBus::start(Arc::clone(&store), Arc::clone(&loader));
+        let service = Self {
             store,
             client,
             loader,
@@ -419,7 +423,11 @@ impl PluginService {
             market_errors: Arc::new(RwLock::new(Vec::new())),
             actions: Arc::new(RwLock::new(Vec::new())),
             revision: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-        });
+            hooks,
+        };
+        cx.set_global(service.clone());
+        // 启动钩子：服务就绪后立即异步投递（插件在分发线程按需加载）。
+        service.emit_hook("on_startup", serde_json::json!({}));
     }
 
     /// 读取全局服务（未初始化时返回 `None`，例如基准测试）。
@@ -624,6 +632,23 @@ impl PluginService {
     /// 递增贡献点修订号（清单安装 / 卸载 / 启停后调用，使详情视图刷新插件列定义）。
     pub(crate) fn bump_revision(&self) {
         self.revision.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// 异步投递一个生命周期事件（非阻塞入队；高频事件做 100ms 尾节流合并）。
+    pub(crate) fn emit_hook(&self, event: &str, data: serde_json::Value) {
+        self.hooks.emit(event, data);
+    }
+
+    /// 已尝试的钩子投递记录（测试观察用）。
+    #[cfg(test)]
+    pub(crate) fn hook_deliveries(&self) -> Vec<crate::plugin_hooks::HookDelivery> {
+        self.hooks.deliveries()
+    }
+
+    /// 当前钩子队列中待分发事件数。
+    #[cfg(test)]
+    pub(crate) fn hook_queue_len(&self) -> usize {
+        self.hooks.queue_len()
     }
 
     /// 启用或禁用已安装插件（成功后刷新贡献点修订号）。
@@ -837,13 +862,23 @@ impl PluginService {
 
     /// 读取某已安装插件当前激活版本的清单（本地开发目录读 `dev_dir`）。
     fn manifest_of(&self, record: &InstalledPlugin) -> Option<Manifest> {
-        let dir = if let Some(dev) = &record.dev_dir {
-            dev.clone()
-        } else {
-            self.store.plugin_dir(&record.id)?
-        };
+        let dir = self.plugin_dir_of(record)?;
         let text = std::fs::read_to_string(dir.join(MANIFEST_FILE)).ok()?;
         Manifest::from_toml_str(&text).ok()
+    }
+
+    /// 已安装插件的内容目录（开发挂载目录优先，否则为激活版本目录）。
+    pub(crate) fn plugin_dir_of(&self, record: &InstalledPlugin) -> Option<PathBuf> {
+        if let Some(dev) = &record.dev_dir {
+            Some(dev.clone())
+        } else {
+            self.store.plugin_dir(&record.id)
+        }
+    }
+
+    /// 读取已安装插件的清单（解析失败或插件未安装返回 `None`）。
+    pub(crate) fn manifest_for(&self, record: &InstalledPlugin) -> Option<Manifest> {
+        self.manifest_of(record)
     }
 
     /// 当前选中项可用的插件动作（纯清单匹配，不开 WASM）。
@@ -938,15 +973,18 @@ impl PluginService {
                 "\u{63d2}\u{4ef6} `{id}` \u{5df2}\u{7981}\u{7528}"
             )));
         }
-        let dir = if let Some(dev) = record.dev_dir {
-            dev
-        } else {
-            self.store.plugin_dir(id).ok_or_else(|| {
-                PluginError::State(format!(
-                    "\u{63d2}\u{4ef6} `{id}` \u{7f3a}\u{5c11}\u{6fc0}\u{6d3b}\u{7248}\u{672c}\u{76ee}\u{5f55}"
-                ))
-            })?
-        };
+        if let Some(manifest) = self.manifest_of(&record)
+            && manifest.is_data_only()
+        {
+            return Err(PluginError::InvalidComponent(format!(
+                "\u{7eaf}\u{6570}\u{636e}\u{63d2}\u{4ef6} `{id}` \u{6ca1}\u{6709}\u{53ef}\u{6267}\u{884c}\u{7ec4}\u{4ef6}"
+            )));
+        }
+        let dir = self.plugin_dir_of(&record).ok_or_else(|| {
+            PluginError::State(format!(
+                "\u{63d2}\u{4ef6} `{id}` \u{7f3a}\u{5c11}\u{6fc0}\u{6d3b}\u{7248}\u{672c}\u{76ee}\u{5f55}"
+            ))
+        })?;
         self.loader.load_plugin_dir(&dir).map(Arc::new)
     }
 
@@ -1006,10 +1044,22 @@ impl PluginService {
     }
 
     /// 挂载本地开发目录（开发者模式）：校验 `plugin.toml` 与 `plugin.wasm` 后登记为本地插件。
+    ///
+    /// 纯数据插件（主题 / 图标包）不需要 `plugin.wasm`，但会先校验对应资产可解析。
     pub(crate) fn register_dev_dir_blocking(&self, dir: &Path) -> PluginResult<InstalledPlugin> {
         let text = std::fs::read_to_string(dir.join(MANIFEST_FILE))?;
         let manifest = arke_plugins::manifest::Manifest::from_toml_str(&text)?;
-        if !dir.join(WASM_FILE).is_file() {
+        if manifest.is_data_only() {
+            match manifest.kind() {
+                arke_plugins::manifest::PluginKind::Theme => {
+                    arke_plugins::load_theme_package(dir)?;
+                }
+                arke_plugins::manifest::PluginKind::IconPack => {
+                    arke_plugins::load_icon_pack(dir)?;
+                }
+                arke_plugins::manifest::PluginKind::Logic => {}
+            }
+        } else if !dir.join(WASM_FILE).is_file() {
             return Err(PluginError::InvalidComponent(format!(
                 "`{}` \u{7f3a}\u{5931}",
                 dir.join(WASM_FILE).display()

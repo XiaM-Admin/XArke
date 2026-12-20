@@ -118,6 +118,17 @@ pub fn sanitize_icon(raw: &str) -> Option<UiIcon> {
     }
 }
 
+/// 校验并清洗独立 SVG 图标文本（图标包等场景）：仅接受安全标签与属性白名单内的
+/// `<svg>`，拒绝脚本、事件属性、外链与超限大小；通过时返回去除首尾空白的文本。
+#[must_use]
+pub fn sanitize_svg_icon(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_ICON_BYTES {
+        return None;
+    }
+    validate_svg(trimmed).then(|| trimmed.to_owned())
+}
+
 /// 校验受限图标名（用于 `Icon` 组件节点）。
 fn is_allowed_icon_name(name: &str) -> bool {
     ALLOWED_ICON_NAMES.contains(&name)

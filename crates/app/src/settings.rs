@@ -884,6 +884,9 @@ pub(crate) struct Settings {
     /// 插件侧边面板宽度（100% 缩放下的像素）；0 表示默认宽度。
     #[serde(default)]
     pub(crate) plugin_panel_width: f32,
+    /// 当前选中的插件主题包 id（`None` 表示默认主题）。
+    #[serde(default)]
+    pub(crate) plugin_theme: Option<String>,
     /// Show hidden items (Ctrl+H, applies to all tabs).
     pub(crate) show_hidden: bool,
     #[serde(deserialize_with = "lenient::start_location")]
@@ -1157,6 +1160,7 @@ impl Default for Settings {
             plugin_panel_open: false,
             plugin_panel_active: None,
             plugin_panel_width: 0.,
+            plugin_theme: None,
             show_hidden: false,
             start_location: StartLocation::default(),
             show_extensions: true,
@@ -2367,6 +2371,30 @@ mod tests {
         assert!(parsed.plugin_panel_open);
         assert!(parsed.plugin_panel_active.is_none());
         assert_eq!(parsed.plugin_panel_width, 0.);
+    }
+
+    /// 插件主题包选择：旧文件缺字段为默认主题，settings.json 与导出导入双路径往返一致。
+    #[test]
+    fn plugin_theme_defaults_and_round_trips() {
+        assert!(Settings::default().plugin_theme.is_none());
+        let old = parse_settings(b"{}", Path::new("settings.json")).unwrap();
+        assert!(old.plugin_theme.is_none());
+
+        let custom = Settings {
+            plugin_theme: Some("com.arke.ocean".to_owned()),
+            ..Settings::default()
+        };
+        let saved = parse_settings(
+            &serde_json::to_vec(&custom).unwrap(),
+            Path::new("settings.json"),
+        )
+        .unwrap();
+        assert_eq!(saved.plugin_theme.as_deref(), Some("com.arke.ocean"));
+        let imported = parse_export(&export_json(&custom).unwrap()).unwrap();
+        assert_eq!(imported.plugin_theme.as_deref(), Some("com.arke.ocean"));
+        let raw = br#"{"plugin_theme":"com.arke.ocean","future":1}"#;
+        let parsed = parse_settings(raw, Path::new("settings.json")).unwrap();
+        assert_eq!(parsed.plugin_theme.as_deref(), Some("com.arke.ocean"));
     }
 
     /// 老用户迁移提示条开关：默认显示，旧文件缺字段时按默认显示，双路径往返与未知 key 保留。

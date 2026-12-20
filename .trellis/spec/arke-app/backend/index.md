@@ -15,6 +15,7 @@
 | [Media Hosts & Player Contracts](./media-hosts.md) | Out-of-process media hosts (thumb/video), Shell traits, frame ring, timeouts | Filled |
 | [Capability Packs](./capability-packs.md) | VLC/PDFium runtime packs: catalog, R2 distribution, archive trust, cache, download UI | Filled |
 | [Built-in Feature Plugins](./plugins.md) | Built-in plugin registry, `plugins_disabled` setting, Settings › Plugins page, preview/menu feature gates | Filled |
+| [Cloud Plugin Platform](./plugin-platform.md) | WASM Component Model plugin host/registry/sdk contracts, trust tiers, extension points map, xtask, examples | Filled |
 | [Update Downloads](./update-download.md) | Update source order (official R2 mirror → route → GitHub), trust, slow fallback, `cargo xtask mirror` | Filled |
 | [Image Clipboard Formats](./image-clipboard.md) | GPUI PNG/GIF formats vs Office's required CF_DIB, DIB shape, copying Quick Look pictures | Filled |
 | [Settings JSON & Migrations](./settings-json.md) | Evolving settings.json: `serde(other)` enums, legacy-key migrations in both parse paths | Filled |

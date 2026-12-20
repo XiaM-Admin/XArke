@@ -23,6 +23,7 @@ wasmtime.workspace = true
 wasmtime-wasi.workspace = true
 
 [dev-dependencies]
+arke-plugin-sdk.workspace = true
 tempfile.workspace = true
 wat.workspace = true
 minisign.workspace = true

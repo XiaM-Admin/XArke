@@ -1,0 +1,36 @@
+package arke:plugin@1.0.0;
+
+interface columns {
+    use types.{file-ref};
+
+    /// 文件状态徽章（短文字 + 语义色调 + 悬停提示）。
+    record badge {
+        text: string,
+        /// 语义色调：`neutral` / `info` / `success` / `warning` / `error`。
+        tone: string,
+        tooltip: string,
+    }
+
+    /// 单元格求值结果：展示文本、排序键与可选徽章。
+    record cell-value {
+        display: string,
+        /// 排序键：文本按自然序，数字/时间戳按 `sort` 声明解析。
+        sort: string,
+        badge: option<badge>,
+    }
+
+    /// 对一组文件求列值，按 `(文件, 列)` 展开为行。
+    evaluate-columns: func(
+        files: list<file-ref>,
+        col-ids: list<string>,
+    ) -> result<list<list<string>>, string>;
+
+    /// 对一组文件求单元格值（展示文本、排序键与徽章），按 `(文件, 列/徽章 ID)` 展开为行。
+    evaluate-cells: func(
+        files: list<file-ref>,
+        col-ids: list<string>,
+    ) -> result<list<list<cell-value>>, string>;
+
+    /// 获取单文件的属性键值对。
+    get-properties: func(file: file-ref) -> result<list<tuple<string, string>>, string>;
+}

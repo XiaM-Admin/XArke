@@ -414,6 +414,7 @@ fn installed_row(
                     log::warn!("toggling plugin {id}: {err}");
                 }
                 crate::commands::refresh(cx);
+                crate::plugin_theme::sync(cx);
                 cx.notify();
             }),
         ));

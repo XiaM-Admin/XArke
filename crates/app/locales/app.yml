@@ -1196,6 +1196,30 @@ settings.theme_desc:
   es: Claro, oscuro o el de Windows
   pt-BR: Claro, escuro ou seguir o Windows
   ja: ライト、ダーク、または Windows に合わせる
+settings.plugin_themes:
+  en: Plugin themes
+  zh-TW: 外掛主題
+  zh-CN: 插件主题
+  de: Plugin-Designs
+  es: Temas de complementos
+  pt-BR: Temas de plugins
+  ja: プラグインのテーマ
+settings.plugin_themes_desc:
+  en: "Color themes installed from theme packages"
+  zh-TW: "從主題套件安裝的色彩主題"
+  zh-CN: "从主题包安装的色彩主题"
+  de: "Aus Design-Paketen installierte Farbdesigns"
+  es: "Temas de color instalados desde paquetes de temas"
+  pt-BR: "Temas de cor instalados a partir de pacotes de temas"
+  ja: "テーマパッケージからインストールしたカラーテーマ"
+settings.plugin_theme_default:
+  en: Default
+  zh-TW: 預設
+  zh-CN: 默认
+  de: Standard
+  es: Predeterminado
+  pt-BR: Padrão
+  ja: デフォルト
 settings.theme_system:
   en: System
   zh-TW: "跟隨系統"

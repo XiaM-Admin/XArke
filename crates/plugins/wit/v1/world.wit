@@ -18,3 +18,20 @@ world guest {
     export actions;
     export preview;
 }
+
+/// 完整扩展面 world：导出 init 与全部可选扩展接口（第三方 SDK 与示例插件使用）。
+///
+/// 与 `guest` 保持独立：官方插件组件无需重编，宿主 bindgen 仍只认 `plugin` world。
+world full {
+    use types.{init-result};
+
+    import host;
+
+    export init: func() -> result<init-result, string>;
+    export actions;
+    export preview;
+    export columns;
+    export search;
+    export ui;
+    export hooks;
+}

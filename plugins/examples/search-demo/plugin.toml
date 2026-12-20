@@ -1,0 +1,28 @@
+[plugin]
+id = "example.search-demo"
+name = "Search Demo"
+version = "1.0.0"
+description = "Adds a note: search provider, a count command and a .txt text extractor"
+author = "Arke"
+api_version = "1"
+
+[permissions]
+fs_read_selected = true
+
+[[contributions.search.providers]]
+id = "notes"
+label = "Demo Notes"
+prefix = "note:"
+global = true
+extensions = ["txt"]
+
+[[contributions.search.commands]]
+id = "count"
+label = "Count Selection"
+description = "Report how many items are selected"
+changes_files = false
+
+[[contributions.text_extractors]]
+id = "notes-text"
+label = "Demo Notes Text"
+extensions = ["txt"]

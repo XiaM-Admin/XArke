@@ -203,6 +203,78 @@
   (navigate/select/notify/copy), settings persistence, throttled context refresh, error cards
   (bad tree/trap/timeout) and no-plugin regression.
 
+## Extension point E: lifecycle hooks, pure-data theme / icon packs, SDK
+
+- **Manifest (`crates/plugins/src/manifest.rs`)**: `Permissions::hooks: bool` (deny by default);
+  `Contributions::hooks: Vec<String>` events from the whitelist `HOOK_EVENTS` (`on_startup`,
+  `on_dir_changed`, `on_selection_changed`, `on_files_created`, `on_files_renamed`,
+  `on_files_deleted`, `on_files_copied`; duplicates rejected). Declaring any hook without
+  `permissions.hooks = true` fails `Manifest::validate`. `PluginMeta::kind: PluginKind` (`logic`
+  default, `theme`, `icon-pack`); data-only kinds accept no `plugin.wasm` (`Manifest::is_data_only`).
+- **Runtime (`crates/plugins/src/runtime.rs`)**: `HOOKS_INTERFACE = "arke:plugin/hooks@1.0.0"`,
+  `HOOK_CALL_TIMEOUT = 1s`; `LoadedPlugin::on_event` is a unit-return dynamic call
+  (`invoke_export_unit` → `invoke_export_inner(..., result_count = 0)`) sharing the epoch
+  timeout / cancel / circuit-breaker path.
+- **Pure-data assets (`crates/plugins/src/theme.rs`)**: `load_theme_package` / `parse_theme_package`
+  parse `assets/theme.json` (`light` / `dark` `ThemeSection` patches over the host baseline;
+  required `surface`, `ink`, `signal`, `on_signal`; WCAG contrast minimums `ink/surface ≥ 4.5`,
+  `on_signal/signal ≥ 3.0`, `signal/surface ≥ 3.0`, `ink/ground ≥ 3.0`; unknown fields rejected).
+  `load_icon_pack` / `parse_icon_pack` read `assets/icons.json` (`extensions` + `names` → `assets/`
+  relative SVG paths; traversal/absolute paths rejected; `ui::sanitize_svg_icon` whitelist,
+  ≤16 KiB; broken/missing/malicious entries become warnings and are skipped).
+- **Hook bus (`crates/app/src/plugin_hooks.rs`, held by `PluginService::hooks`)**:
+  `HookBus::start` spawns the `arke-plugin-hooks` dispatcher thread over a `flume::bounded(256)`
+  channel (full → drop oldest via `try_recv` + `dropped` counter). `emit_hook` is non-blocking;
+  `on_dir_changed` / `on_selection_changed` are trailing-throttled over 100 ms (first event
+  immediate, window events coalesce into one trailing send with the latest payload). The
+  dispatcher re-checks `permissions.hooks` + subscription from the on-disk manifest, caches one
+  `LoadedPlugin` per `(id, version)` (so the breaker persists across events), calls `on_event`
+  with 1 s timeout and records `HookDelivery { plugin_id, event, ok }`; failures log `warn!` and
+  never touch file-op or navigation results. `PluginService::init` enqueues `on_startup`.
+- **Emission points**: `Explorer::render` calls `plugin_hook_tick` after `before_render`
+  (compares `(dir, sorted selection names)` against the last frame; first frame is the baseline,
+  transitions emit dir / selection events); `explorer_ops::emit_op_hook` in `handle_op_finished`
+  maps successful `Ok(OpOutcome::Done)` verbs: `op.new_folder` / `op.new_file` →
+  `on_files_created`, `op.rename` → `on_files_renamed`, `op.recycle` / `op.delete_permanently` →
+  `on_files_deleted`, `op.copy` → `on_files_copied`.
+- **Theme / icon pack in the app (`crates/app/src/plugin_theme.rs`, `theme.rs`, `assets.rs`,
+  `explorer_view.rs`, `workspace_settings.rs`, `settings.rs`)**: `Settings::plugin_theme:
+  Option<String>` (`#[serde(default)]`) is the active theme-pack plugin id; `plugin_theme::sync`
+  (keyed by `(setting, plugin revision)`, called from `workspace::apply_theme` and after
+  install / uninstall / enable / rollback / dev mount) loads the enabled `kind = "theme"` package
+  into `theme::set_plugin_palette` (`PLUGIN_PALETTE` override consulted by `p()`; missing
+  sections inherit `LIGHT` / `DARK`; change bumps `LOOK`). A missing, disabled or broken pack
+  clears the setting and falls back to the default theme. Enabled `kind = "icon-pack"` plugins
+  are merged into an extension / filename → sanitized SVG registry served through the
+  `pluginicon/<hash>.svg` `AssetSource` route; `explorer_view::plain_visual` uses
+  `plugin_theme::icon_for_entry` before `kind_icon`, unmapped/corrupt items fall back to the
+  default icon. Settings › Appearance shows a `Plugin themes` card (`plugin-theme-<ix>` rows,
+  `settings.plugin_themes*` locale keys in all 7 languages) only when theme packs are enabled.
+- **Data-only installs (`crates/app/src/plugins.rs`, `tools/xtask/src/plugins.rs`)**:
+  `load_for_call` rejects data-only plugins with a clear `InvalidComponent` ("纯数据插件…没有可执行组件");
+  `register_dev_dir_blocking` accepts them without `plugin.wasm` after validating the assets.
+  `xtask plugin-validate` validates theme / icon-pack assets instead of compiling wasm and
+  `plugin-pack` omits `plugin.wasm` for them.
+- **SDK & examples (`crates/plugin-sdk`, `plugins/examples/`)**: `arke-plugin-sdk` is a root
+  workspace guest-only crate (`wit-bindgen` + `serde_json`, no `wasmtime`); it embeds a byte-equal
+  copy of `crates/plugins/wit/v1` (equality test) and generates bindings for the new `world full`
+  (added in `world.wit`; `world guest` and `world plugin` unchanged). Exports: `export_plugin!`,
+  `PreviewBuilder`, `UiTreeBuilder` + `NodeId` + `UiIntent` + `parse_ui_event`, `FormBuilder` +
+  `form_value`/`form_flag`/`form_i64`, error helpers; `crates/plugins/tests/sdk_contract.rs`
+  proves SDK JSON parses through the host `parse_ui_tree` / `parse_ui_response`. `plugins/examples/`
+  holds wasm examples `actions-demo`, `columns-demo`, `hooks-demo`, `preview-demo`,
+  `search-demo`, `ui-demo` (members of the `plugins/` workspace, each with a built `plugin.wasm`)
+  and pure-data `theme-ocean` / `icon-pack`. Developer guide: `docs/plugin-development.md`.
+- **Tests**: `crates/plugins` manifest hook/kind unit tests, `theme.rs` palette/contrast/icon-pack
+  sanitization tests and WAT integration (`hooks_on_event_dynamic_call_round_trip`,
+  `hooks_on_event_hits_timeout_and_opens_breaker`); app unit tests in `plugin_hooks.rs`
+  (drop-oldest bounded queue, trailing throttle coalescing) and
+  `crates/app/src/tests_plugin_extras.rs` (startup/navigation/selection delivery + throttle,
+  file-op events, slow hook non-blocking + breaker, permission/subscription gating, theme pack
+  local-zip install → settings list → live switch → uninstall fallback, icon pack override /
+  fallback / dev-dir mount without wasm). Settings round trip:
+  `settings::tests::plugin_theme_defaults_and_round_trips`.
+
 ## Tests (`tests_plugins.rs`, `tests_official_plugins.rs`)
 
 Defaults and settings round trip/export-import (including preserved legacy/unknown keys), the

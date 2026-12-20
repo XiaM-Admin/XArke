@@ -419,6 +419,7 @@ pub(crate) const LH_TIGHT: f32 = 1.35;
 
 // --- Raw layer ---
 
+#[derive(Clone, Copy)]
 pub(crate) struct Palette {
     ground: Rgba,
     surface: Rgba,
@@ -957,7 +958,110 @@ fn dark_shade() -> &'static DarkShade {
 }
 
 fn p() -> &'static Palette {
+    if let Some(plugin) = *PLUGIN_PALETTE.read() {
+        return if is_dark() { &plugin.dark } else { &plugin.light };
+    }
     if is_dark() { dark_palette() } else { &LIGHT }
+}
+
+/// 插件主题包覆盖后的浅色 / 深色调色板（基于宿主基线继承缺失字段）。
+struct PluginPalette {
+    light: Palette,
+    dark: Palette,
+    signature: u64,
+}
+
+/// 当前生效的插件主题调色板；`None` 表示使用内置主题。
+static PLUGIN_PALETTE: parking_lot::RwLock<Option<&'static PluginPalette>> =
+    parking_lot::RwLock::new(None);
+
+/// 把主题包分节的语义色补丁叠加到基线调色板上（`None` 字段沿用基线）。
+fn apply_theme_section(
+    mut base: Palette,
+    section: Option<&arke_plugins::ThemeSection>,
+) -> Palette {
+    let Some(section) = section else {
+        return base;
+    };
+    let over = |slot: &mut Rgba, value: Option<u32>| {
+        if let Some(rgb) = value {
+            *slot = hex(rgb & 0x00ff_ffff);
+        }
+    };
+    over(&mut base.ground, section.ground);
+    over(&mut base.surface, section.surface);
+    over(&mut base.overlay, section.overlay);
+    over(&mut base.ink, section.ink);
+    over(&mut base.signal, section.signal);
+    over(&mut base.danger, section.danger);
+    over(&mut base.danger_surface, section.danger_surface);
+    over(&mut base.synced, section.synced);
+    over(&mut base.diff_unique, section.diff_unique);
+    over(&mut base.diff_changed, section.diff_changed);
+    over(&mut base.on_signal, section.on_signal);
+    over(&mut base.veil, section.veil);
+    base
+}
+
+impl PluginPalette {
+    /// 调色板内容指纹：用于判断插件主题是否发生变化（避免无谓重绘）。
+    fn new(light: Palette, dark: Palette) -> Self {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let fields = |p: &Palette, hasher: &mut std::collections::hash_map::DefaultHasher| {
+            for color in [
+                p.ground,
+                p.surface,
+                p.overlay,
+                p.ink,
+                p.signal,
+                p.danger,
+                p.danger_surface,
+                p.synced,
+                p.diff_unique,
+                p.diff_changed,
+                p.on_signal,
+                p.veil,
+            ] {
+                color.r.to_bits().hash(hasher);
+                color.g.to_bits().hash(hasher);
+                color.b.to_bits().hash(hasher);
+                color.a.to_bits().hash(hasher);
+            }
+        };
+        fields(&light, &mut hasher);
+        fields(&dark, &mut hasher);
+        Self {
+            light,
+            dark,
+            signature: hasher.finish(),
+        }
+    }
+}
+
+/// 应用（或清除）插件主题调色板；返回是否发生了变化（变化时已递增 `LOOK`）。
+pub(crate) fn set_plugin_palette(package: Option<&arke_plugins::ThemePackage>) -> bool {
+    let next = package.map(|pkg| {
+        PluginPalette::new(
+            apply_theme_section(LIGHT, pkg.light.as_ref()),
+            apply_theme_section(DARK, pkg.dark.as_ref()),
+        )
+    });
+    let signature = next.as_ref().map(|palette| palette.signature);
+    let mut slot = PLUGIN_PALETTE.write();
+    if slot.as_ref().map(|palette| palette.signature) == signature {
+        return false;
+    }
+    *slot = next.map(|palette| &*Box::leak(Box::new(palette)));
+    drop(slot);
+    LOOK.fetch_add(1, Ordering::Relaxed);
+    true
+}
+
+/// 当前是否有生效的插件主题调色板（测试观察用）。
+#[cfg(test)]
+pub(crate) fn plugin_palette_active() -> bool {
+    PLUGIN_PALETTE.read().is_some()
 }
 
 /// `c` at opacity `a` in place of its own: for a surface over a picture.

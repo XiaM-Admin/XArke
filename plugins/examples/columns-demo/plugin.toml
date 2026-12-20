@@ -1,0 +1,20 @@
+[plugin]
+id = "example.columns-demo"
+name = "Columns Demo"
+version = "1.0.0"
+description = "Shows a size bucket column and a BIG badge for selected files"
+author = "Arke"
+api_version = "1"
+
+[[contributions.columns]]
+id = "size-bucket"
+label = "Size Bucket"
+default_width = 110
+align = "right"
+sort = "text"
+extensions = ["txt", "md"]
+
+[[contributions.badges]]
+id = "big"
+label = "Big"
+extensions = ["txt", "md"]

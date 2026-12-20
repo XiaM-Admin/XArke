@@ -3793,6 +3793,14 @@ fn plain_visual(
             .object_fit(ObjectFit::Contain)
             .into_any_element();
     }
+    if let Some(path) = crate::plugin_theme::icon_for_entry(entry) {
+        // 已启用文件图标包的覆盖图标：清洗后的 SVG 走 GPUI 的 resvg 渲染路径。
+        return svg()
+            .path(path)
+            .size(icon_size)
+            .flex_none()
+            .into_any_element();
+    }
     kind_icon(file_kind(entry), icon_size)
 }
 
@@ -4015,6 +4023,8 @@ impl Render for Explorer {
             }
         });
         self.before_render(window, cx);
+        // 目录 / 选区变化时异步投递生命周期钩子事件（仅入队，不阻塞渲染）。
+        self.plugin_hook_tick(cx);
         let searching = self.search_box_state(window, cx) == layout::SearchBox::Typing;
         div()
             .id("explorer")

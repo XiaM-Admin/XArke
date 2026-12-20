@@ -11,6 +11,17 @@
 //!
 //! 对上层（`crates/app`）而言，入口是 [`PluginHost`] 与 [`PluginStore`]。
 
+// 测试失败应立即停下：允许测试代码 unwrap / expect / panic。
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::unwrap_in_result,
+        clippy::panic,
+        reason = "a failing test should stop right there"
+    )
+)]
 // 由 WIT 契约生成的组件绑定；`bindgen!` 生成的代码不满足本 crate 的中文文档
 // 注释与 `pub` 可达性要求，故整体放宽其 lint。
 #[allow(clippy::all, clippy::pedantic, missing_docs, unreachable_pub, reason = "wasmtime bindgen 生成的代码无法按项目规范手工改写")]
@@ -30,6 +41,7 @@ pub mod registry;
 pub mod runtime;
 pub mod sandbox;
 pub mod store;
+pub mod theme;
 pub mod ui;
 pub mod watcher;
 
@@ -56,12 +68,17 @@ pub use registry::{
     Source,
 };
 pub use runtime::{
-    CallRecord, CellBadge, CellValue, CircuitBreaker, EXTRACT_TEXT_TIMEOUT, FileRef, InitOutcome,
-    LoadedPlugin, MAX_EXTRACT_TEXT_BYTES, PluginEngine, PreviewRender, RuntimeConfig,
-    SEARCH_QUERY_TIMEOUT, SearchHit, UI_CALL_TIMEOUT, UI_INTERFACE,
+    CallRecord, CellBadge, CellValue, CircuitBreaker, EXTRACT_TEXT_TIMEOUT, FileRef,
+    HOOK_CALL_TIMEOUT, HOOKS_INTERFACE, InitOutcome, LoadedPlugin, MAX_EXTRACT_TEXT_BYTES,
+    PluginEngine, PreviewRender, RuntimeConfig, SEARCH_QUERY_TIMEOUT, SearchHit, UI_CALL_TIMEOUT,
+    UI_INTERFACE,
 };
 pub use sandbox::ScopedCap;
 pub use store::{permission_names, InstalledPlugin, PluginStore, StagedPackage};
+pub use theme::{
+    IconPack, ThemePackage, ThemeSection, contrast_ratio, load_icon_pack, load_theme_package,
+    parse_icon_pack, parse_theme_package,
+};
 pub use watcher::{HotWatcher, LocalPluginLoader};
 
 /// 插件宿主门面：持有引擎、本地加载器与插件注册表。

@@ -1,0 +1,8 @@
+[plugin]
+id = "example.icon-pack"
+name = "Rust Icon Pack"
+version = "1.0.0"
+description = "File icons for Rust and TOML files (no plugin.wasm)"
+author = "Arke"
+api_version = "1"
+kind = "icon-pack"

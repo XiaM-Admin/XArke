@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use arke_plugins::manifest::Manifest;
 use arke_plugins::{
-    CallRecord, FileRef, HotWatcher, InitOutcome, LoadedPlugin, LocalPluginLoader, PluginEngine,
-    PluginError, PluginResult, RuntimeConfig, ScopedCap,
+    CallRecord, FileRef, HOOK_CALL_TIMEOUT, HotWatcher, InitOutcome, LoadedPlugin,
+    LocalPluginLoader, PluginEngine, PluginError, PluginResult, RuntimeConfig, ScopedCap,
 };
 
 /// 测试用运行时配置：1ms epoch 心跳、500ms 默认超时、1 页内存上限、3 次失败熔断。
@@ -1544,5 +1544,89 @@ icon = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><path d=
     let huge_icon = format!("<svg xmlns=\"http://www.w3.org/2000/svg\"><path d=\"{}\"/></svg>", "M0 0 ".repeat(4000));
     let huge = format!("{base}\n[[contributions.ui]]\nid = \"p\"\ntitle = \"P\"\nicon = \"{}\"\n", huge_icon);
     assert!(Manifest::from_toml_str(&huge).is_err());
+    Ok(())
+}
+
+/// 导出 `hooks` 接口的最小组件：`on-event` 接收事件串后立即返回。
+const fn hooks_ok_wat() -> &'static str {
+    r#"(component
+  (core module $m
+    (memory (export "memory") 1)
+    (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32)
+      (i32.const 16)
+    )
+    (func (export "on-event") (param i32 i32))
+  )
+  (core instance $i (instantiate $m))
+  (alias core export $i "memory" (core memory $memory))
+  (alias core export $i "cabi_realloc" (core func $realloc))
+  (type $event-func (func (param "event" string)))
+  (alias core export $i "on-event" (core func $core-event))
+  (func $event (type $event-func) (canon lift (core func $core-event) (memory $memory) (realloc $realloc) string-encoding=utf8))
+  (instance $iface
+    (export "on-event" (func $event))
+  )
+  (export "arke:plugin/hooks@1.0.0" (instance $iface))
+)"#
+}
+
+/// 死循环钩子组件：`on-event` 永不返回，用于超时与熔断测试。
+const fn hooks_loop_wat() -> &'static str {
+    r#"(component
+  (core module $m
+    (memory (export "memory") 1)
+    (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32)
+      (i32.const 16)
+    )
+    (func (export "on-event") (param i32 i32)
+      (loop $l (br $l))
+    )
+  )
+  (core instance $i (instantiate $m))
+  (alias core export $i "memory" (core memory $memory))
+  (alias core export $i "cabi_realloc" (core func $realloc))
+  (type $event-func (func (param "event" string)))
+  (alias core export $i "on-event" (core func $core-event))
+  (func $event (type $event-func) (canon lift (core func $core-event) (memory $memory) (realloc $realloc) string-encoding=utf8))
+  (instance $iface
+    (export "on-event" (func $event))
+  )
+  (export "arke:plugin/hooks@1.0.0" (instance $iface))
+)"#
+}
+
+#[test]
+fn hooks_on_event_dynamic_call_round_trip() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, hooks_ok_wat(), "com.arke.hooks")?;
+    let cap = ScopedCap::default();
+    plugin.on_event(
+        r#"{"event":"on_startup","data":{}}"#,
+        &cap,
+        HOOK_CALL_TIMEOUT,
+        None,
+    )?;
+    // 同一实例多次调用保持健康。
+    plugin.on_event(r#"{"event":"on_files_copied"}"#, &cap, HOOK_CALL_TIMEOUT, None)?;
+
+    // 未导出 hooks 接口的插件返回 MissingExport（不计入失败熔断外的语义错误）。
+    let (plain, _dir2) = load_plugin(&engine, &init_ok_wat("Plain", "0.1.0"), "com.arke.nohooks")?;
+    let result = plain.on_event("{}", &cap, HOOK_CALL_TIMEOUT, None);
+    assert!(matches!(result, Err(PluginError::MissingExport(_))));
+    Ok(())
+}
+
+#[test]
+fn hooks_on_event_hits_timeout_and_opens_breaker() -> PluginResult<()> {
+    let engine = engine(&test_config())?;
+    let (plugin, _dir) = load_plugin(&engine, hooks_loop_wat(), "com.arke.hookloop")?;
+    let cap = ScopedCap::default();
+    for _ in 0..3 {
+        let result = plugin.on_event("{}", &cap, Duration::from_millis(60), None);
+        assert!(matches!(result, Err(PluginError::Timeout(_))), "{result:?}");
+    }
+    // 熔断器阈值（3）已触发：下一次直接拒绝。
+    let result = plugin.on_event("{}", &cap, Duration::from_millis(60), None);
+    assert!(matches!(result, Err(PluginError::CircuitOpen(_))), "{result:?}");
     Ok(())
 }

@@ -165,6 +165,8 @@ mod tests_plugins;
 mod plugins_ext;
 #[path = "tests_plugin_panel.rs"]
 mod tests_plugin_panel;
+#[path = "tests_plugin_extras.rs"]
+mod tests_plugin_extras;
 #[path = "tests_quick_access.rs"]
 mod tests_quick_access;
 #[path = "tests_text_input_menu.rs"]

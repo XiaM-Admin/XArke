@@ -4,7 +4,16 @@
 # `plugins/target` 下交叉编译为 Component Model 组件，产物 `plugin.wasm` 再签入各自插件目录。
 [workspace]
 resolver = "3"
-members = ["compress-excel", "convert-image"]
+members = [
+    "compress-excel",
+    "convert-image",
+    "examples/actions-demo",
+    "examples/columns-demo",
+    "examples/hooks-demo",
+    "examples/preview-demo",
+    "examples/search-demo",
+    "examples/ui-demo",
+]
 
 [workspace.package]
 version = "1.0.0"

@@ -965,6 +965,8 @@ pub(crate) fn chosen_accent(accent: crate::settings::Accent) -> Option<u32> {
 /// Applies light/dark mode and accent. Mode priority: ARKE_THEME, then settings, then system.
 /// With Mica the window frame follows too, so Mica picks up the same color.
 pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
+    // 插件主题包 / 图标包状态可能随安装、启停或设置变化：先同步再计算外观。
+    crate::plugin_theme::sync(cx);
     let forced = std::env::var("ARKE_THEME")
         .ok()
         .and_then(|v| match v.as_str() {

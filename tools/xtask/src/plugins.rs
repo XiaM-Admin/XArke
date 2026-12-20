@@ -112,8 +112,8 @@ pub(crate) fn cmd_publish(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// 校验插件目录：解析 `plugin.toml`，要求 `plugin.wasm` 存在并用宿主引擎编译它，
-/// 证明它是合法的 Component Model 组件。
+/// 校验插件目录：解析 `plugin.toml`；逻辑插件要求 `plugin.wasm` 存在并用宿主引擎编译它，
+/// 证明它是合法的 Component Model 组件；纯数据插件（主题 / 图标包）无需 wasm，改为校验资产。
 fn validate_plugin_dir(dir: &Path) -> Result<Manifest> {
     ensure!(dir.is_dir(), "{} is not a plugin directory", dir.display());
     let manifest_path = dir.join(MANIFEST_FILE);
@@ -121,6 +121,20 @@ fn validate_plugin_dir(dir: &Path) -> Result<Manifest> {
         .with_context(|| format!("reading {}", manifest_path.display()))?;
     let manifest = Manifest::from_toml_str(&text)
         .with_context(|| format!("invalid manifest {}", manifest_path.display()))?;
+    if manifest.is_data_only() {
+        match manifest.kind() {
+            arke_plugins::manifest::PluginKind::Theme => {
+                arke_plugins::load_theme_package(dir)
+                    .with_context(|| format!("invalid theme package {}", dir.display()))?;
+            }
+            arke_plugins::manifest::PluginKind::IconPack => {
+                arke_plugins::load_icon_pack(dir)
+                    .with_context(|| format!("invalid icon pack {}", dir.display()))?;
+            }
+            arke_plugins::manifest::PluginKind::Logic => {}
+        }
+        return Ok(manifest);
+    }
     let wasm_path = dir.join(WASM_FILE);
     ensure!(
         wasm_path.is_file(),
@@ -159,18 +173,19 @@ fn pack_plugin(dir: &Path, out: Option<&Path>) -> Result<PathBuf> {
     );
     std::fs::create_dir_all(&out_dir).with_context(|| format!("creating {}", out_dir.display()))?;
     let pkg = out_dir.join(&filename);
-    let files = package_files(dir)?;
+    let files = package_files(dir, &manifest)?;
     write_package_zip(&pkg, &files)?;
     crate::write_sha256(&pkg)?;
     Ok(pkg)
 }
 
-/// 收集要打进包的文件：必需的 `plugin.toml`/`plugin.wasm`，可选的 `icon.svg` 与
+/// 收集要打进包的文件：必需的 `plugin.toml` 与逻辑插件的 `plugin.wasm`，可选的 `icon.svg` 与
 /// `locales/**`、`assets/**`；其余文件一律跳过。
-fn package_files(dir: &Path) -> Result<Vec<(String, PathBuf)>> {
+fn package_files(dir: &Path, manifest: &Manifest) -> Result<Vec<(String, PathBuf)>> {
     let mut files = Vec::new();
-    for name in [MANIFEST_FILE, WASM_FILE] {
-        files.push((name.to_owned(), dir.join(name)));
+    files.push((MANIFEST_FILE.to_owned(), dir.join(MANIFEST_FILE)));
+    if !manifest.is_data_only() || dir.join(WASM_FILE).is_file() {
+        files.push((WASM_FILE.to_owned(), dir.join(WASM_FILE)));
     }
     let icon = dir.join("icon.svg");
     if icon.is_file() {
@@ -879,5 +894,68 @@ api_version = "1"
         assert!(keys.contains(&"plugins/v1/packages/com.arke.sample/1.0.0/com.arke.sample-1.0.0.xarke-plugin"));
         assert!(keys.contains(&"plugins/v1/packages/com.arke.sample/1.0.0/com.arke.sample-1.0.0.xarke-plugin.sha256"));
         assert!(!keys.iter().any(|key| key.ends_with(".xarke-plugin.minisig")));
+    }
+
+    /// 纯数据插件（主题 / 图标包）：无需 plugin.wasm 即可校验与打包，坏资产被拒绝。
+    #[test]
+    fn validates_and_packs_data_only_plugins() {
+        let tmp = tempfile::tempdir().unwrap();
+        let theme = tmp.path().join("theme");
+        std::fs::create_dir_all(theme.join("assets")).unwrap();
+        std::fs::write(
+            theme.join(MANIFEST_FILE),
+            MANIFEST.replace("api_version = \"1\"", "api_version = \"1\"
+kind = \"theme\""),
+        )
+        .unwrap();
+        std::fs::write(
+            theme.join("assets/theme.json"),
+            r##"{"light":{"surface":"#ffffff","ink":"#111111","signal":"#0b5fd0","on_signal":"#ffffff"}}"##,
+        )
+        .unwrap();
+        assert!(validate_plugin_dir(&theme).unwrap().is_data_only());
+        assert!(!theme.join(WASM_FILE).exists());
+
+        // 打包：zip 只含 plugin.toml 与 assets/**，没有 plugin.wasm。
+        let out = tmp.path().join("out");
+        let pkg = pack_plugin(&theme, Some(&out)).unwrap();
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&pkg).unwrap()).unwrap();
+        let mut names: Vec<String> = Vec::new();
+        for index in 0..archive.len() {
+            names.push(archive.by_index(index).unwrap().name().unwrap().into_owned());
+        }
+        names.sort();
+        assert_eq!(
+            names,
+            vec!["assets/theme.json".to_owned(), "plugin.toml".to_owned()]
+        );
+
+        // 损坏的主题资产（缺必需令牌 / 对比度不足）被拒绝。
+        std::fs::write(theme.join("assets/theme.json"), "{}").unwrap();
+        assert!(validate_plugin_dir(&theme).is_err());
+
+        // 图标包：合法映射通过，恶意 SVG 条目在加载时被忽略（不算清单校验失败）。
+        let pack = tmp.path().join("pack");
+        std::fs::create_dir_all(pack.join("assets/icons")).unwrap();
+        std::fs::write(
+            pack.join(MANIFEST_FILE),
+            MANIFEST.replace("api_version = \"1\"", "api_version = \"1\"
+kind = \"icon-pack\""),
+        )
+        .unwrap();
+        std::fs::write(
+            pack.join("assets/icons.json"),
+            r#"{"extensions":{"rs":"icons/rust.svg"}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            pack.join("assets/icons/rust.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><path d=\"M0 0h16v16H0z\"/></svg>",
+        )
+        .unwrap();
+        assert!(validate_plugin_dir(&pack).unwrap().is_data_only());
+        // 缺少 assets/icons.json 的图标包被拒绝。
+        std::fs::remove_file(pack.join("assets/icons.json")).unwrap();
+        assert!(validate_plugin_dir(&pack).is_err());
     }
 }

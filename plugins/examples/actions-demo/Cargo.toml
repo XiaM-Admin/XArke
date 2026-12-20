@@ -1,0 +1,17 @@
+[package]
+name = "example-actions-demo"
+description = "Example Arke plugin: action with a declarative form"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+arke-plugin-sdk = { path = "../../../crates/plugin-sdk" }
+
+[lints]
+workspace = true

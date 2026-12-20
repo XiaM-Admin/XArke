@@ -29,6 +29,8 @@ pub const COLUMNS_INTERFACE: &str = "arke:plugin/columns@1.0.0";
 pub const SEARCH_INTERFACE: &str = "arke:plugin/search@1.0.0";
 /// `ui` 接口的组件导出名。
 pub const UI_INTERFACE: &str = "arke:plugin/ui@1.0.0";
+/// `hooks` 接口的组件导出名。
+pub const HOOKS_INTERFACE: &str = "arke:plugin/hooks@1.0.0";
 
 /// 搜索提供者查询的默认超时（500 ms）。
 pub const SEARCH_QUERY_TIMEOUT: Duration = Duration::from_millis(500);
@@ -36,6 +38,8 @@ pub const SEARCH_QUERY_TIMEOUT: Duration = Duration::from_millis(500);
 pub const EXTRACT_TEXT_TIMEOUT: Duration = Duration::from_secs(1);
 /// 侧边面板单次调用（`render-panel` / `handle-event`）的默认超时（2 秒）。
 pub const UI_CALL_TIMEOUT: Duration = Duration::from_secs(2);
+/// 生命周期钩子单次调用的超时（1 秒）。
+pub const HOOK_CALL_TIMEOUT: Duration = Duration::from_secs(1);
 /// 文本抽取允许的最大输出字节数（4 MiB）。
 pub const MAX_EXTRACT_TEXT_BYTES: usize = 4 * 1024 * 1024;
 
@@ -802,6 +806,27 @@ impl LoadedPlugin {
         crate::ui::parse_ui_response(&text)
     }
 
+    /// 调用 `arke:plugin/hooks@1.0.0` 的 `on-event` 导出（无返回值）。
+    ///
+    /// `event_json` 为事件名与细节的 JSON 文本；钩子调用失败由调用方记录日志并计入熔断。
+    pub fn on_event(
+        &self,
+        event_json: &str,
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<&Arc<AtomicBool>>,
+    ) -> PluginResult<()> {
+        let params = vec![Val::String(event_json.to_owned())];
+        self.invoke_export_unit(
+            HOOKS_INTERFACE,
+            "on-event",
+            params,
+            cap,
+            timeout,
+            cancel.cloned(),
+        )
+    }
+
     /// 调用可选导出接口中的函数；缺失导出返回 [`PluginError::MissingExport`]。
     fn invoke_export(
         &self,
@@ -812,13 +837,34 @@ impl LoadedPlugin {
         timeout: Duration,
         cancel: Option<Arc<AtomicBool>>,
     ) -> PluginResult<Val> {
-        let result = self.invoke_export_inner(interface, function, &params, cap, timeout, cancel);
+        let result =
+            self.invoke_export_inner(interface, function, &params, cap, timeout, cancel, 1);
         match &result {
             Ok(_) => self.breaker.record_success(),
             Err(PluginError::MissingExport(_)) => {}
             Err(_) => self.breaker.record_failure(),
         }
-        result
+        result.map(|values| values.into_iter().next().unwrap_or(Val::Bool(false)))
+    }
+
+    /// 调用无返回值的可选导出函数；成功不产出值，失败同样计入熔断。
+    fn invoke_export_unit(
+        &self,
+        interface: &str,
+        function: &str,
+        params: Vec<Val>,
+        cap: &ScopedCap,
+        timeout: Duration,
+        cancel: Option<Arc<AtomicBool>>,
+    ) -> PluginResult<()> {
+        let result =
+            self.invoke_export_inner(interface, function, &params, cap, timeout, cancel, 0);
+        match &result {
+            Ok(_) => self.breaker.record_success(),
+            Err(PluginError::MissingExport(_)) => {}
+            Err(_) => self.breaker.record_failure(),
+        }
+        result.map(|_| ())
     }
 
     fn invoke_export_inner(
@@ -829,7 +875,8 @@ impl LoadedPlugin {
         cap: &ScopedCap,
         timeout: Duration,
         cancel: Option<Arc<AtomicBool>>,
-    ) -> PluginResult<Val> {
+        result_count: usize,
+    ) -> PluginResult<Vec<Val>> {
         let (mut store, _context, flags) = self.prepare_call(cap, timeout, cancel)?;
         let linker = self.new_linker()?;
         let instance = match linker.instantiate(&mut store, &self.component) {
@@ -847,10 +894,11 @@ impl LoadedPlugin {
         let func = instance
             .get_func(&mut store, func_idx)
             .ok_or_else(|| PluginError::MissingExport(format!("{interface}#{function}")))?;
-        let mut results = [Val::Bool(false)];
+        // 结果槽预填占位值（lift 会覆盖）；无返回值导出用空切片。
+        let mut results: Vec<Val> = vec![Val::Bool(false); result_count];
         func.call(&mut store, params, &mut results)
             .map_err(|e| flags.map_trap(e))?;
-        Ok(results.into_iter().next().unwrap_or(Val::Bool(false)))
+        Ok(results)
     }
 
     /// 依据清单权限计算本次调用的线性内存上限。

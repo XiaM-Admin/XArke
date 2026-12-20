@@ -1628,6 +1628,7 @@ impl Workspace {
             theme_body(s, &page.radios[0], keys(&page.radios[0])),
             cx,
         )];
+        appearance.extend(plugin_theme_card(s, cx));
         appearance.extend(material);
         appearance.extend([
             expander(
@@ -3735,6 +3736,94 @@ pub(super) fn tile_with(
 /// Theme options: light, dark, and follow Windows (half light, half dark).
 fn theme_body(s: &Settings, focus: &FocusHandle, held: Held) -> AnyElement {
     theme_tiles(s, focus, held, THEME_TILE)
+}
+
+/// 插件主题包卡片：有已启用的主题包插件时出现在「外观」里，可选默认主题或任一插件主题。
+fn plugin_theme_card(s: &Settings, cx: &App) -> Option<AnyElement> {
+    let choices = crate::plugin_theme::theme_choices(cx);
+    if choices.is_empty() {
+        return None;
+    }
+    let mut rows = Vec::new();
+    rows.push(plugin_theme_row(
+        0,
+        t!("settings.plugin_theme_default").into_owned(),
+        None,
+        s.plugin_theme.is_none(),
+    ));
+    for (ix, choice) in choices.iter().enumerate() {
+        rows.push(plugin_theme_row(
+            ix + 1,
+            choice.name.clone(),
+            Some(choice.plugin_id.clone()),
+            s.plugin_theme.as_deref() == Some(choice.plugin_id.as_str()),
+        ));
+    }
+    let controls = div()
+        .flex()
+        .flex_col()
+        .gap(theme::s_4())
+        .w(theme::scaled_px(200.))
+        .children(rows);
+    Some(card(
+        Icon::Theme,
+        t!("settings.plugin_themes"),
+        Some(t!("settings.plugin_themes_desc")),
+        controls.into_any_element(),
+    ))
+}
+
+/// 插件主题列表中的一行（单选按钮语义，点击写入 `Settings::plugin_theme`）。
+fn plugin_theme_row(
+    ix: usize,
+    label: String,
+    value: Option<String>,
+    selected: bool,
+) -> AnyElement {
+    div()
+        .id(("plugin-theme", ix))
+        .debug_selector(move || format!("plugin-theme-{ix}"))
+        .a11y_lazy(gpui::Role::RadioButton, || label.clone())
+        .aria_toggled(crate::a11y::toggled(selected))
+        .h(theme::h_row())
+        .px(theme::s_12())
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(theme::s_8())
+        .rounded(theme::r_8())
+        .border_1()
+        .cursor_pointer()
+        .text_color(theme::text())
+        .text_size(theme::fs_13())
+        .when(selected, |d| {
+            d.border_color(theme::signal()).bg(theme::selection())
+        })
+        .when(!selected, |d| {
+            d.border_color(theme::line()).hover(|s| s.bg(theme::wash()))
+        })
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .when(selected, |d| d.font_weight(theme::FW_STRONG))
+                .child(label),
+        )
+        .when(selected, |d| {
+            d.child(
+                div()
+                    .flex_none()
+                    .text_color(theme::signal())
+                    .child("\u{2713}"),
+            )
+        })
+        .on_click(move |_, _, cx| {
+            let value = value.clone();
+            set(cx, move |st| st.plugin_theme = value);
+        })
+        .into_any_element()
 }
 
 /// The theme tiles at `size` (preview width and height), which the setup guide draws smaller.

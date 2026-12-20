@@ -1,0 +1,20 @@
+[plugin]
+id = "example.hooks-demo"
+name = "Hooks Demo"
+version = "1.0.0"
+description = "Logs file and navigation lifecycle events"
+author = "Arke"
+api_version = "1"
+
+[permissions]
+hooks = true
+
+[contributions]
+hooks = [
+  "on_startup",
+  "on_dir_changed",
+  "on_files_created",
+  "on_files_renamed",
+  "on_files_deleted",
+  "on_files_copied",
+]

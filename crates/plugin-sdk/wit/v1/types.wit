@@ -1,0 +1,73 @@
+package arke:plugin@1.0.0;
+
+/// Arke 插件公共类型集合。
+interface types {
+    /// 日志级别。
+    enum log-level {
+        trace,
+        debug,
+        info,
+        warn,
+        error,
+    }
+
+    /// 插件 `init` 成功返回的结构化结果。
+    record init-result {
+        /// 插件展示名。
+        name: string,
+        /// 插件版本。
+        version: string,
+    }
+
+    /// 单个文件的只读引用，用于动作、预览与列求值。
+    record file-ref {
+        /// 绝对路径。
+        path: string,
+        /// 显示名（文件名）。
+        name: string,
+        /// 文件大小（字节）。
+        size: u64,
+        /// 修改时间（Unix 秒）。
+        mtime: u64,
+        /// 是否为目录。
+        is-dir: bool,
+    }
+
+    /// 宿主侧结构化错误码，跨接口复用。
+    enum plugin-error {
+        invalid-argument,
+        permission-denied,
+        not-found,
+        io,
+        timeout,
+        unsupported,
+    }
+
+    /// 插件可声明的能力集合。
+    flags permission {
+        fs-read-selected,
+        fs-write-selected,
+        fs-create-sibling,
+        fs-read-dir,
+        clipboard,
+        notify,
+        storage,
+        high-memory,
+    }
+
+    /// 声明式参数表单字段。
+    record form-field {
+        id: string,
+        label: string,
+        kind: string,
+        required: bool,
+        default: option<string>,
+    }
+
+    /// 一次进度更新。
+    record progress-update {
+        task-id: string,
+        percent: u32,
+        label: string,
+    }
+}

@@ -1,0 +1,8 @@
+[plugin]
+id = "example.theme-ocean"
+name = "Ocean"
+version = "1.0.0"
+description = "A cool blue light/dark theme pack (no plugin.wasm)"
+author = "Arke"
+api_version = "1"
+kind = "theme"

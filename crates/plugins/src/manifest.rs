@@ -12,6 +12,37 @@ const MAX_ID_LEN: usize = 64;
 const MAX_NAME_LEN: usize = 64;
 /// 宿主当前支持的 WIT 契约版本。
 pub const API_VERSION: &str = "1";
+/// 插件可订阅的全部生命周期钩子事件名（白名单，按声明顺序展示）。
+pub const HOOK_EVENTS: &[&str] = &[
+    "on_startup",
+    "on_dir_changed",
+    "on_selection_changed",
+    "on_files_created",
+    "on_files_renamed",
+    "on_files_deleted",
+    "on_files_copied",
+];
+
+/// 插件包类型：逻辑插件需要 `plugin.wasm`，主题 / 图标包为纯数据插件。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PluginKind {
+    /// 可执行组件插件（默认）。
+    #[default]
+    Logic,
+    /// 纯数据主题包：`assets/theme.json`，无需 `plugin.wasm`。
+    Theme,
+    /// 纯数据文件图标包：`assets/icons.json` + `assets/icons/*.svg`，无需 `plugin.wasm`。
+    IconPack,
+}
+
+impl PluginKind {
+    /// 是否为纯数据插件（不需要可执行组件）。
+    #[must_use]
+    pub const fn is_data_only(self) -> bool {
+        !matches!(self, Self::Logic)
+    }
+}
 
 /// 一个完整解析后的插件清单（`plugin.toml`）。
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -42,7 +73,24 @@ impl Manifest {
         self.plugin.validate_version()?;
         self.permissions.validate()?;
         self.contributions.validate()?;
+        if !self.contributions.hooks.is_empty() && !self.permissions.hooks {
+            return Err(PluginError::Manifest(
+                "声明 hooks 贡献点必须开启 permissions.hooks".to_owned(),
+            ));
+        }
         Ok(())
+    }
+
+    /// 插件包类型。
+    #[must_use]
+    pub const fn kind(&self) -> PluginKind {
+        self.plugin.kind
+    }
+
+    /// 是否为纯数据插件（主题 / 图标包，不需要 `plugin.wasm`）。
+    #[must_use]
+    pub const fn is_data_only(&self) -> bool {
+        self.plugin.kind.is_data_only()
     }
 
     /// 返回清单声明的是否为预发布版本（用于开发者模式豁免）。
@@ -72,6 +120,9 @@ pub struct PluginMeta {
     pub author: String,
     /// 宿主 WIT 契约版本，当前仅支持 `1`。
     pub api_version: String,
+    /// 插件包类型，缺省为可执行逻辑插件。
+    #[serde(default)]
+    pub kind: PluginKind,
 }
 
 impl PluginMeta {
@@ -174,6 +225,9 @@ pub struct Permissions {
     /// 允许更大的内存配额（从 128 MiB 提升到 512 MiB）。
     #[serde(default)]
     pub high_memory: bool,
+    /// 允许订阅文件 / 导航生命周期事件钩子（`contributions.hooks`）。
+    #[serde(default)]
+    pub hooks: bool,
 }
 
 impl Permissions {
@@ -368,6 +422,21 @@ impl Contributions {
                         ui.id
                     )));
                 }
+            }
+        }
+        // 生命周期钩子：事件名必须在白名单内且不重复。
+        let mut seen_hooks = std::collections::BTreeSet::new();
+        for event in &self.hooks {
+            if !HOOK_EVENTS.contains(&event.as_str()) {
+                return Err(PluginError::Manifest(format!(
+                    "钩子事件 `{event}` 不在白名单内（可选：{}）",
+                    HOOK_EVENTS.join(" / ")
+                )));
+            }
+            if !seen_hooks.insert(event.as_str()) {
+                return Err(PluginError::Manifest(format!(
+                    "钩子事件 `{event}` 重复声明"
+                )));
             }
         }
         Ok(())
@@ -1269,5 +1338,69 @@ extensions = [".cadx", "CADX"]
             )),
             Err(PluginError::Manifest(_))
         ));
+    }
+
+    /// 钩子贡献点：事件名必须在白名单内、不可重复，且必须开启 `permissions.hooks`。
+    #[test]
+    fn hooks_declarations_are_validated_against_whitelist_and_permission() {
+        let toml = |perms: &str, hooks: &str| {
+            format!(
+                "[plugin]\nid = \"com.arke.hook\"\nname = \"Hook\"\nversion = \"1.0.0\"\napi_version = \"1\"\n\
+                 {perms}\n[contributions]\nhooks = {hooks}\n"
+            )
+        };
+        let ok = Manifest::from_toml_str(&toml(
+            "[permissions]\nhooks = true",
+            "[\"on_startup\", \"on_files_copied\"]",
+        ))
+        .expect("valid hooks manifest");
+        assert_eq!(ok.contributions.hooks.len(), 2);
+        assert!(ok.permissions.hooks);
+        assert!(!ok.is_data_only());
+        // 未开启权限却被声明：校验失败。
+        assert!(matches!(
+            Manifest::from_toml_str(&toml("", "[\"on_startup\"]")),
+            Err(PluginError::Manifest(_))
+        ));
+        // 非白名单事件。
+        assert!(matches!(
+            Manifest::from_toml_str(&toml(
+                "[permissions]\nhooks = true",
+                "[\"on_launch\"]"
+            )),
+            Err(PluginError::Manifest(_))
+        ));
+        // 重复事件。
+        assert!(matches!(
+            Manifest::from_toml_str(&toml(
+                "[permissions]\nhooks = true",
+                "[\"on_startup\", \"on_startup\"]"
+            )),
+            Err(PluginError::Manifest(_))
+        ));
+    }
+
+    /// 纯数据插件类型：缺省为逻辑插件，`theme` / `icon-pack` 解析并标记为免 wasm。
+    #[test]
+    fn plugin_kind_defaults_to_logic_and_parses_data_only_kinds() {
+        let base = "[plugin]\nid = \"com.arke.theme\"\nname = \"T\"\nversion = \"1.0.0\"\napi_version = \"1\"\n";
+        let logic = Manifest::from_toml_str(base).expect("logic");
+        assert_eq!(logic.kind(), PluginKind::Logic);
+        assert!(!logic.is_data_only());
+        let theme = Manifest::from_toml_str(&format!("{base}kind = \"theme\"\n")).expect("theme");
+        assert_eq!(theme.kind(), PluginKind::Theme);
+        assert!(theme.is_data_only());
+        let pack =
+            Manifest::from_toml_str(&format!("{base}kind = \"icon-pack\"\n")).expect("icon-pack");
+        assert_eq!(pack.kind(), PluginKind::IconPack);
+        assert!(pack.is_data_only());
+        // 未知类型拒绝。
+        assert!(Manifest::from_toml_str(&format!("{base}kind = \"widget\"\n")).is_err());
+        // 旧清单（没有 hooks 权限字段）仍可读且默认为 false。
+        let old = Manifest::from_toml_str(
+            "[plugin]\nid = \"com.arke.old\"\nname = \"Old\"\nversion = \"1.0.0\"\napi_version = \"1\"\n[permissions]\nnotify = true\n",
+        )
+        .expect("old manifest");
+        assert!(!old.permissions.hooks);
     }
 }

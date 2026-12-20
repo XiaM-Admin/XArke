@@ -953,6 +953,8 @@ pub(crate) struct Explorer {
     link_targets: details::LinkTargets,
     /// Plugin-contributed Details columns, badges, cell cache and async batches.
     plugin_columns: plugin_columns::PluginColumns,
+    /// 生命周期钩子观察状态：上次渲染的目录与选区签名（变化时异步投递事件）。
+    pub(crate) plugin_hooks: crate::plugin_hooks::ExplorerHookState,
     /// Alt-drop with the menu still open: files to drop and destination.
     pub(crate) pending_drop: Option<(Vec<PathBuf>, PathBuf)>,
     /// Right button down on an item, not yet a drag (see `explorer_dnd.rs`).
@@ -1592,6 +1594,7 @@ impl Explorer {
             view_column_drag: None,
             link_targets: details::LinkTargets::default(),
             plugin_columns: plugin_columns::PluginColumns::default(),
+            plugin_hooks: crate::plugin_hooks::ExplorerHookState::default(),
             pending_drop: None,
             right_press: None,
             group_rows: settings.read(cx).settings.group_rows,

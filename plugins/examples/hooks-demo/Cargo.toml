@@ -1,0 +1,17 @@
+[package]
+name = "example-hooks-demo"
+description = "Example Arke plugin: lifecycle event hooks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+arke-plugin-sdk = { path = "../../../crates/plugin-sdk" }
+
+[lints]
+workspace = true
