@@ -735,6 +735,15 @@ fn app_main(mut args: Args) {
             },
             cx,
         );
+        // Cloud plugins: store under %LOCALAPPDATA%\Xarke\plugins; benchmarks keep it in memory only
+        plugins::PluginService::init(
+            if bench.is_some() {
+                None
+            } else {
+                paths::local_file("plugins")
+            },
+            cx,
+        );
         follow_language_setting(&store, cx);
         follow_update_route(&store, cx);
         let remotes = remote_shell::start(&store, cx);

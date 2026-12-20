@@ -712,6 +712,40 @@ impl TableTime {
     }
 }
 
+/// `#[serde(default = ...)]` 的布尔真值，供 [`PluginSourceConfig::enabled`] 使用。
+const fn default_true() -> bool {
+    true
+}
+
+/// 一个自定义第三方插件分发源（`settings.json` 的 `plugin_sources` 条目）。
+///
+/// 官方 R2 源始终可用且不落在此列表中；这里只存用户手动添加的第三方源。
+/// 空字段按默认值读取，旧文件无此 key 也能加载。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct PluginSourceConfig {
+    /// 在设置页展示的名称。
+    pub(crate) name: String,
+    /// 索引根地址（不含 `registry.json`），要求 HTTPS。
+    pub(crate) base_url: String,
+    /// 可选 minisign 公钥集合；为空表示该源未签名，安装时二次确认并标记风险。
+    pub(crate) public_keys: Vec<String>,
+    /// 是否启用该源。
+    #[serde(default = "default_true")]
+    pub(crate) enabled: bool,
+}
+
+impl Default for PluginSourceConfig {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            base_url: String::new(),
+            public_keys: Vec::new(),
+            enabled: true,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 #[allow(
@@ -964,6 +998,10 @@ pub(crate) struct Settings {
     /// Built-in plugins turned off (`plugins::PluginId::key`). Empty means every plugin is on;
     /// unknown keys are kept as they are, so files from other versions still load.
     pub(crate) plugins_disabled: Vec<String>,
+    /// 用户手动添加的第三方插件源（`plugin_sources`），官方源不在其中。
+    pub(crate) plugin_sources: Vec<PluginSourceConfig>,
+    /// 插件开发者模式：允许挂载本地开发目录并热重载（见 `plugins::PluginService`）。
+    pub(crate) plugin_dev_mode: bool,
     /// Arke context menu entries in the order dragged to in Settings › Context menu (keys from
     /// `menu_order::DEFAULT`), empty for the built-in order. Unknown keys are ignored and missing
     /// entries keep their built-in place, so files from other versions still load (#263).
@@ -1146,6 +1184,8 @@ impl Default for Settings {
             tray_icon: true,
             menu_hidden: Vec::new(),
             plugins_disabled: Vec::new(),
+            plugin_sources: Vec::new(),
+            plugin_dev_mode: false,
             menu_order: Vec::new(),
             menu_pinned: Vec::new(),
             menu_pin_owners: std::collections::BTreeMap::new(),
@@ -2160,6 +2200,43 @@ mod tests {
         bytes.extend_from_slice(br#"{"global_search": true, "show_hidden": true}"#);
         let s = parse_settings(&bytes, Path::new("settings.json")).unwrap();
         assert!(s.global_search && s.show_hidden);
+    }
+
+    /// 第三方插件源与开发者模式：默认空/关，旧文件可加载，双路径往返与未知 key 保留。
+    #[test]
+    fn plugin_sources_and_dev_mode_round_trip() {
+        let defaults = Settings::default();
+        assert!(defaults.plugin_sources.is_empty());
+        assert!(!defaults.plugin_dev_mode);
+
+        // 旧 settings.json 没有这些 key：仍以默认值加载。
+        let old = parse_settings(b"{}", Path::new("settings.json")).unwrap();
+        assert!(old.plugin_sources.is_empty());
+        assert!(!old.plugin_dev_mode);
+
+        let s = Settings {
+            plugin_sources: vec![PluginSourceConfig {
+                name: "example".to_owned(),
+                base_url: "https://plugins.example.com/v1".to_owned(),
+                public_keys: vec!["RW-test".to_owned()],
+                enabled: true,
+            }],
+            plugin_dev_mode: true,
+            ..Settings::default()
+        };
+
+        // 导出/导入双路径都保留新字段。
+        let exported = export_json(&s).unwrap();
+        let imported = parse_export(&exported).unwrap();
+        assert_eq!(imported.plugin_sources, s.plugin_sources);
+        assert!(imported.plugin_dev_mode);
+
+        // 旧文件的条目缺省字段按默认读取，未知顶层 key 仍保留在 `other`。
+        let raw = br#"{"plugin_sources":[{"name":"n","base_url":"https://x/v1"}],"future_key":true}"#;
+        let loaded = parse_settings(raw, Path::new("settings.json")).unwrap();
+        assert_eq!(loaded.plugin_sources.len(), 1);
+        assert!(loaded.plugin_sources[0].enabled, "缺省 enabled 应为 true");
+        assert!(loaded.other.contains_key("future_key"));
     }
 
     /// Off unless the user picks something: a double click on empty space does nothing by default.

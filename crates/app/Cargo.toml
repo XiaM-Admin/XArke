@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 arke-core.workspace = true
+arke-plugins.workspace = true
 arke-remote.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true

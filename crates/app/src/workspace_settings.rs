@@ -149,6 +149,15 @@ pub(super) struct SettingsPage {
     slider_drag: std::rc::Rc<std::cell::Cell<bool>>,
     /// "Remove Arke from this PC" confirmation, when open.
     pub(super) uninstall: Option<super::uninstall_page::UninstallAsk>,
+    /// Settings › Plugins: selected tab (built-in / installed / market).
+    pub(super) plugin_tab: super::plugins_page::PluginTab,
+    /// Settings › Plugins: the filter box over the plugin lists.
+    pub(super) plugin_search: Entity<TextInput>,
+    _plugin_search: Subscription,
+    /// The open plugin dialog (consent, sources, uninstall), drawn over the settings page.
+    pub(super) plugin_dialog: Option<super::plugin_dialogs::PluginDialog>,
+    /// Last install / import / refresh error shown above the plugin lists.
+    pub(super) plugin_notice: Option<String>,
     /// The search box in the title bar and what it found (#400).
     search: search::Search,
 }
@@ -178,6 +187,10 @@ pub(super) enum Browse {
     ImportSettings,
     /// An offline capability pack (zip) for the engine that needs it.
     PackArchive(crate::packs::PackId),
+    /// An offline plugin package (`.xarke-plugin`), sideloaded without a signature check.
+    PluginPackage,
+    /// A local plugin development folder to mount (developer mode, hot reload).
+    PluginDevDir,
 }
 
 impl Browse {
@@ -211,13 +224,29 @@ impl Browse {
                 "*.zip",
                 downloads,
             ),
+            Self::PluginPackage => (
+                t!("plugins.load_local_title"),
+                t!("plugins.load_local_filter"),
+                "*.xarke-plugin",
+                downloads,
+            ),
+            Self::PluginDevDir => (
+                t!("plugins.dev_dir_title"),
+                t!("plugins.dev_dir_filter"),
+                "*.*",
+                None,
+            ),
+        };
+        let target = match self {
+            Self::PluginDevDir => crate::shell::PickTarget::Folders,
+            _ => crate::shell::PickTarget::SingleFile,
         };
         crate::shell::PickRequest {
             title: title.into_owned(),
             filter_name: filter_name.into_owned(),
             patterns: patterns.to_owned(),
             folder,
-            target: crate::shell::PickTarget::SingleFile,
+            target,
         }
     }
 }
@@ -479,6 +508,22 @@ impl Workspace {
             let _ = this.update(cx, |_, cx| cx.notify());
         })
         .detach();
+        let plugin_search = cx.new(|cx| {
+            TextInput::new(t!("plugins.search_placeholder").to_string(), cx).key_stop()
+        });
+        let plugin_search_sub = cx.subscribe_in(
+            &plugin_search,
+            window,
+            |_this: &mut Self,
+             _input: &Entity<TextInput>,
+             event: &InputEvent,
+             _window: &mut Window,
+             cx: &mut Context<Self>| {
+                if *event == InputEvent::Changed {
+                    cx.notify();
+                }
+            },
+        );
         self.settings_panel = Some(SettingsPage {
             focus,
             nav_focus: stop_handle(cx),
@@ -521,6 +566,11 @@ impl Workspace {
             backdrop: None,
             slider_drag: std::rc::Rc::default(),
             uninstall: None,
+            plugin_tab: super::plugins_page::PluginTab::default(),
+            plugin_search,
+            _plugin_search: plugin_search_sub,
+            plugin_dialog: None,
+            plugin_notice: None,
             search,
         });
         self.sync_backdrop_thumb(cx);
@@ -617,11 +667,13 @@ impl Workspace {
         crate::explorer::spawn_thread("pick-file", move || {
             let _ = tx.send(shell.pick_file(&request, owner));
         });
-        cx.spawn(async move |this, cx| match rx.recv_async().await {
+        cx.spawn_in(window, async move |this, cx| match rx.recv_async().await {
             Ok(Ok(paths)) => {
                 // Browse buttons pick one file; the extra ones of a multi-select are dropped.
                 if let Some(path) = paths.into_iter().next() {
-                    let _ = this.update(cx, |_, cx| Self::picked(what, path, cx));
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.picked(what, path, window, cx);
+                    });
                 }
             }
             Ok(Err(err)) => log::warn!("file dialog failed: {err}"),
@@ -630,7 +682,13 @@ impl Workspace {
         .detach();
     }
 
-    fn picked(what: Browse, path: PathBuf, cx: &mut Context<Self>) {
+    fn picked(
+        &mut self,
+        what: Browse,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match what {
             Browse::BackgroundImage => set(cx, |s| s.background_image = Some(path)),
             Browse::OpenWithProgram => set(cx, |s| {
@@ -640,6 +698,8 @@ impl Workspace {
             }),
             Browse::ImportSettings => Self::import_settings(path, cx),
             Browse::PackArchive(id) => Self::install_pack(id, path, cx),
+            Browse::PluginPackage => self.import_plugin_package(path, window, cx),
+            Browse::PluginDevDir => self.import_plugin_dev_dir(path, window, cx),
         }
         cx.notify();
     }
@@ -1462,7 +1522,8 @@ impl Workspace {
                             page.scroll.clone(),
                             Rc::clone(&page.scrollbar_drag),
                         ))
-                        .children(self.render_uninstall_dialog(cx)),
+                        .children(self.render_uninstall_dialog(cx))
+                        .children(self.render_plugin_dialog(window, cx)),
                 )
                 .into_any_element(),
         )
@@ -2239,7 +2300,7 @@ impl Workspace {
         search::page(SHORTCUTS);
         let shortcuts = super::shortcuts::section(&s.shortcuts, &page.shortcuts, window, cx);
         search::page(PLUGINS);
-        let plugins = super::plugins_page::section(s);
+        let plugins = super::plugins_page::section(s, page, window, cx);
         vec![
             (t!("settings.appearance"), Icon::Theme, appearance),
             (t!("settings.files"), Icon::FileExt, files),

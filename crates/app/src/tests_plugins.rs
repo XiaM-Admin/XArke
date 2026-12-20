@@ -532,3 +532,274 @@ fn convert_image_menu_and_command_follow_the_plugin(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(shows(cx), "shown again once the hide switch is off");
 }
+
+// ───────────────────────── Cloud plugin platform ─────────────────────────
+
+/// 打开设置并切到「插件」分类。
+fn open_plugins_settings(ws: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    ws.update(cx, |ws, cx| {
+        ws.settings_category_for_test(&t!("settings.plugins"), cx);
+    });
+    cx.run_until_parked();
+}
+
+/// 一个最小 `.xarke-plugin` 包（plugin.toml + 占位 plugin.wasm）。
+fn plugin_package_bytes(id: &str, version: &str) -> Vec<u8> {
+    use std::io::Write as _;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    zip.start_file("plugin.toml", opts).unwrap();
+    let manifest = format!(
+        "[plugin]\nid = \"{id}\"\nname = \"Sample\"\nversion = \"{version}\"\napi_version = \"1\"\n\n[permissions]\nstorage = true\nnotify = true\n"
+    );
+    zip.write_all(manifest.as_bytes()).unwrap();
+    zip.start_file("plugin.wasm", opts).unwrap();
+    zip.write_all(b"\0asm").unwrap();
+    zip.finish().unwrap().into_inner()
+}
+
+#[gpui::test]
+fn settings_plugins_page_has_tabs_and_actions(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\s", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\s");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\s"));
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(700.)));
+    open_plugins_settings(&ws, cx);
+    for id in [
+        "plugin-tab-builtin",
+        "plugin-tab-installed",
+        "plugin-tab-market",
+        "plugin-load-local",
+        "plugin-manage-sources",
+    ] {
+        assert!(cx.debug_bounds(id).is_some(), "{id} is drawn");
+    }
+    let bounds = cx
+        .debug_bounds("plugin-tab-installed")
+        .expect("installed tab");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("plugin-video_preview").is_none(),
+        "built-in switches are on the built-in tab only"
+    );
+    let bounds = cx.debug_bounds("plugin-tab-market").expect("market tab");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("plugin-refresh").is_some());
+    let bounds = cx.debug_bounds("plugin-tab-builtin").expect("builtin tab");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("plugin-video_preview").is_some());
+}
+
+#[gpui::test]
+fn plugin_sources_dialog_adds_toggles_and_removes_sources(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\s", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\s");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\s"));
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(700.)));
+    open_plugins_settings(&ws, cx);
+
+    let bounds = cx
+        .debug_bounds("plugin-manage-sources")
+        .expect("sources button");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        ws.read_with(cx, |ws, _| ws.plugin_dialog_kind_for_test()),
+        Some("sources")
+    );
+    assert!(cx.debug_bounds("plugin-sources-dialog").is_some());
+
+    // 空名字：被拒，错误留在对话框里。
+    let bounds = cx.debug_bounds("plugin-source-add").expect("add button");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(settings(cx).plugin_sources.is_empty());
+    assert_eq!(
+        ws.read_with(cx, |ws, _| ws.plugin_dialog_kind_for_test()),
+        Some("sources")
+    );
+
+    let (name, url, key) = ws
+        .read_with(cx, |ws, _| ws.plugin_source_inputs_for_test())
+        .expect("source inputs");
+    name.update(cx, |input, cx| input.set_text("Example", cx));
+    url.update(cx, |input, cx| {
+        input.set_text("https://plugins.example.com/v1/", cx);
+    });
+    // 非 minisign 公钥：被拒。
+    key.update(cx, |input, cx| input.set_text("not-a-key", cx));
+    let bounds = cx.debug_bounds("plugin-source-add").expect("add button");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(settings(cx).plugin_sources.is_empty());
+
+    // 清空公钥（未签名源）：接受，并去掉 URL 尾部斜杠。
+    key.update(cx, |input, cx| input.set_text("", cx));
+    let bounds = cx.debug_bounds("plugin-source-add").expect("add button");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    let s = settings(cx);
+    assert_eq!(s.plugin_sources.len(), 1);
+    assert_eq!(s.plugin_sources[0].name, "Example");
+    assert_eq!(s.plugin_sources[0].base_url, "https://plugins.example.com/v1");
+    assert!(s.plugin_sources[0].enabled);
+    assert!(s.plugin_sources[0].public_keys.is_empty());
+
+    // 切换启用态，再移除。
+    let bounds = cx
+        .debug_bounds("plugin-source-toggle-0")
+        .expect("toggle button");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(!settings(cx).plugin_sources[0].enabled);
+    let bounds = cx
+        .debug_bounds("plugin-source-remove-0")
+        .expect("remove button");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(settings(cx).plugin_sources.is_empty());
+
+    // Esc 关闭对话框，设置页仍在。
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(
+        ws.read_with(cx, |ws, _| ws.plugin_dialog_kind_for_test()),
+        None
+    );
+    assert!(cx.debug_bounds("plugin-tab-builtin").is_some());
+}
+
+#[gpui::test]
+fn plugin_local_package_asks_for_permissions_then_installs_and_uninstalls(
+    cx: &mut TestAppContext,
+) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\s", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\s");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\s"));
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(700.)));
+
+    let tmp = tempfile::tempdir().unwrap();
+    cx.update(|_, cx| {
+        crate::plugins::PluginService::init(Some(tmp.path().to_path_buf()), cx);
+    });
+    let service = cx
+        .update(|_, cx| crate::plugins::PluginService::global(cx))
+        .expect("plugin service");
+    let pkg = tmp.path().join("com.arke.sample-1.0.0.xarke-plugin");
+    std::fs::write(&pkg, plugin_package_bytes("com.arke.sample", "1.0.0")).unwrap();
+    let prepared = service.prepare_local_zip_blocking(&pkg).expect("staged");
+    assert!(prepared.new_permissions.contains(&"storage".to_owned()));
+
+    open_plugins_settings(&ws, cx);
+    ws.update_in(cx, |ws, window, cx| {
+        ws.handle_prepared_install_for_test(prepared, true, window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        ws.read_with(cx, |ws, _| ws.plugin_dialog_kind_for_test()),
+        Some("consent")
+    );
+    assert!(cx.debug_bounds("plugin-consent-dialog").is_some());
+    assert!(cx.debug_bounds("plugin-consent-confirm").is_some());
+
+    // 确认安装：落盘、关闭对话框。
+    let bounds = cx
+        .debug_bounds("plugin-consent-confirm")
+        .expect("confirm button");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        ws.read_with(cx, |ws, _| ws.plugin_dialog_kind_for_test()),
+        None
+    );
+    let installed = service.installed();
+    assert_eq!(installed.len(), 1);
+    assert_eq!(installed[0].id, "com.arke.sample");
+    assert_eq!(installed[0].version, "1.0.0");
+    assert_eq!(installed[0].source, arke_plugins::PluginSource::Local);
+    assert!(installed[0].granted.contains(&"storage".to_owned()));
+
+    // 已安装标签列出启用 / 卸载按钮。
+    let bounds = cx
+        .debug_bounds("plugin-tab-installed")
+        .expect("installed tab");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("plugin-toggle-com.arke.sample").is_some());
+
+    let bounds = cx
+        .debug_bounds("plugin-uninstall-com.arke.sample")
+        .expect("uninstall button");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        ws.read_with(cx, |ws, _| ws.plugin_dialog_kind_for_test()),
+        Some("uninstall")
+    );
+    let bounds = cx
+        .debug_bounds("plugin-uninstall-confirm")
+        .expect("confirm uninstall");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(service.installed().is_empty());
+    assert_eq!(
+        ws.read_with(cx, |ws, _| ws.plugin_dialog_kind_for_test()),
+        None
+    );
+}
+
+#[gpui::test]
+fn plugin_market_tab_lists_entries_with_install_action(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\s", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\s");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\s"));
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(700.)));
+
+    let tmp = tempfile::tempdir().unwrap();
+    cx.update(|_, cx| {
+        crate::plugins::PluginService::init(Some(tmp.path().to_path_buf()), cx);
+    });
+    let service = cx
+        .update(|_, cx| crate::plugins::PluginService::global(cx))
+        .expect("plugin service");
+    service.set_market_for_test(vec![crate::plugins::MarketEntry {
+        plugin: arke_plugins::RegistryPlugin {
+            id: "com.arke.sample".to_owned(),
+            name: "Sample".to_owned(),
+            description: "demo".to_owned(),
+            author: "arke".to_owned(),
+            versions: vec![arke_plugins::RegistryVersion {
+                version: "1.0.0".to_owned(),
+                min_api_version: Some("1".to_owned()),
+                max_api_version: Some("1".to_owned()),
+                package: String::new(),
+                sha256: "a".repeat(64),
+                size: 4,
+            }],
+        },
+        source: arke_plugins::Source::official(&[]),
+    }]);
+
+    open_plugins_settings(&ws, cx);
+    let bounds = cx.debug_bounds("plugin-tab-market").expect("market tab");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("plugin-install-com.arke.sample").is_some(),
+        "the market entry offers an install action"
+    );
+}

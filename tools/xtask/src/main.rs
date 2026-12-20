@@ -28,6 +28,12 @@
 //!                                                 the release workflow signed and published them)
 //! cargo xtask sign-check                          check that MINISIGN_SECRET_KEY is the key whose
 //!                                                 public half Arke has, without releasing
+//! cargo xtask plugin-validate <dir>               check plugin.toml and compile plugin.wasm
+//! cargo xtask plugin-pack <dir> [--out <dir>]     pack a .xarke-plugin zip (+ .sha256)
+//! cargo xtask plugin-sign <pkg.xarke-plugin>      minisign-sign a plugin package (.minisig)
+//! cargo xtask plugin-publish [--dry-run] [--bucket <name>]
+//!                                                 build dist/plugins/v1/registry.json, sign it
+//!                                                 and upload the plugin repository to R2 (cf)
 //! ```
 //!
 //! Both architectures are built unless `--arch` picks one: `arke-<version>.exe` (x64) and
@@ -61,6 +67,7 @@ mod i18n;
     reason = "the reading half is for Arke's What's new page (whats_new.rs)"
 )]
 mod notes;
+mod plugins;
 
 fn root() -> PathBuf {
     // tools/xtask -> workspace root
@@ -989,8 +996,12 @@ fn main() -> ExitCode {
         Some("publish") => cmd_publish(rest),
         Some("mirror") => cmd_mirror(rest),
         Some("sign-check") => cmd_sign_check(),
+        Some("plugin-validate") => plugins::cmd_validate(rest),
+        Some("plugin-pack") => plugins::cmd_pack(rest),
+        Some("plugin-sign") => plugins::cmd_sign(rest),
+        Some("plugin-publish") => plugins::cmd_publish(rest),
         _ => Err(anyhow!(
-            "usage: cargo xtask <change|status|version|release-version|i18n|licenses|vlc-payload|packs|packs-publish|build|publish|mirror|sign-check> ..."
+            "usage: cargo xtask <change|status|version|release-version|i18n|licenses|vlc-payload|packs|packs-publish|build|publish|mirror|sign-check|plugin-validate|plugin-pack|plugin-sign|plugin-publish> ..."
         )),
     };
     match result {

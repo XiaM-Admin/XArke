@@ -5,9 +5,11 @@
 //! * [`manifest`]：`plugin.toml` 清单的解析与静态校验；
 //! * [`sandbox`]：默认拒绝的能力范围、路径防护与资源限额；
 //! * [`runtime`]：引擎、调用级 `Store` 调度、epoch 超时与熔断器；
-//! * [`watcher`]：本地插件目录扫描、加载与热重载。
+//! * [`watcher`]：本地插件目录扫描、加载与热重载；
+//! * [`registry`]：R2 / 第三方源索引拉取、minisign 验签、下载与离线缓存；
+//! * [`store`]：安全解压、事务性安装 / 更新 / 回滚 / 卸载与状态持久化。
 //!
-//! 对上层（`crates/app`）而言，入口是 [`PluginHost`]。
+//! 对上层（`crates/app`）而言，入口是 [`PluginHost`] 与 [`PluginStore`]。
 
 // 由 WIT 契约生成的组件绑定；`bindgen!` 生成的代码不满足本 crate 的中文文档
 // 注释与 `pub` 可达性要求，故整体放宽其 lint。
@@ -20,10 +22,15 @@ mod bindings {
 }
 
 pub mod error;
+pub mod http;
 pub mod manifest;
+pub mod registry;
 pub mod runtime;
 pub mod sandbox;
+pub mod store;
 pub mod watcher;
+
+mod util;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -33,10 +40,16 @@ use std::time::Duration;
 use parking_lot::RwLock;
 
 pub use error::{PluginError, PluginResult};
+pub use http::HttpClient;
+pub use registry::{
+    FetchedIndex, PluginSource, RegistryClient, RegistryIndex, RegistryPlugin, RegistryVersion,
+    Source,
+};
 pub use runtime::{
     CallRecord, CircuitBreaker, InitOutcome, LoadedPlugin, PluginEngine, RuntimeConfig,
 };
 pub use sandbox::ScopedCap;
+pub use store::{permission_names, InstalledPlugin, PluginStore, StagedPackage};
 pub use watcher::{HotWatcher, LocalPluginLoader};
 
 /// 插件宿主门面：持有引擎、本地加载器与插件注册表。

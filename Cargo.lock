@@ -332,6 +332,7 @@ dependencies = [
  "accesskit",
  "arke-core",
  "arke-indexd",
+ "arke-plugins",
  "arke-remote",
  "base64",
  "embed-resource",
@@ -423,10 +424,13 @@ name = "arke-plugins"
 version = "0.47.1"
 dependencies = [
  "log",
+ "minisign",
+ "minisign-verify",
  "notify",
  "parking_lot 0.13.0",
  "semver",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
@@ -434,6 +438,7 @@ dependencies = [
  "wasmtime",
  "wasmtime-wasi",
  "wat",
+ "zip",
 ]
 
 [[package]]
@@ -9574,10 +9579,14 @@ name = "xtask"
 version = "0.47.1"
 dependencies = [
  "anyhow",
+ "arke-plugins",
  "base64",
  "minisign",
+ "semver",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
+ "wat",
  "zip",
 ]
 

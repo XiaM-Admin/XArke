@@ -12,16 +12,20 @@ log.workspace = true
 parking_lot.workspace = true
 thiserror.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 notify.workspace = true
 toml.workspace = true
 semver.workspace = true
+minisign-verify.workspace = true
+zip.workspace = true
 wasmtime.workspace = true
 wasmtime-wasi.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
 wat.workspace = true
+minisign.workspace = true
 
 [lints]
 workspace = true

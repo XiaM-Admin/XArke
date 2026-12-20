@@ -4236,6 +4236,638 @@ plugins.convert_image_desc:
   es: Añadir «Convertir formato» al menú contextual de las imágenes
   pt-BR: Adicionar “Converter formato” ao menu de contexto das imagens
   ja: 画像のコンテキスト メニューに「形式変換」を追加します
+plugins.search_placeholder:
+  en: Search plugins...
+  zh-TW: 搜尋外掛...
+  zh-CN: 搜索插件...
+  de: Plugins suchen...
+  es: Buscar complementos...
+  pt-BR: Pesquisar plugins...
+  ja: プラグインを検索...
+plugins.tab_builtin:
+  en: Built-in
+  zh-TW: 內建功能
+  zh-CN: 内置功能
+  de: Integriert
+  es: Integrados
+  pt-BR: Integrados
+  ja: 組み込み
+plugins.tab_installed:
+  en: Installed
+  zh-TW: 已安裝
+  zh-CN: 已安装
+  de: Installiert
+  es: Instalados
+  pt-BR: Instalados
+  ja: インストール済み
+plugins.tab_market:
+  en: Market
+  zh-TW: 外掛市集
+  zh-CN: 插件市场
+  de: Markt
+  es: Mercado
+  pt-BR: Mercado
+  ja: マーケット
+plugins.load_local:
+  en: Load local...
+  zh-TW: 本機載入...
+  zh-CN: 本地加载...
+  de: Lokal laden...
+  es: Cargar local...
+  pt-BR: Carregar local...
+  ja: ローカルから読み込み...
+plugins.load_local_title:
+  en: Choose a plugin package
+  zh-TW: 選擇外掛套件
+  zh-CN: 选择插件包
+  de: Plugin-Paket auswählen
+  es: Elegir un paquete de complemento
+  pt-BR: Escolher um pacote de plugin
+  ja: プラグインパッケージを選択
+plugins.load_local_filter:
+  en: Arke plugin packages
+  zh-TW: Arke 外掛套件
+  zh-CN: Arke 插件包
+  de: Arke-Plugin-Pakete
+  es: Paquetes de complemento de Arke
+  pt-BR: Pacotes de plugin do Arke
+  ja: Arke プラグインパッケージ
+plugins.manage_sources:
+  en: Sources
+  zh-TW: 來源管理
+  zh-CN: 源管理
+  de: Quellen
+  es: Orígenes
+  pt-BR: Origens
+  ja: ソース管理
+plugins.installed_title:
+  en: Installed cloud and third-party plugins
+  zh-TW: 已安裝的雲端與第三方外掛
+  zh-CN: 已安装的云端与第三方插件
+  de: Installierte Cloud- und Drittanbieter-Plugins
+  es: Complementos instalados de la nube y de terceros
+  pt-BR: Plugins instalados da nuvem e de terceiros
+  ja: インストール済みのクラウド・サードパーティプラグイン
+plugins.market_title:
+  en: Plugin market
+  zh-TW: 外掛市集
+  zh-CN: 插件市场
+  de: Plugin-Markt
+  es: Mercado de complementos
+  pt-BR: Mercado de plugins
+  ja: プラグインマーケット
+plugins.no_match:
+  en: No plugins match the search.
+  zh-TW: 沒有符合搜尋的外掛。
+  zh-CN: 没有匹配搜索的插件。
+  de: Keine Plugins passen zur Suche.
+  es: Ningún complemento coincide con la búsqueda.
+  pt-BR: Nenhum plugin corresponde à pesquisa.
+  ja: 検索に一致するプラグインはありません。
+plugins.installed_empty:
+  en: No cloud or third-party plugins are installed yet. Browse the Market or use “Load local...” to import a .xarke-plugin package.
+  zh-TW: 尚未安裝雲端或第三方外掛。可在「外掛市集」瀏覽，或用「本機載入...」匯入 .xarke-plugin 套件。
+  zh-CN: 尚未安装云端或第三方插件。可在「插件市场」浏览，或用「本地加载...」导入 .xarke-plugin 包。
+  de: Es sind noch keine Cloud- oder Drittanbieter-Plugins installiert. Durchsuche den Markt oder nutze „Lokal laden...“, um ein .xarke-plugin-Paket zu importieren.
+  es: Aún no hay complementos de la nube ni de terceros instalados. Explora el Mercado o usa «Cargar local...» para importar un paquete .xarke-plugin.
+  pt-BR: Nenhum plugin da nuvem ou de terceiros instalado ainda. Navegue pelo Mercado ou use “Carregar local...” para importar um pacote .xarke-plugin.
+  ja: クラウドまたはサードパーティのプラグインはまだインストールされていません。マーケットを見るか、「ローカルから読み込み...」で .xarke-plugin パッケージをインポートしてください。
+plugins.market_empty:
+  en: The market has not been loaded yet. Click “Refresh” to fetch the index from the enabled sources.
+  zh-TW: 外掛市集尚未載入。點擊「重新整理」從已啟用的來源取得索引。
+  zh-CN: 插件市场尚未加载。点击「刷新」从已启用的源获取索引。
+  de: Der Markt wurde noch nicht geladen. Klicke auf „Aktualisieren“, um den Index von den aktivierten Quellen zu laden.
+  es: El mercado aún no se ha cargado. Haz clic en «Actualizar» para obtener el índice de los orígenes habilitados.
+  pt-BR: O mercado ainda não foi carregado. Clique em “Atualizar” para obter o índice das origens habilitadas.
+  ja: マーケットはまだ読み込まれていません。「更新」をクリックして有効なソースからインデックスを取得してください。
+plugins.item_title:
+  en: "%{name} %{version}"
+  zh-TW: "%{name} %{version}"
+  zh-CN: "%{name} %{version}"
+  de: "%{name} %{version}"
+  es: "%{name} %{version}"
+  pt-BR: "%{name} %{version}"
+  ja: "%{name} %{version}"
+plugins.origin_official:
+  en: Official signature
+  zh-TW: 官方簽章
+  zh-CN: 官方签名
+  de: Offizielle Signatur
+  es: Firma oficial
+  pt-BR: Assinatura oficial
+  ja: 公式署名
+plugins.origin_third_party:
+  en: Third-party source
+  zh-TW: 第三方來源
+  zh-CN: 第三方源
+  de: Drittanbieterquelle
+  es: Origen de terceros
+  pt-BR: Origem de terceiros
+  ja: サードパーティソース
+plugins.origin_local:
+  en: Unsigned local plugin
+  zh-TW: 未簽章的本機外掛
+  zh-CN: 未签名本地插件
+  de: Unsigniertes lokales Plugin
+  es: Complemento local sin firma
+  pt-BR: Plugin local não assinado
+  ja: 未署名のローカルプラグイン
+plugins.dev_badge:
+  en: Local dev
+  zh-TW: 本機開發
+  zh-CN: 本地开发
+  de: Lokale Entwicklung
+  es: Desarrollo local
+  pt-BR: Desenvolvimento local
+  ja: ローカル開発
+plugins.enable:
+  en: Enable
+  zh-TW: 啟用
+  zh-CN: 启用
+  de: Aktivieren
+  es: Activar
+  pt-BR: Ativar
+  ja: 有効にする
+plugins.disable:
+  en: Disable
+  zh-TW: 停用
+  zh-CN: 禁用
+  de: Deaktivieren
+  es: Desactivar
+  pt-BR: Desativar
+  ja: 無効にする
+plugins.rollback:
+  en: Roll back
+  zh-TW: 回滾
+  zh-CN: 回滚
+  de: Zurücksetzen
+  es: Revertir
+  pt-BR: Reverter
+  ja: ロールバック
+plugins.uninstall:
+  en: Uninstall
+  zh-TW: 解除安裝
+  zh-CN: 卸载
+  de: Deinstallieren
+  es: Desinstalar
+  pt-BR: Desinstalar
+  ja: アンインストール
+plugins.fault:
+  en: "Error: %{error}"
+  zh-TW: "錯誤：%{error}"
+  zh-CN: "错误：%{error}"
+  de: "Fehler: %{error}"
+  es: "Error: %{error}"
+  pt-BR: "Erro: %{error}"
+  ja: "エラー：%{error}"
+plugins.refresh_title:
+  en: Market sources
+  zh-TW: 市集來源
+  zh-CN: 市场源
+  de: Marktquellen
+  es: Orígenes del mercado
+  pt-BR: Origens do mercado
+  ja: マーケットソース
+plugins.refresh_desc:
+  en: Fetch the plugin index from the official R2 source and any enabled custom sources.
+  zh-TW: 從官方 R2 來源與已啟用的自訂來源取得外掛索引。
+  zh-CN: 从官方 R2 源与已启用的自定义源获取插件索引。
+  de: Lädt den Plugin-Index von der offiziellen R2-Quelle und allen aktivierten benutzerdefinierten Quellen.
+  es: Obtiene el índice de complementos del origen R2 oficial y de los orígenes personalizados habilitados.
+  pt-BR: Obtém o índice de plugins da origem R2 oficial e de quaisquer origens personalizadas habilitadas.
+  ja: 公式 R2 ソースと有効なカスタムソースからプラグインインデックスを取得します。
+plugins.refresh:
+  en: Refresh
+  zh-TW: 重新整理
+  zh-CN: 刷新
+  de: Aktualisieren
+  es: Actualizar
+  pt-BR: Atualizar
+  ja: 更新
+plugins.install:
+  en: Install
+  zh-TW: 安裝
+  zh-CN: 安装
+  de: Installieren
+  es: Instalar
+  pt-BR: Instalar
+  ja: インストール
+plugins.reinstall:
+  en: Reinstall
+  zh-TW: 重新安裝
+  zh-CN: 重新安装
+  de: Neu installieren
+  es: Reinstalar
+  pt-BR: Reinstalar
+  ja: 再インストール
+plugins.update_to:
+  en: "Update to %{version}"
+  zh-TW: "更新至 %{version}"
+  zh-CN: "更新到 %{version}"
+  de: "Auf %{version} aktualisieren"
+  es: "Actualizar a %{version}"
+  pt-BR: "Atualizar para %{version}"
+  ja: "%{version} に更新"
+plugins.installed_version:
+  en: "installed %{version}"
+  zh-TW: "已安裝 %{version}"
+  zh-CN: "已安装 %{version}"
+  de: "installiert %{version}"
+  es: "instalado %{version}"
+  pt-BR: "instalado %{version}"
+  ja: "インストール済み %{version}"
+plugins.downloading:
+  en: "Downloading %{percent}%"
+  zh-TW: "下載中 %{percent}%"
+  zh-CN: "下载中 %{percent}%"
+  de: "Wird heruntergeladen: %{percent} %"
+  es: "Descargando %{percent} %"
+  pt-BR: "Baixando %{percent}%"
+  ja: "ダウンロード中 %{percent}%"
+plugins.downloading_unknown:
+  en: Downloading...
+  zh-TW: 下載中...
+  zh-CN: 下载中...
+  de: Wird heruntergeladen...
+  es: Descargando...
+  pt-BR: Baixando...
+  ja: ダウンロード中...
+plugins.cancel_download:
+  en: Cancel
+  zh-TW: 取消
+  zh-CN: 取消
+  de: Abbrechen
+  es: Cancelar
+  pt-BR: Cancelar
+  ja: キャンセル
+plugins.service_unavailable:
+  en: The plugin service is not available.
+  zh-TW: 外掛服務無法使用。
+  zh-CN: 插件服务不可用。
+  de: Der Plugin-Dienst ist nicht verfügbar.
+  es: El servicio de complementos no está disponible.
+  pt-BR: O serviço de plugins não está disponível.
+  ja: プラグインサービスを利用できません。
+plugins.install_failed:
+  en: "Installation failed: %{error}"
+  zh-TW: "安裝失敗：%{error}"
+  zh-CN: "安装失败：%{error}"
+  de: "Installation fehlgeschlagen: %{error}"
+  es: "Error de instalación: %{error}"
+  pt-BR: "Falha na instalação: %{error}"
+  ja: "インストールに失敗しました：%{error}"
+plugins.uninstall_failed:
+  en: "Uninstall failed: %{error}"
+  zh-TW: "解除安裝失敗：%{error}"
+  zh-CN: "卸载失败：%{error}"
+  de: "Deinstallation fehlgeschlagen: %{error}"
+  es: "Error al desinstalar: %{error}"
+  pt-BR: "Falha ao desinstalar: %{error}"
+  ja: "アンインストールに失敗しました：%{error}"
+plugins.rollback_failed:
+  en: "Rollback failed: %{error}"
+  zh-TW: "回滾失敗：%{error}"
+  zh-CN: "回滚失败：%{error}"
+  de: "Zurücksetzen fehlgeschlagen: %{error}"
+  es: "Error al revertir: %{error}"
+  pt-BR: "Falha ao reverter: %{error}"
+  ja: "ロールバックに失敗しました：%{error}"
+plugins.consent_title:
+  en: Install plugin
+  zh-TW: 安裝外掛
+  zh-CN: 安装插件
+  de: Plugin installieren
+  es: Instalar complemento
+  pt-BR: Instalar plugin
+  ja: プラグインをインストール
+plugins.consent_heading:
+  en: "%{name} %{version}"
+  zh-TW: "%{name} %{version}"
+  zh-CN: "%{name} %{version}"
+  de: "%{name} %{version}"
+  es: "%{name} %{version}"
+  pt-BR: "%{name} %{version}"
+  ja: "%{name} %{version}"
+plugins.consent_first_install:
+  en: "This plugin requests the following permissions:"
+  zh-TW: "此外掛要求以下權限："
+  zh-CN: "该插件请求以下权限："
+  de: "Dieses Plugin fordert die folgenden Berechtigungen an:"
+  es: "Este complemento solicita los siguientes permisos:"
+  pt-BR: "Este plugin solicita as seguintes permissões:"
+  ja: "このプラグインは次の権限を要求しています："
+plugins.consent_update_note:
+  en: "This update adds the following permissions:"
+  zh-TW: "此更新新增了以下權限："
+  zh-CN: "本次更新新增了以下权限："
+  de: "Dieses Update fügt die folgenden Berechtigungen hinzu:"
+  es: "Esta actualización añade los siguientes permisos:"
+  pt-BR: "Esta atualização adiciona as seguintes permissões:"
+  ja: "この更新で次の権限が追加されます："
+plugins.consent_source_official:
+  en: "Source: official R2 repository (minisign verified)"
+  zh-TW: "來源：官方 R2 倉庫（minisign 簽章驗證）"
+  zh-CN: "来源：官方 R2 仓库（minisign 签名校验）"
+  de: "Quelle: offizielles R2-Repository (minisign-geprüft)"
+  es: "Origen: repositorio R2 oficial (verificado con minisign)"
+  pt-BR: "Origem: repositório R2 oficial (verificado com minisign)"
+  ja: "ソース：公式 R2 リポジトリ（minisign 署名検証済み）"
+plugins.consent_source_third_party:
+  en: "Source: custom third-party source"
+  zh-TW: "來源：自訂第三方來源"
+  zh-CN: "来源：自定义第三方源"
+  de: "Quelle: benutzerdefinierte Drittanbieterquelle"
+  es: "Origen: origen personalizado de terceros"
+  pt-BR: "Origem: origem personalizada de terceiros"
+  ja: "ソース：カスタムのサードパーティソース"
+plugins.consent_source_local:
+  en: "Source: local sideload (unsigned local plugin)"
+  zh-TW: "來源：本機側載（未簽章的本機外掛）"
+  zh-CN: "来源：本地侧载（未签名本地插件）"
+  de: "Quelle: lokales Sideloading (unsigniertes lokales Plugin)"
+  es: "Origen: carga local (complemento local sin firma)"
+  pt-BR: "Origem: carga local (plugin local não assinado)"
+  ja: "ソース：ローカルサイドロード（未署名のローカルプラグイン）"
+plugins.confirm_install:
+  en: Install
+  zh-TW: 安裝
+  zh-CN: 安装
+  de: Installieren
+  es: Instalar
+  pt-BR: Instalar
+  ja: インストール
+plugins.perm_none:
+  en: This plugin does not request any permissions.
+  zh-TW: 此外掛未要求任何權限。
+  zh-CN: 该插件未声明任何权限。
+  de: Dieses Plugin fordert keine Berechtigungen an.
+  es: Este complemento no solicita ningún permiso.
+  pt-BR: Este plugin não solicita nenhuma permissão.
+  ja: このプラグインは権限を要求していません。
+plugins.perm_net_host:
+  en: "Network access: %{host}"
+  zh-TW: "網路存取：%{host}"
+  zh-CN: "网络访问：%{host}"
+  de: "Netzwerkzugriff: %{host}"
+  es: "Acceso a la red: %{host}"
+  pt-BR: "Acesso à rede: %{host}"
+  ja: "ネットワークアクセス：%{host}"
+plugins.perm_fs_read_selected:
+  en: Read the selected files
+  zh-TW: 讀取選取的檔案
+  zh-CN: 读取选中的文件
+  de: Ausgewählte Dateien lesen
+  es: Leer los archivos seleccionados
+  pt-BR: Ler os arquivos selecionados
+  ja: 選択したファイルの読み取り
+plugins.perm_fs_write_selected:
+  en: Write the selected files
+  zh-TW: 寫入選取的檔案
+  zh-CN: 写入选中的文件
+  de: Ausgewählte Dateien schreiben
+  es: Escribir en los archivos seleccionados
+  pt-BR: Gravar nos arquivos selecionados
+  ja: 選択したファイルへの書き込み
+plugins.perm_fs_create_sibling:
+  en: Create files next to the selected file
+  zh-TW: 在選取檔案旁建立檔案
+  zh-CN: 在选中文件旁创建文件
+  de: Dateien neben der ausgewählten Datei anlegen
+  es: Crear archivos junto al archivo seleccionado
+  pt-BR: Criar arquivos ao lado do arquivo selecionado
+  ja: 選択したファイルの隣にファイルを作成
+plugins.perm_fs_read_dir:
+  en: List the selected folders
+  zh-TW: 列出選取的資料夾
+  zh-CN: 枚举选中的目录
+  de: Ausgewählte Ordner auflisten
+  es: Listar las carpetas seleccionadas
+  pt-BR: Listar as pastas selecionadas
+  ja: 選択したフォルダーの一覧表示
+plugins.perm_clipboard:
+  en: Use the clipboard
+  zh-TW: 使用剪貼簿
+  zh-CN: 读写剪贴板
+  de: Zwischenablage verwenden
+  es: Usar el portapapeles
+  pt-BR: Usar a área de transferência
+  ja: クリップボードの使用
+plugins.perm_notify:
+  en: Show notifications
+  zh-TW: 顯示通知
+  zh-CN: 发送系统通知
+  de: Benachrichtigungen anzeigen
+  es: Mostrar notificaciones
+  pt-BR: Mostrar notificações
+  ja: 通知の表示
+plugins.perm_storage:
+  en: Use its private storage
+  zh-TW: 使用外掛的私有儲存空間
+  zh-CN: 使用插件私有存储
+  de: Privaten Speicher verwenden
+  es: Usar su almacenamiento privado
+  pt-BR: Usar seu armazenamento privado
+  ja: プラグイン専用ストレージの使用
+plugins.perm_high_memory:
+  en: Use more memory (up to 512 MiB)
+  zh-TW: 使用更多記憶體（最高 512 MiB）
+  zh-CN: 使用更多内存（最高 512 MiB）
+  de: Mehr Arbeitsspeicher verwenden (bis zu 512 MiB)
+  es: Usar más memoria (hasta 512 MiB)
+  pt-BR: Usar mais memória (até 512 MiB)
+  ja: より多くのメモリを使用（最大 512 MiB）
+plugins.uninstall_title:
+  en: Uninstall plugin
+  zh-TW: 解除安裝外掛
+  zh-CN: 卸载插件
+  de: Plugin deinstallieren
+  es: Desinstalar complemento
+  pt-BR: Desinstalar plugin
+  ja: プラグインをアンインストール
+plugins.uninstall_intro:
+  en: "Remove %{name} from Arke?"
+  zh-TW: "要從 Arke 移除 %{name} 嗎？"
+  zh-CN: "确定要从 Arke 卸载 %{name} 吗？"
+  de: "%{name} aus Arke entfernen?"
+  es: "¿Quitar %{name} de Arke?"
+  pt-BR: "Remover %{name} do Arke?"
+  ja: "%{name} を Arke から削除しますか？"
+plugins.uninstall_keep_data:
+  en: Keep the plugin’s private data
+  zh-TW: 保留外掛的私有資料
+  zh-CN: 保留插件的私有数据
+  de: Private Daten des Plugins behalten
+  es: Conservar los datos privados del complemento
+  pt-BR: Manter os dados privados do plugin
+  ja: プラグインの専用データを保持する
+plugins.confirm_uninstall:
+  en: Uninstall
+  zh-TW: 解除安裝
+  zh-CN: 卸载
+  de: Deinstallieren
+  es: Desinstalar
+  pt-BR: Desinstalar
+  ja: アンインストール
+plugins.sources_title:
+  en: Plugin sources
+  zh-TW: 外掛來源
+  zh-CN: 插件源
+  de: Plugin-Quellen
+  es: Orígenes de complementos
+  pt-BR: Origens de plugins
+  ja: プラグインソース
+plugins.sources_intro:
+  en: The official R2 source is always on and minisign-verified. Add custom HTTPS index sources here.
+  zh-TW: 官方 R2 來源預設開啟並強制驗簽。可在此新增自訂 HTTPS 索引來源。
+  zh-CN: 官方 R2 源默认开启并强制验签。可在此添加自定义 HTTPS 索引源。
+  de: Die offizielle R2-Quelle ist immer aktiv und minisign-verifiziert. Hier können benutzerdefinierte HTTPS-Indexquellen hinzugefügt werden.
+  es: El origen R2 oficial siempre está activo y verificado con minisign. Añade aquí orígenes de índice HTTPS personalizados.
+  pt-BR: A origem R2 oficial está sempre ativa e verificada com minisign. Adicione origens de índice HTTPS personalizadas aqui.
+  ja: 公式 R2 ソースは常に有効で minisign 検証済みです。ここにカスタム HTTPS インデックスソースを追加できます。
+plugins.sources_empty:
+  en: No custom sources added yet.
+  zh-TW: 尚未新增自訂來源。
+  zh-CN: 尚未添加自定义源。
+  de: Noch keine benutzerdefinierten Quellen hinzugefügt.
+  es: Aún no se han añadido orígenes personalizados.
+  pt-BR: Nenhuma origem personalizada adicionada ainda.
+  ja: カスタムソースはまだ追加されていません。
+plugins.source_unsigned:
+  en: No public key (unsigned source)
+  zh-TW: 未設定公鑰（未簽章來源）
+  zh-CN: 未配置公钥（未签名源）
+  de: Kein öffentlicher Schlüssel (unsignierte Quelle)
+  es: Sin clave pública (origen sin firma)
+  pt-BR: Sem chave pública (origem não assinada)
+  ja: 公開鍵なし（未署名ソース）
+plugins.source_name_placeholder:
+  en: Source name
+  zh-TW: 來源名稱
+  zh-CN: 源名称
+  de: Quellenname
+  es: Nombre del origen
+  pt-BR: Nome da origem
+  ja: ソース名
+plugins.source_url_placeholder:
+  en: https://example.com/plugins/v1
+  zh-TW: https://example.com/plugins/v1
+  zh-CN: https://example.com/plugins/v1
+  de: https://example.com/plugins/v1
+  es: https://example.com/plugins/v1
+  pt-BR: https://example.com/plugins/v1
+  ja: https://example.com/plugins/v1
+plugins.source_key_placeholder:
+  en: minisign public key (optional)
+  zh-TW: minisign 公鑰（選填）
+  zh-CN: minisign 公钥（可选）
+  de: minisign-Public-Key (optional)
+  es: Clave pública minisign (opcional)
+  pt-BR: Chave pública minisign (opcional)
+  ja: minisign 公開鍵（任意）
+plugins.source_add:
+  en: Add source
+  zh-TW: 新增來源
+  zh-CN: 添加源
+  de: Quelle hinzufügen
+  es: Añadir origen
+  pt-BR: Adicionar origem
+  ja: ソースを追加
+plugins.source_remove:
+  en: Remove
+  zh-TW: 移除
+  zh-CN: 移除
+  de: Entfernen
+  es: Quitar
+  pt-BR: Remover
+  ja: 削除
+plugins.source_err_name:
+  en: Enter a source name.
+  zh-TW: 請輸入來源名稱。
+  zh-CN: 请填写源名称。
+  de: Gib einen Quellennamen ein.
+  es: Escribe un nombre para el origen.
+  pt-BR: Informe um nome para a origem.
+  ja: ソース名を入力してください。
+plugins.source_err_url:
+  en: "The index URL must start with https://."
+  zh-TW: "索引位址必須以 https:// 開頭。"
+  zh-CN: "索引地址必须以 https:// 开头。"
+  de: "Die Index-URL muss mit https:// beginnen."
+  es: "La URL del índice debe comenzar con https://."
+  pt-BR: "A URL do índice deve começar com https://."
+  ja: "インデックス URL は https:// で始まる必要があります。"
+plugins.source_err_key:
+  en: The public key is not a valid minisign key.
+  zh-TW: 公鑰不是有效的 minisign 金鑰。
+  zh-CN: 公钥不是有效的 minisign 公钥。
+  de: Der öffentliche Schlüssel ist kein gültiger minisign-Schlüssel.
+  es: La clave pública no es una clave minisign válida.
+  pt-BR: A chave pública não é uma chave minisign válida.
+  ja: 公開鍵が有効な minisign 鍵ではありません。
+plugins.source_official_name:
+  en: Official R2 source
+  zh-TW: 官方 R2 來源
+  zh-CN: 官方 R2 源
+  de: Offizielle R2-Quelle
+  es: Origen R2 oficial
+  pt-BR: Origem R2 oficial
+  ja: 公式 R2 ソース
+plugins.cache_fallback:
+  en: "%{source} is offline — showing the cached index."
+  zh-TW: "%{source} 無法連線 — 顯示上次的快取索引。"
+  zh-CN: "%{source} 当前离线 — 显示上次缓存的索引。"
+  de: "%{source} ist offline — der zwischengespeicherte Index wird angezeigt."
+  es: "%{source} está sin conexión — se muestra el índice en caché."
+  pt-BR: "%{source} está offline — exibindo o índice em cache."
+  ja: "%{source} はオフラインです — キャッシュされたインデックスを表示しています。"
+plugins.dev_mode:
+  en: Developer mode
+  zh-TW: 開發者模式
+  zh-CN: 开发者模式
+  de: Entwicklermodus
+  es: Modo desarrollador
+  pt-BR: Modo desenvolvedor
+  ja: 開発者モード
+plugins.dev_mode_desc:
+  en: Allow mounting local plugin development folders as unsigned local plugins (for development and debugging).
+  zh-TW: 允許掛載本機外掛開發目錄，以「未簽章的本機外掛」載入（開發除錯用）。
+  zh-CN: 允许挂载本地插件开发目录，以「未签名本地插件」加载（开发调试用）。
+  de: Erlaubt das Einhängen lokaler Plugin-Entwicklungsordner als unsignierte lokale Plugins (für Entwicklung und Debugging).
+  es: Permite montar carpetas locales de desarrollo de complementos como complementos locales sin firma (para desarrollo y depuración).
+  pt-BR: Permite montar pastas locais de desenvolvimento de plugins como plugins locais não assinados (para desenvolvimento e depuração).
+  ja: ローカルのプラグイン開発フォルダーを未署名のローカルプラグインとしてマウントできるようにします（開発・デバッグ用）。
+plugins.load_dev_dir:
+  en: Mount dev folder...
+  zh-TW: 掛載開發目錄...
+  zh-CN: 挂载开发目录...
+  de: Entwicklungsordner einhängen...
+  es: Montar carpeta de desarrollo...
+  pt-BR: Montar pasta de desenvolvimento...
+  ja: 開発フォルダーをマウント...
+plugins.dev_dir_title:
+  en: Choose a plugin development folder
+  zh-TW: 選擇外掛開發目錄
+  zh-CN: 选择插件开发目录
+  de: Plugin-Entwicklungsordner auswählen
+  es: Elegir una carpeta de desarrollo de complementos
+  pt-BR: Escolher uma pasta de desenvolvimento de plugin
+  ja: プラグイン開発フォルダーを選択
+plugins.dev_dir_filter:
+  en: Folders
+  zh-TW: 資料夾
+  zh-CN: 文件夹
+  de: Ordner
+  es: Carpetas
+  pt-BR: Pastas
+  ja: フォルダー
+plugins.dev_dir_failed:
+  en: "Mounting the development folder failed: %{error}"
+  zh-TW: "掛載開發目錄失敗：%{error}"
+  zh-CN: "挂载开发目录失败：%{error}"
+  de: "Einhängen des Entwicklungsordners fehlgeschlagen: %{error}"
+  es: "Error al montar la carpeta de desarrollo: %{error}"
+  pt-BR: "Falha ao montar a pasta de desenvolvimento: %{error}"
+  ja: "開発フォルダーのマウントに失敗しました：%{error}"
 settings.about:
   en: About
   zh-TW: 關於

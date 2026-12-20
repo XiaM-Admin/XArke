@@ -4,6 +4,10 @@
 //! are separate). Each plugin has a stable key stored in `Settings::plugins_disabled` when it is
 //! turned off; an empty list means every plugin is on, so existing settings files keep today's
 //! behaviour and future plugins start enabled. Unknown keys in the list are kept untouched.
+//!
+//! The second half of this module is the host side of the cloud plugin platform
+//! ([`PluginService`]): a GPUI global wrapping `arke_plugins::PluginStore` and
+//! `arke_plugins::RegistryClient`, with `win_http` as the [`HttpClient`] backend.
 
 use crate::assets::Icon;
 use crate::settings::Settings;
@@ -87,5 +91,397 @@ pub(crate) fn set_enabled(id: PluginId, on: bool, settings: &mut Settings) {
         settings.plugins_disabled.retain(|k| k != key);
     } else if !settings.plugins_disabled.iter().any(|k| k == key) {
         settings.plugins_disabled.push(key.to_owned());
+    }
+}
+
+// ───────────────────────── Cloud plugin service ─────────────────────────
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use arke_plugins::{
+    HttpClient, InstalledPlugin, PluginError, PluginResult, PluginSource, PluginStore,
+    RegistryClient, RegistryPlugin, RegistryVersion, Source, StagedPackage,
+};
+use arke_plugins::watcher::{MANIFEST_FILE, WASM_FILE};
+use gpui::App;
+use parking_lot::{Mutex, RwLock};
+
+/// `crates/plugins` 的 [`HttpClient`] 在宿主侧的 WinHTTP 适配器。
+///
+/// 复用 `win_http`（Windows 证书库、系统代理、TLS 与 `Range` 断点续传）；本适配器
+/// 只做错误映射，所有网络与磁盘操作都发生在调用方所在的（后台）线程。
+struct WinHttpClient;
+
+impl HttpClient for WinHttpClient {
+    fn get_text(&self, url: &str) -> PluginResult<String> {
+        crate::win_http::get_text(url, &[])
+            .map_err(|err| PluginError::Network(err.to_string()))
+    }
+
+    fn download_resumed(
+        &self,
+        url: &str,
+        file: &mut std::fs::File,
+        progress: &mut dyn FnMut(u64, Option<u64>) -> bool,
+    ) -> PluginResult<()> {
+        crate::win_http::get_resumed_via(url, file, progress, None).map_err(|err| match err {
+            crate::win_http::HttpError::Stopped => PluginError::Cancelled(
+                "\u{4e0b}\u{8f7d}\u{5df2}\u{505c}\u{6b62}".to_owned(),
+            ),
+            crate::win_http::HttpError::Write(io) => PluginError::Io(io),
+            other => PluginError::Network(other.to_string()),
+        })
+    }
+}
+
+/// 单个插件下载的实时进度（已写字节 / 总字节，`total` 为 `0` 表示未知）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PluginProgress {
+    pub(crate) done: u64,
+    pub(crate) total: u64,
+}
+
+impl PluginProgress {
+    /// 0–100 的完成百分比；总字节未知时返回 `None`。
+    pub(crate) fn percent(self) -> Option<u32> {
+        (self.total > 0).then(|| {
+            let done = self.done.min(self.total);
+            u32::try_from(done.saturating_mul(100) / self.total).unwrap_or(100)
+        })
+    }
+}
+
+/// 所有插件下载共享的进度与取消状态。
+struct DownloadState {
+    active: Mutex<HashMap<String, (u64, u64)>>,
+    cancel: Mutex<HashMap<String, Arc<AtomicBool>>>,
+}
+
+impl DownloadState {
+    fn new() -> Self {
+        Self {
+            active: Mutex::new(HashMap::new()),
+            cancel: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn set(&self, id: &str, done: u64, total: u64) {
+        self.active.lock().insert(id.to_owned(), (done, total));
+    }
+
+    fn clear(&self, id: &str) {
+        self.active.lock().remove(id);
+        self.cancel.lock().remove(id);
+    }
+
+    fn snapshot(&self, id: &str) -> Option<PluginProgress> {
+        self.active
+            .lock()
+            .get(id)
+            .map(|&(done, total)| PluginProgress { done, total })
+    }
+
+    fn cancel_flag(&self, id: &str) -> Arc<AtomicBool> {
+        let mut flags = self.cancel.lock();
+        let flag = flags
+            .entry(id.to_owned())
+            .or_insert_with(|| Arc::new(AtomicBool::new(false)));
+        let flag = Arc::clone(flag);
+        drop(flags);
+        flag
+    }
+
+    fn cancel(&self, id: &str) {
+        if let Some(flag) = self.cancel.lock().get(id) {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// 下载、验签并解压后的待安装包：权限确认后由 [`PluginService::finish_install`] 落盘。
+pub(crate) struct PreparedInstall {
+    /// 暂存的插件包（被丢弃时自动清理临时目录）。
+    pub(crate) staged: StagedPackage,
+    /// 相对已授权限新增的权限名（首次安装即全部权限）。
+    pub(crate) new_permissions: Vec<String>,
+    /// 来源信任层级。
+    pub(crate) source: PluginSource,
+    /// 第三方源地址（官方 / 本地为空）。
+    pub(crate) source_url: String,
+}
+
+/// 插件市场里的一条：索引条目及其来源。
+#[derive(Clone, Debug)]
+pub(crate) struct MarketEntry {
+    /// 索引条目。
+    pub(crate) plugin: RegistryPlugin,
+    /// 该插件来自的分发源（下载与验签时使用）。
+    pub(crate) source: Source,
+}
+
+/// 云端插件市场与本地插件商店的全局服务（GPUI [`gpui::Global`]）。
+///
+/// 只持有 `Arc` 句柄，克隆开销极小，可随 `background_spawn` 移入后台线程；UI 只读
+/// 快照，真正的网络 / 验签 / 解压 / 哈希都跑在后台线程。
+#[derive(Clone)]
+pub(crate) struct PluginService {
+    store: Arc<PluginStore>,
+    client: Arc<RegistryClient>,
+    progress: Arc<DownloadState>,
+    market: Arc<RwLock<Vec<MarketEntry>>>,
+    market_errors: Arc<RwLock<Vec<String>>>,
+}
+
+impl gpui::Global for PluginService {}
+
+impl PluginService {
+    /// 以插件根目录初始化全局服务；`root` 为 `None`（基准测试）时跳过。
+    pub(crate) fn init(root: Option<PathBuf>, cx: &mut App) {
+        let Some(root) = root else {
+            return;
+        };
+        let store = match PluginStore::open(root.clone(), Some(Arc::new(|| {
+            crate::update::is_replacing()
+        }))) {
+            Ok(store) => Arc::new(store),
+            Err(err) => {
+                log::warn!("opening the plugin store {}: {err}", root.display());
+                return;
+            }
+        };
+        let cache_dir = root.join("cache").join("registries");
+        let client = Arc::new(RegistryClient::new(Arc::new(WinHttpClient), cache_dir));
+        cx.set_global(Self {
+            store,
+            client,
+            progress: Arc::new(DownloadState::new()),
+            market: Arc::new(RwLock::new(Vec::new())),
+            market_errors: Arc::new(RwLock::new(Vec::new())),
+        });
+    }
+
+    /// 读取全局服务（未初始化时返回 `None`，例如基准测试）。
+    pub(crate) fn global(cx: &App) -> Option<Self> {
+        cx.try_global::<Self>().cloned()
+    }
+
+    /// 本地插件商店。
+    pub(crate) fn store(&self) -> &PluginStore {
+        &self.store
+    }
+
+    /// 官方源 + 设置里启用的第三方源，按展示顺序返回（官方源绑定内置公钥）。
+    pub(crate) fn sources(settings: &Settings) -> Vec<Source> {
+        let keys = crate::update_sig::keys();
+        let mut out = vec![Source::official(&keys)];
+        for source in settings.plugin_sources.iter().filter(|s| s.enabled) {
+            out.push(Source::third_party(
+                source.name.clone(),
+                source.base_url.clone(),
+                source.public_keys.clone(),
+            ));
+        }
+        out
+    }
+
+    /// 已安装插件列表（按 ID 升序）。
+    pub(crate) fn installed(&self) -> Vec<InstalledPlugin> {
+        self.store.installed_all().unwrap_or_default()
+    }
+
+    /// 市场插件列表（后台刷新结果，可能为空）。
+    pub(crate) fn market(&self) -> Vec<MarketEntry> {
+        self.market.read().clone()
+    }
+
+    /// 上次刷新市场时各源的失败原因（成功时为空）。
+    pub(crate) fn market_errors(&self) -> Vec<String> {
+        self.market_errors.read().clone()
+    }
+
+    /// 某插件的下载进度；未在下载时返回 `None`。
+    pub(crate) fn progress(&self, id: &str) -> Option<PluginProgress> {
+        self.progress.snapshot(id)
+    }
+
+    /// 请求取消某插件的下载。
+    pub(crate) fn cancel(&self, id: &str) {
+        self.progress.cancel(id);
+    }
+
+    /// 拉取所有启用源的索引并把市场缓存合并写入 `market`（后台线程调用）。
+    ///
+    /// 同一 ID 出现在多个源时按 `sources` 顺序取第一个；失败源的错误被保存供 UI 展示。
+    pub(crate) fn refresh_market_blocking(&self, sources: &[Source]) {
+        let mut merged: Vec<MarketEntry> = Vec::new();
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut errors = Vec::new();
+        for source in sources {
+            match self.client.fetch_index(source) {
+                Ok(fetched) => {
+                    if fetched.from_cache {
+                        let label = if source.name.is_empty() {
+                            rust_i18n::t!("plugins.source_official_name").into_owned()
+                        } else {
+                            source.name.clone()
+                        };
+                        errors.push(
+                            rust_i18n::t!("plugins.cache_fallback", source = label).into_owned(),
+                        );
+                    }
+                    for plugin in fetched.index.plugins {
+                        if seen.insert(plugin.id.clone()) {
+                            merged.push(MarketEntry {
+                                plugin,
+                                source: source.clone(),
+                            });
+                        }
+                    }
+                }
+                Err(err) => errors.push(err.to_string()),
+            }
+        }
+        merged.sort_by(|a, b| a.plugin.id.cmp(&b.plugin.id));
+        *self.market.write() = merged;
+        *self.market_errors.write() = errors;
+    }
+
+    /// 下载、验签并解压 `version` 的插件包，返回待权限确认的暂存包（后台线程调用）。
+    ///
+    /// 取消或任意一步失败都会清理进度状态；验签失败的包不会被解压或写入 `installed/`。
+    pub(crate) fn prepare_install_blocking(
+        &self,
+        id: &str,
+        version: &RegistryVersion,
+        source: &Source,
+    ) -> PluginResult<PreparedInstall> {
+        let result = self.prepare_install_inner(id, version, source);
+        self.progress.clear(id);
+        result
+    }
+
+    fn prepare_install_inner(
+        &self,
+        id: &str,
+        version: &RegistryVersion,
+        source: &Source,
+    ) -> PluginResult<PreparedInstall> {
+        let part = self
+            .store
+            .root()
+            .join("cache")
+            .join("downloads")
+            .join(format!("{id}-{}.part", version.version));
+        if let Some(parent) = part.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let cancel = self.progress.cancel_flag(id);
+        self.progress.set(id, 0, version.size);
+        self.client
+            .download_package(source, id, version, &part, &mut |done, total| {
+                self.progress.set(id, done, total.unwrap_or(version.size));
+                !cancel.load(Ordering::Relaxed)
+            })?;
+        let bytes = std::fs::read(&part)?;
+        let signature = self.client.package_signature(source, id, version)?;
+        self.client
+            .verify_package(source, id, version, &bytes, &signature)?;
+        let staged = self.store.stage_package(&bytes)?;
+        if staged.id != id || staged.version != version.version {
+            return Err(PluginError::Integrity(format!(
+                "\u{5305}\u{5185}\u{6e05}\u{5355}\u{4e0e}\u{7d22}\u{5f15}\u{4e0d}\u{4e00}\u{81f4}\u{ff1a}\u{671f}\u{671b} {id}@{}\u{ff0c}\u{5b9e}\u{9645} {}@{}",
+                version.version, staged.id, staged.version
+            )));
+        }
+        // 下载完成且通过验签：`.part` 已被消费，不再续传。
+        let _ = std::fs::remove_file(&part);
+        let new_permissions = self.store.permission_delta(id, &staged.manifest);
+        Ok(PreparedInstall {
+            staged,
+            new_permissions,
+            source: source.source,
+            source_url: source.base_url.clone(),
+        })
+    }
+
+    /// 读取一个离线 `.xarke-plugin` 并解压为待确认的暂存包（本地侧载，未签名）。
+    pub(crate) fn prepare_local_zip_blocking(&self, path: &Path) -> PluginResult<PreparedInstall> {
+        let bytes = std::fs::read(path)?;
+        let staged = self.store.stage_package(&bytes)?;
+        let new_permissions = self.store.permission_delta(&staged.id, &staged.manifest);
+        Ok(PreparedInstall {
+            staged,
+            new_permissions,
+            source: PluginSource::Local,
+            source_url: String::new(),
+        })
+    }
+
+    /// 把已暂存的包事务性落盘（调用方完成权限确认后调用）。
+    pub(crate) fn finish_install(&self, prepared: PreparedInstall) -> PluginResult<InstalledPlugin> {
+        let PreparedInstall {
+            staged,
+            source,
+            source_url,
+            ..
+        } = prepared;
+        let id = staged.id.clone();
+        self.store
+            .with_install_lock(&id, || self.store.install(staged, source, &source_url))
+    }
+
+    /// 卸载插件；`keep_data` 为 `true` 时保留 `data/<id>` 私有数据。
+    pub(crate) fn uninstall_blocking(&self, id: &str, keep_data: bool) -> PluginResult<()> {
+        self.store.uninstall(id, keep_data)
+    }
+
+    /// 回滚到上一版本。
+    pub(crate) fn rollback_blocking(&self, id: &str) -> PluginResult<InstalledPlugin> {
+        self.store.rollback(id)
+    }
+
+    /// 挂载本地开发目录（开发者模式）：校验 `plugin.toml` 与 `plugin.wasm` 后登记为本地插件。
+    pub(crate) fn register_dev_dir_blocking(&self, dir: &Path) -> PluginResult<InstalledPlugin> {
+        let text = std::fs::read_to_string(dir.join(MANIFEST_FILE))?;
+        let manifest = arke_plugins::manifest::Manifest::from_toml_str(&text)?;
+        if !dir.join(WASM_FILE).is_file() {
+            return Err(PluginError::InvalidComponent(format!(
+                "`{}` \u{7f3a}\u{5931}",
+                dir.join(WASM_FILE).display()
+            )));
+        }
+        self.store.register_dev(dir, &manifest)?;
+        self.store.installed(&manifest.plugin.id)?.ok_or_else(|| {
+            PluginError::State(
+                "\u{767b}\u{8bb0}\u{672c}\u{5730}\u{5f00}\u{53d1}\u{63d2}\u{4ef6}\u{540e}\u{65e0}\u{6cd5}\u{8bfb}\u{53d6}\u{72b6}\u{6001}"
+                    .to_owned(),
+            )
+        })
+    }
+
+    /// 直接写入市场缓存（tests）。
+    #[cfg(test)]
+    pub(crate) fn set_market_for_test(&self, entries: Vec<MarketEntry>) {
+        *self.market.write() = entries;
+    }
+}
+
+/// 已安装插件的来源标记（供设置页徽标使用）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InstalledOrigin {
+    Official,
+    ThirdParty,
+    Local,
+}
+
+/// 依据来源信任层级取回 UI 标记。
+pub(crate) const fn origin_of(source: PluginSource) -> InstalledOrigin {
+    match source {
+        PluginSource::Official => InstalledOrigin::Official,
+        PluginSource::ThirdParty => InstalledOrigin::ThirdParty,
+        PluginSource::Local => InstalledOrigin::Local,
     }
 }

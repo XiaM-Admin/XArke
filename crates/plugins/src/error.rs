@@ -63,6 +63,34 @@ pub enum PluginError {
     #[error("插件引擎错误：{0}")]
     Engine(String),
 
+    /// 下载插件索引或插件包时网络 / HTTP 失败。
+    #[error("网络错误：{0}")]
+    Network(String),
+
+    /// minisign 签名缺失、不属于可信公钥，或 trusted_comment 与目标不匹配。
+    #[error("签名校验失败：{0}")]
+    Signature(String),
+
+    /// SHA-256 摘要与索引声明不一致，或包体长度不符。
+    #[error("哈希校验失败：{0}")]
+    Hash(String),
+
+    /// 插件包 ZIP 结构不安全（路径穿越、符号链接、超限炸弹等）。
+    #[error("插件包完整性错误：{0}")]
+    Integrity(String),
+
+    /// 插件索引或本地状态文件的结构无法识别。
+    #[error("状态错误：{0}")]
+    State(String),
+
+    /// 同一插件的下载或安装正在进行，本次请求被拒绝。
+    #[error("操作冲突：{0}")]
+    Busy(String),
+
+    /// 主程序正在替换自身可执行文件，插件安装被暂时禁止。
+    #[error("应用更新中，请稍后再试")]
+    Updating,
+
     /// 本地文件系统 / IO 错误。
     #[error("插件 IO 错误：{0}")]
     Io(#[from] io::Error),

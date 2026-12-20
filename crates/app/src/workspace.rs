@@ -48,6 +48,8 @@ mod pages;
 pub(crate) mod pindrop;
 #[path = "workspace_placename.rs"]
 mod place_rename;
+#[path = "plugin_dialogs.rs"]
+mod plugin_dialogs;
 #[path = "workspace_plugins.rs"]
 mod plugins_page;
 #[path = "workspace_rail.rs"]
@@ -149,6 +151,7 @@ fn pane_min() -> gpui::Pixels {
 pub(crate) fn bind_keys(cx: &mut App) {
     settings_panel::bind_keys(cx);
     uninstall_page::bind_keys(cx);
+    plugin_dialogs::bind_keys(cx);
     welcome::bind_keys(cx);
     crate::net_dialog::bind_keys(cx);
     crate::archive_password::bind_keys(cx);
