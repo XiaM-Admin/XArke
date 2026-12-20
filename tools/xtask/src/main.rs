@@ -903,7 +903,7 @@ fn cmd_publish(args: &[String]) -> Result<()> {
             && let Some(legacy) = legacy_name(&name)
         {
             let legacy_sig = sign(&file, &legacy, &version, &key)?;
-            uploads.push((file.clone(), legacy.clone()));
+            uploads.push((file, legacy.clone()));
             uploads.push((legacy_sig, format!("{legacy}.minisig")));
         }
     }
@@ -1460,7 +1460,7 @@ fn write_catalog(arch: &str, base_url: &str) -> Result<()> {
                 if entry.name()? == "manifest.json" {
                     continue;
                 }
-                unpacked += u64::from(entry.size());
+                unpacked += entry.size();
                 file_count += 1;
             }
             unpacked_len = unpacked;
@@ -1784,7 +1784,7 @@ fn url_exists(url: &str) -> Result<bool> {
             }
         }
     }
-    Err(last.expect("a failed attempt"))
+    Err(last.unwrap_or_else(|| anyhow!("curl failed for {url}")))
 }
 
 /// Downloads `url` to `path`; `--fail` makes an HTTP error a failure instead of a saved page.
@@ -1807,7 +1807,7 @@ fn curl_download(url: &str, path: &Path) -> Result<()> {
             std::thread::sleep(std::time::Duration::from_millis(700));
         }
     }
-    Err(last.expect("a failed attempt"))
+    Err(last.unwrap_or_else(|| anyhow!("curl failed for {url}")))
 }
 
 /// The hash a `.sha256` file holds: its first word, lowercased.
