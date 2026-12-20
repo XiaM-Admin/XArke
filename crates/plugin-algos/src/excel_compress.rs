@@ -26,7 +26,6 @@ use image::imageops::FilterType;
 use image::{DynamicImage, GenericImageView as _, ImageEncoder as _, Rgb, RgbImage};
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::{Reader, Writer};
-use rust_i18n::t;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
@@ -138,30 +137,30 @@ pub struct ExcelCompressSummary {
 
 /// Why a workbook could not be compressed.
 ///
-/// Display is the localized, user-facing message (`excel.*` keys in `core.yml`). Cancelling is not
-/// an error: it comes back through [`ExcelCompressSummary::cancelled`].
+/// Cancelling is not an error: it comes back through [`ExcelCompressSummary::cancelled`] or
+/// [`CompressedWorkbook::cancelled`].
 #[derive(Debug, thiserror::Error)]
 pub enum ExcelCompressError {
     /// The path does not end in `.xlsx`; `.xls` and the container formats are not touched.
-    #[error("{}", t!("excel.not_xlsx", path = .path.display()))]
+    #[error("{} is not an Excel workbook (.xlsx)", .path.display())]
     NotXlsx {
         /// The file that was refused.
         path: PathBuf,
     },
     /// The workbook, or what it decompresses to, is over the limit for an in-memory rewrite.
-    #[error("{}", t!("excel.too_large", size = .size))]
+    #[error("The workbook is too large to compress ({size})")]
     TooLarge {
         /// The size that was refused, already formatted for reading.
         size: String,
     },
     /// The workbook is password protected: it starts with an OLE2 header, not a zip.
-    #[error("{}", t!("excel.encrypted"))]
+    #[error("The workbook is password protected; remove the password first")]
     Encrypted,
     /// The file is not a readable zip: damaged, or not really a workbook.
-    #[error("{}", t!("excel.not_zip"))]
+    #[error("This file is not a readable Excel workbook; it may be damaged")]
     NotZip,
     /// The file could not be read.
-    #[error("{}", t!("excel.read_failed", path = .path.display(), error = .source))]
+    #[error("Couldn't read {}: {source}", .path.display())]
     Read {
         /// The file that was being read.
         path: PathBuf,
@@ -170,32 +169,98 @@ pub enum ExcelCompressError {
         source: io::Error,
     },
     /// The rewritten package could not be written.
-    #[error("{}", t!("excel.write_failed", error = .source))]
+    #[error("Couldn't write the compressed workbook: {source}")]
     Write {
         /// Underlying error.
         #[source]
         source: io::Error,
     },
     /// A part of the package is not the XML the format promises.
-    #[error("{}", t!("excel.xml_failed", error = .detail))]
+    #[error("A part of the workbook could not be rewritten: {detail}")]
     Xml {
         /// What failed, with the XML error that caused it.
         detail: String,
     },
     /// The original could not be renamed to its `.bak`; it is untouched.
-    #[error("{}", t!("excel.backup_failed", error = .source))]
+    #[error("Couldn't back up the original workbook: {source}")]
     Backup {
         /// Underlying error.
         #[source]
         source: io::Error,
     },
     /// The rewritten package could not take the original's name; the `.bak` was put back.
-    #[error("{}", t!("excel.replace_failed", error = .source))]
+    #[error("Couldn't replace the workbook: {source}")]
     Replace {
         /// Underlying error.
         #[source]
         source: io::Error,
     },
+}
+
+/// What [`compress_bytes`] produced: the rewritten workbook and what changed.
+#[derive(Clone, Debug)]
+pub struct CompressedWorkbook {
+    /// The rewritten `.xlsx` package; empty when `cancelled` is set.
+    pub data: Vec<u8>,
+    /// What changed inside the workbook.
+    pub stats: ExcelCompressStats,
+    /// Size of the input bytes.
+    pub before: u64,
+    /// Size of `data` (equals `before` when `cancelled` is set).
+    pub after: u64,
+    /// `cancel` stopped the run before the package was written.
+    pub cancelled: bool,
+}
+
+/// Compresses an `.xlsx` package held in memory, without touching the file system.
+///
+/// This is the shared algorithm behind the desktop command and the official WASM plugin: the
+/// caller compares `after` with `before` (a result that is not smaller should not be written back)
+/// and decides where the bytes go. An OLE2 header means the workbook is encrypted; anything else
+/// that does not open as a zip is [`ExcelCompressError::NotZip`].
+pub fn compress_bytes(
+    bytes: &[u8],
+    opts: &ExcelOptions<'_>,
+) -> Result<CompressedWorkbook, ExcelCompressError> {
+    let before = bytes.len() as u64;
+    check_size(before)?;
+
+    let mut package = Package::read_bytes(bytes)?;
+    let mut progress = Progress::new(opts, package.total_bytes);
+    progress.emit();
+    let mut stats = ExcelCompressStats::default();
+    compress_package(&mut package, opts, &mut stats, &mut progress)?;
+    if progress.is_cancelled() {
+        return Ok(CompressedWorkbook {
+            data: Vec::new(),
+            stats,
+            before,
+            after: before,
+            cancelled: true,
+        });
+    }
+
+    let mut out = Cursor::new(Vec::new());
+    let cancelled = write_package(&mut out, &package, &mut progress)?;
+    if cancelled {
+        return Ok(CompressedWorkbook {
+            data: Vec::new(),
+            stats,
+            before,
+            after: before,
+            cancelled: true,
+        });
+    }
+    progress.finish();
+    let data = out.into_inner();
+    let after = data.len() as u64;
+    Ok(CompressedWorkbook {
+        data,
+        stats,
+        before,
+        after,
+        cancelled: false,
+    })
 }
 
 /// Compresses the workbook at `path` in place, keeping the original as a numbered `.bak`.
@@ -210,7 +275,6 @@ pub fn compress_in_place(
     path: &Path,
     opts: &ExcelOptions<'_>,
 ) -> Result<ExcelCompressSummary, ExcelCompressError> {
-    crate::fs::debug_assert_not_ui_thread("excel_compress", path);
     if !has_xlsx_extension(path) {
         return Err(ExcelCompressError::NotXlsx {
             path: path.to_path_buf(),
@@ -223,16 +287,19 @@ pub fn compress_in_place(
         })?
         .len();
     check_size(before)?;
+    let bytes = fs::read(path).map_err(|source| ExcelCompressError::Read {
+        path: path.to_path_buf(),
+        source,
+    })?;
 
-    let mut package = Package::read(path)?;
-    let mut progress = Progress::new(opts, package.total_bytes);
-    progress.emit();
-    let mut stats = ExcelCompressStats::default();
-    compress_package(&mut package, opts, &mut stats, &mut progress)?;
-    if progress.is_cancelled() {
-        return Ok(stopped(before, stats));
+    let result = compress_bytes(&bytes, opts)?;
+    if result.cancelled {
+        return Ok(stopped(result.before, result.stats));
     }
-    write_and_replace(&package, path, before, stats, &mut progress)
+    if result.after >= result.before {
+        return Ok(kept(result.before, result.stats));
+    }
+    write_and_replace(&result.data, path, result.before, result.after, result.stats)
 }
 
 /// Whether `path` names an `.xlsx` file (case does not matter).
@@ -246,7 +313,7 @@ fn has_xlsx_extension(path: &Path) -> bool {
 fn check_size(len: u64) -> Result<(), ExcelCompressError> {
     if len > MAX_XLSX_BYTES {
         return Err(ExcelCompressError::TooLarge {
-            size: crate::format::format_size(len),
+            size: format_size(len),
         });
     }
     Ok(())
@@ -353,20 +420,13 @@ struct Package {
 }
 
 impl Package {
-    /// Reads `path` into memory; an OLE2 header means the workbook is password protected.
-    fn read(path: &Path) -> Result<Self, ExcelCompressError> {
-        let file = fs::File::open(path).map_err(|source| ExcelCompressError::Read {
-            path: path.to_path_buf(),
-            source,
-        })?;
-        let mut archive = match ZipArchive::new(file) {
+    /// Reads `bytes` into memory; an OLE2 header means the workbook is password protected.
+    fn read_bytes(bytes: &[u8]) -> Result<Self, ExcelCompressError> {
+        let mut archive = match ZipArchive::new(Cursor::new(bytes)) {
             Ok(archive) => archive,
             Err(e) => {
-                log::debug!(
-                    "excel compress: {} does not open as a zip: {e}",
-                    path.display()
-                );
-                return Err(if has_ole_magic(path) {
+                log::debug!("excel compress: input does not open as a zip: {e}");
+                return Err(if has_ole_magic(bytes) {
                     ExcelCompressError::Encrypted
                 } else {
                     ExcelCompressError::NotZip
@@ -380,10 +440,7 @@ impl Package {
         };
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index).map_err(|e| {
-                log::debug!(
-                    "excel compress: part {index} of {} is unreadable: {e}",
-                    path.display()
-                );
+                log::debug!("excel compress: part {index} is unreadable: {e}");
                 ExcelCompressError::NotZip
             })?;
             if entry.is_dir() {
@@ -399,15 +456,12 @@ impl Package {
             package.total_bytes = package.total_bytes.saturating_add(entry.size());
             if package.total_bytes > MAX_TOTAL_BYTES {
                 return Err(ExcelCompressError::TooLarge {
-                    size: crate::format::format_size(package.total_bytes),
+                    size: format_size(package.total_bytes),
                 });
             }
             let mut bytes = Vec::new();
             entry.read_to_end(&mut bytes).map_err(|e| {
-                log::debug!(
-                    "excel compress: {name} of {} is unreadable: {e}",
-                    path.display()
-                );
+                log::debug!("excel compress: {name} is unreadable: {e}");
                 ExcelCompressError::NotZip
             })?;
             package.order.push(name.clone());
@@ -421,12 +475,60 @@ impl Package {
     }
 }
 
-/// Whether the file starts with the OLE2 compound document header of an encrypted workbook.
-fn has_ole_magic(path: &Path) -> bool {
-    let mut head = [0_u8; 8];
-    fs::File::open(path)
-        .and_then(|mut file| file.read_exact(&mut head))
-        .is_ok_and(|()| head == OLE_MAGIC)
+/// Whether the bytes start with the OLE2 compound document header of an encrypted workbook.
+fn has_ole_magic(bytes: &[u8]) -> bool {
+    bytes.get(..OLE_MAGIC.len()) == Some(OLE_MAGIC.as_slice())
+}
+
+/// Formats a byte count for messages, matching the desktop file manager's base-1024 style.
+pub fn format_size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let mut value = bytes as f64 / 1024.0;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if value >= 100.0 {
+        format!("{value:.0} {}", UNITS[unit])
+    } else if value >= 10.0 {
+        format!("{value:.1} {}", UNITS[unit])
+    } else {
+        format!("{value:.2} {}", UNITS[unit])
+    }
+}
+
+/// Spreadsheet column letters for a 0-based column index (`0` -> `A`).
+fn column_name(index: u32) -> String {
+    let mut name = String::new();
+    let mut n = index;
+    loop {
+        name.insert(0, char::from(b'A' + (n % 26) as u8));
+        if n < 26 {
+            break;
+        }
+        n = n / 26 - 1;
+    }
+    name
+}
+
+/// The same numbered-name search the core file manager uses (`name.ext`, `name (2).ext`, ...).
+fn unique_file_name(stem: &str, extension: &str, mut exists: impl FnMut(&str) -> bool) -> String {
+    let first = format!("{stem}.{extension}");
+    if !exists(&first) {
+        return first;
+    }
+    let mut number = 2_u32;
+    loop {
+        let candidate = format!("{stem} ({number}).{extension}");
+        if !exists(&candidate) {
+            return candidate;
+        }
+        number = number.wrapping_add(1);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1741,7 +1843,7 @@ fn append_entity_ref(reference: &quick_xml::events::BytesRef<'_>, out: &mut Stri
 
 /// Excel column letters for a 1-based column number (1 -> "A", 27 -> "AA").
 fn col_letters(col: u32) -> String {
-    crate::office::column_name(col.saturating_sub(1))
+    column_name(col.saturating_sub(1))
 }
 
 /// 1-based column number for Excel letters ("A" -> 1, "AA" -> 27).
@@ -2179,37 +2281,20 @@ fn content_type_for(extension: &str) -> Option<&'static str> {
 /// Distinguishes the work files of one process, so two runs never pick the same name.
 static WORK_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-/// Writes the package next to `path` and only replaces `path` when the result is smaller.
+/// Writes `data` next to `path` and replaces `path` (the caller already knows it is smaller).
 fn write_and_replace(
-    package: &Package,
+    data: &[u8],
     path: &Path,
     before: u64,
+    candidate: u64,
     stats: ExcelCompressStats,
-    progress: &mut Progress<'_>,
 ) -> Result<ExcelCompressSummary, ExcelCompressError> {
-    let (file, work) = create_work_file(path)?;
-    let cancelled = match write_package(file, package, progress) {
-        Ok(cancelled) => cancelled,
-        Err(e) => {
-            remove(&work);
-            return Err(e);
-        }
-    };
-    if cancelled {
+    let (mut file, work) = create_work_file(path)?;
+    if let Err(source) = file.write_all(data).and_then(|()| file.flush()) {
         remove(&work);
-        return Ok(stopped(before, stats));
+        return Err(ExcelCompressError::Write { source });
     }
-    let candidate = match fs::metadata(&work) {
-        Ok(metadata) => metadata.len(),
-        Err(source) => {
-            remove(&work);
-            return Err(ExcelCompressError::Write { source });
-        }
-    };
-    if candidate >= before {
-        remove(&work);
-        return Ok(kept(before, stats));
-    }
+    drop(file);
 
     let backup = backup_path(path);
     if let Err(source) = fs::rename(path, &backup) {
@@ -2227,7 +2312,6 @@ fn write_and_replace(
         remove(&work);
         return Err(ExcelCompressError::Replace { source });
     }
-    progress.finish();
     Ok(ExcelCompressSummary {
         stats,
         before,
@@ -2282,19 +2366,19 @@ fn backup_path(path: &Path) -> PathBuf {
         |name| name.to_string_lossy().into_owned(),
     );
     let candidate =
-        crate::path::unique_file_name(&name, "bak", |candidate| folder.join(candidate).exists());
+        unique_file_name(&name, "bak", |candidate| folder.join(candidate).exists());
     folder.join(candidate)
 }
 
 /// Writes every part back, in the order the package arrived in, at the strongest deflate level.
 ///
 /// Returns `true` when `cancel` stopped it; the caller then drops the work file.
-fn write_package(
-    file: fs::File,
+fn write_package<W: io::Write + io::Seek>(
+    out: W,
     package: &Package,
     progress: &mut Progress<'_>,
 ) -> Result<bool, ExcelCompressError> {
-    let mut zip = ZipWriter::new(file);
+    let mut zip = ZipWriter::new(out);
     let options = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
         .compression_level(Some(9));
@@ -2350,6 +2434,19 @@ const fn write_error(source: io::Error) -> ExcelCompressError {
 mod tests {
     use super::*;
     use std::fmt::Write as _;
+
+    /// Packs borrowed parts into a deflated zip, mirroring `office::fixtures::package`.
+    fn fixture_package(parts: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        let options = SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Deflated)
+            .compression_level(Some(6));
+        for (name, bytes) in parts {
+            zip.start_file(*name, options).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
 
     use image::{ImageFormat, RgbaImage};
     use tempfile::{TempDir, tempdir};
@@ -2945,7 +3042,7 @@ mod tests {
             .iter()
             .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
             .collect();
-        crate::office::fixtures::package(&parts)
+        fixture_package(&parts)
     }
 
     #[test]

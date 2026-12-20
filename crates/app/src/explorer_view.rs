@@ -2402,14 +2402,6 @@ impl Explorer {
                 Icon::MergePdf,
                 t!("toast.merging", name = job.name).into_owned(),
             ),
-            crate::explorer::menu::ArchiveKind::ConvertImage => (
-                Icon::Image,
-                t!("toast.converting", name = job.name).into_owned(),
-            ),
-            crate::explorer::menu::ArchiveKind::CompressExcel => (
-                Icon::Zip,
-                t!("toast.compress_excel", name = job.name).into_owned(),
-            ),
         };
         toast(
             "toast-extract",

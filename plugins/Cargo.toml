@@ -1,0 +1,41 @@
+# 官方云端 WASM 插件的独立 workspace。
+#
+# 不加入根 workspace：根构建不应强依赖 `wasm32-wasip2` target，而这两个 crate 只在
+# `plugins/target` 下交叉编译为 Component Model 组件，产物 `plugin.wasm` 再签入各自插件目录。
+[workspace]
+resolver = "3"
+members = ["compress-excel", "convert-image"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.85"
+license = "AGPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+arke-plugin-algos = { path = "../crates/plugin-algos" }
+wit-bindgen = "0.57.1"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+allow_attributes_without_reason = "warn"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

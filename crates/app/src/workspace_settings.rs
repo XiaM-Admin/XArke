@@ -158,6 +158,8 @@ pub(super) struct SettingsPage {
     pub(super) plugin_dialog: Option<super::plugin_dialogs::PluginDialog>,
     /// Last install / import / refresh error shown above the plugin lists.
     pub(super) plugin_notice: Option<String>,
+    /// 迁移提示条「一键安装」排队中的官方插件（市场条目与目标版本）。
+    pub(super) plugin_migration_queue: Vec<(crate::plugins::MarketEntry, arke_plugins::RegistryVersion)>,
     /// The search box in the title bar and what it found (#400).
     search: search::Search,
 }
@@ -571,6 +573,7 @@ impl Workspace {
             _plugin_search: plugin_search_sub,
             plugin_dialog: None,
             plugin_notice: None,
+            plugin_migration_queue: Vec::new(),
             search,
         });
         self.sync_backdrop_thumb(cx);

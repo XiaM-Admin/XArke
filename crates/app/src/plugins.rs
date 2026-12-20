@@ -16,8 +16,6 @@ use crate::settings::Settings;
 pub(crate) enum PluginId {
     VideoPreview,
     PdfPreview,
-    CompressExcel,
-    ConvertImage,
 }
 
 /// One built-in plugin: its id, the locale keys of its name and one-line description, and its
@@ -43,18 +41,6 @@ pub(crate) const PLUGINS: &[Plugin] = &[
         desc: "plugins.pdf_preview_desc",
         icon: Icon::FtPdf,
     },
-    Plugin {
-        id: PluginId::CompressExcel,
-        name: "plugins.compress_excel",
-        desc: "plugins.compress_excel_desc",
-        icon: Icon::Zip,
-    },
-    Plugin {
-        id: PluginId::ConvertImage,
-        name: "plugins.convert_image",
-        desc: "plugins.convert_image_desc",
-        icon: Icon::Image,
-    },
 ];
 
 impl PluginId {
@@ -63,8 +49,6 @@ impl PluginId {
         match self {
             Self::VideoPreview => "video_preview",
             Self::PdfPreview => "pdf_preview",
-            Self::CompressExcel => "compress_excel",
-            Self::ConvertImage => "convert_image",
         }
     }
 
@@ -73,8 +57,6 @@ impl PluginId {
         match self {
             Self::VideoPreview => "plugin-video_preview",
             Self::PdfPreview => "plugin-pdf_preview",
-            Self::CompressExcel => "plugin-compress_excel",
-            Self::ConvertImage => "plugin-convert_image",
         }
     }
 }

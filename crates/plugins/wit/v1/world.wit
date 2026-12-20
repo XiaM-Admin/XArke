@@ -7,3 +7,14 @@ world plugin {
 
     export init: func() -> result<init-result, string>;
 }
+
+/// 官方 guest 插件使用的 world：导入宿主能力，导出 init、动作与预览接口。
+world guest {
+    use types.{init-result};
+
+    import host;
+
+    export init: func() -> result<init-result, string>;
+    export actions;
+    export preview;
+}

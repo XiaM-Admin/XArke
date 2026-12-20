@@ -1,8 +1,8 @@
 //! Converting an image to another format: PNG, JPEG, WebP, BMP or TIFF.
 //!
-//! Decoding goes through [`crate::thumbs::decode_photo`], at full size: the content decides what
-//! the file is, EXIF orientation is applied, and the decode cap keeps tiny files from expanding
-//! into huge images. An animated GIF converts its first frame; 16-bit channels come out 8-bit.
+//! Decoding goes through [`decode_upright`], at full size: the content decides what the file is,
+//! EXIF orientation is applied, and the decode cap keeps tiny files from expanding into huge
+//! images. An animated GIF converts its first frame; 16-bit channels come out 8-bit.
 //!
 //! Each output is fully encoded in memory, written beside the source as `name.ext.partial`, and
 //! renamed only once complete: a failure never leaves a half-written image under its real name.
@@ -18,10 +18,10 @@ use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType as PngFilterType, PngEncoder};
 use image::codecs::tiff::TiffEncoder;
 use image::codecs::webp::WebPEncoder;
-use image::{ExtendedColorType, ImageEncoder as _, RgbImage, RgbaImage};
-use rust_i18n::t;
-
-use crate::thumbs::decode_photo;
+use image::{
+    DynamicImage, ExtendedColorType, ImageDecoder as _, ImageEncoder as _, ImageReader, Limits,
+    RgbImage, RgbaImage,
+};
 
 /// Image formats [`convert`] reads (the `image` crate's decoders), for the context menu's cheap
 /// name check; what a file really is comes from its content.
@@ -128,15 +128,14 @@ pub struct ConvertSummary {
 
 /// Why nothing was converted.
 ///
-/// Display is the localized, user-facing message (`convert.*` keys in `core.yml`). Cancellation
-/// is not an error: it is reported through [`ConvertSummary::cancelled`].
+/// Cancellation is not an error: it is reported through [`ConvertSummary::cancelled`].
 #[derive(Debug, thiserror::Error)]
 pub enum ConvertError {
     /// No files were given.
-    #[error("{}", t!("convert.empty"))]
+    #[error("Nothing to convert")]
     Empty,
     /// Every file failed; the first failure is kept for the message.
-    #[error("{}", t!("convert.nothing", error = .error))]
+    #[error("No image could be converted: {error}")]
     NothingConverted {
         /// The first failure, as "name: message".
         error: String,
@@ -166,8 +165,6 @@ pub fn convert(
     if plan.is_empty() {
         return Err(ConvertError::Empty);
     }
-    let first_dest = plan[0].1.as_path();
-    crate::fs::debug_assert_not_ui_thread("convert", first_dest);
     let total = plan.len() as u64;
     let sizes: Vec<u64> = plan
         .iter()
@@ -210,6 +207,36 @@ pub fn convert(
     Ok(summary)
 }
 
+/// Converts one image held in memory: decoded upright at full size and encoded in `format`.
+///
+/// This is the shared algorithm behind the desktop command and the official WASM plugin; the
+/// error text is ready to show to the user.
+pub fn convert_bytes(bytes: &[u8], format: ConvertFormat) -> Result<Vec<u8>, String> {
+    let rgba = decode_upright(bytes)?;
+    encode(&rgba, format).map_err(|e| format!("could not encode image: {e}"))
+}
+
+/// Decodes `bytes` at full size with EXIF orientation applied and 16-bit channels reduced to 8.
+fn decode_upright(bytes: &[u8]) -> Result<RgbaImage, String> {
+    const MAX_DECODE_ALLOC: u64 = 512 * 1024 * 1024;
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| format!("could not read image header: {e}"))?;
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(MAX_DECODE_ALLOC);
+    reader.limits(limits);
+    let mut decoder = reader
+        .into_decoder()
+        .map_err(|e| format!("not a readable image: {e}"))?;
+    let orientation = decoder.orientation().ok();
+    let mut image = DynamicImage::from_decoder(decoder)
+        .map_err(|e| format!("could not decode image pixels: {e}"))?;
+    if let Some(orientation) = orientation {
+        image.apply_orientation(orientation);
+    }
+    Ok(image.to_rgba8())
+}
+
 /// One image: read, decoded upright at full size, encoded, written aside and renamed into place.
 /// The error is the user-facing text, with the file's name in front where it helps.
 fn convert_one(source: &Path, dest: &Path, format: ConvertFormat) -> Result<(), String> {
@@ -218,27 +245,24 @@ fn convert_one(source: &Path, dest: &Path, format: ConvertFormat) -> Result<(), 
         |n| n.to_string_lossy().into_owned(),
     );
     if dest.exists() {
-        return Err(t!("convert.exists", path = dest.display()).into_owned());
+        return Err(format!("{} already exists", dest.display()));
     }
     let bytes = fs::read(source)
-        .map_err(|e| format!("{name}: {}", t!("convert.read_failed", error = e)))?;
-    let photo = decode_photo(&bytes, u32::MAX).map_err(|e| format!("{name}: {e}"))?;
-    let rgba = RgbaImage::from_raw(photo.image.width, photo.image.height, photo.image.rgba)
-        .ok_or_else(|| format!("{name}: {}", t!("convert.decode_failed")))?;
-    let data = encode(&rgba, format).map_err(|e| format!("{name}: {e}"))?;
+        .map_err(|e| format!("{name}: couldn't read the file: {e}"))?;
+    let data = convert_bytes(&bytes, format).map_err(|e| format!("{name}: {e}"))?;
     let partial = dest.with_extension(format!("{}.partial", format.extension()));
     fs::write(&partial, &data).map_err(|e| {
         let _ = fs::remove_file(&partial);
-        format!("{name}: {}", t!("convert.write_failed", error = e))
+        format!("{name}: couldn't write the image: {e}")
     })?;
     // Something else may have made the name while this one was being encoded.
     if dest.exists() {
         let _ = fs::remove_file(&partial);
-        return Err(t!("convert.exists", path = dest.display()).into_owned());
+        return Err(format!("{} already exists", dest.display()));
     }
     fs::rename(&partial, dest).map_err(|e| {
         let _ = fs::remove_file(&partial);
-        format!("{name}: {}", t!("convert.write_failed", error = e))
+        format!("{name}: couldn't write the image: {e}")
     })?;
     Ok(())
 }

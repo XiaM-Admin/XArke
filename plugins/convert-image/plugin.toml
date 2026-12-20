@@ -1,0 +1,61 @@
+[plugin]
+id = "official.convert-image"
+name = "Convert Image"
+version = "1.0.0"
+description = "Convert selected images to PNG, JPEG, WebP, BMP, ICO or TIFF, writing each new file beside its source without overwriting existing names"
+author = "Arke"
+api_version = "1"
+
+[permissions]
+fs_read_selected = true
+fs_create_sibling = true
+notify = true
+high_memory = true
+
+[contributions.actions.png]
+label = "PNG"
+description = "Lossless RGBA PNG"
+group = "Convert Image"
+extensions = ["png", "jpg", "jpeg", "jfif", "gif", "bmp", "webp", "tif", "tiff"]
+target = "files"
+min_selection = 1
+
+[contributions.actions.jpeg]
+label = "JPEG"
+description = "JPEG at quality 90, transparency flattened on white"
+group = "Convert Image"
+extensions = ["png", "jpg", "jpeg", "jfif", "gif", "bmp", "webp", "tif", "tiff"]
+target = "files"
+min_selection = 1
+
+[contributions.actions.webp]
+label = "WebP"
+description = "Lossless WebP (VP8L)"
+group = "Convert Image"
+extensions = ["png", "jpg", "jpeg", "jfif", "gif", "bmp", "webp", "tif", "tiff"]
+target = "files"
+min_selection = 1
+
+[contributions.actions.bmp]
+label = "BMP"
+description = "32-bit BMP, alpha kept"
+group = "Convert Image"
+extensions = ["png", "jpg", "jpeg", "jfif", "gif", "bmp", "webp", "tif", "tiff"]
+target = "files"
+min_selection = 1
+
+[contributions.actions.ico]
+label = "ICO"
+description = "Icon shrunk to at most 256x256 on a transparent square"
+group = "Convert Image"
+extensions = ["png", "jpg", "jpeg", "jfif", "gif", "bmp", "webp", "tif", "tiff"]
+target = "files"
+min_selection = 1
+
+[contributions.actions.tiff]
+label = "TIFF"
+description = "TIFF with 8-bit channels, alpha kept"
+group = "Convert Image"
+extensions = ["png", "jpg", "jpeg", "jfif", "gif", "bmp", "webp", "tif", "tiff"]
+target = "files"
+min_selection = 1

@@ -4292,6 +4292,62 @@ plugins.load_local_filter:
   es: Paquetes de complemento de Arke
   pt-BR: Pacotes de plugin do Arke
   ja: Arke プラグインパッケージ
+plugins.migration_title:
+  en: Built-in tools are now official plugins
+  zh-TW: 內建工具已改為官方外掛
+  zh-CN: 内置工具已改为官方插件
+  de: Integrierte Werkzeuge sind jetzt offizielle Plugins
+  es: Las herramientas integradas ahora son complementos oficiales
+  pt-BR: As ferramentas integradas agora são plugins oficiais
+  ja: 組み込みツールは公式プラグインになりました
+plugins.migration_compress:
+  en: Compress Excel is now an official plugin. Install it to keep shrinking .xlsx workbooks from the right-click menu.
+  zh-TW: 「壓縮 Excel」已改為官方外掛。安裝後仍可從右鍵選單壓縮 .xlsx 活頁簿。
+  zh-CN: 「压缩 Excel」已改为官方插件。安装后仍可从右键菜单压缩 .xlsx 工作簿。
+  de: Excel komprimieren ist jetzt ein offizielles Plugin. Installiere es, um .xlsx-Arbeitsmappen weiterhin über das Kontextmenü zu verkleinern.
+  es: Comprimir Excel ahora es un complemento oficial. Instálalo para seguir reduciendo libros .xlsx desde el menú contextual.
+  pt-BR: Compactar Excel agora é um plugin oficial. Instale-o para continuar reduzindo pastas de trabalho .xlsx pelo menu de contexto.
+  ja: 「Excel を圧縮」は公式プラグインになりました。インストールすると、右クリック メニューから引き続き .xlsx ブックを圧縮できます。
+plugins.migration_convert:
+  en: Convert Image is now an official plugin. Install it to keep converting selected images from the right-click menu.
+  zh-TW: 「轉換圖片」已改為官方外掛。安裝後仍可從右鍵選單轉換選取的圖片。
+  zh-CN: 「转换图片」已改为官方插件。安装后仍可从右键菜单转换选中的图片。
+  de: Bild formatieren ist jetzt ein offizielles Plugin. Installiere es, um ausgewählte Bilder weiterhin über das Kontextmenü zu konvertieren.
+  es: Convertir imagen ahora es un complemento oficial. Instálalo para seguir convirtiendo las imágenes seleccionadas desde el menú contextual.
+  pt-BR: Converter imagem agora é um plugin oficial. Instale-o para continuar convertendo as imagens selecionadas pelo menu de contexto.
+  ja: 「画像を変換」は公式プラグインになりました。インストールすると、右クリック メニューから選択した画像を引き続き変換できます。
+plugins.migration_offline:
+  en: Offline? Import a local .xarke-plugin package with “Load local...” or the import button below.
+  zh-TW: 離線時可用「本機載入...」或下方匯入按鈕匯入 .xarke-plugin 套件。
+  zh-CN: 离线时可用「本地加载...」或下方导入按钮导入 .xarke-plugin 包。
+  de: Offline? Importiere ein lokales .xarke-plugin-Paket über „Lokal laden...“ oder die Import-Schaltfläche unten.
+  es: ¿Sin conexión? Importa un paquete local .xarke-plugin con «Cargar local...» o el botón de importar de abajo.
+  pt-BR: Sem conexão? Importe um pacote local .xarke-plugin com “Carregar local...” ou o botão de importar abaixo.
+  ja: オフラインの場合は、「ローカルから読み込み...」または下のインポート ボタンからローカルの .xarke-plugin パッケージをインポートしてください。
+plugins.migration_install:
+  en: Install official plugins
+  zh-TW: 一鍵安裝
+  zh-CN: 一键安装
+  de: Offizielle Plugins installieren
+  es: Instalar complementos oficiales
+  pt-BR: Instalar plugins oficiais
+  ja: 公式プラグインをインストール
+plugins.migration_import:
+  en: Import .xarke-plugin...
+  zh-TW: 匯入 .xarke-plugin...
+  zh-CN: 导入 .xarke-plugin...
+  de: .xarke-plugin importieren...
+  es: Importar .xarke-plugin...
+  pt-BR: Importar .xarke-plugin...
+  ja: .xarke-plugin をインポート...
+plugins.migration_dismiss:
+  en: Don't show again
+  zh-TW: 不再提示
+  zh-CN: 不再提示
+  de: Nicht mehr anzeigen
+  es: No volver a mostrar
+  pt-BR: Não mostrar novamente
+  ja: 今后表示しない
 plugins.manage_sources:
   en: Sources
   zh-TW: 來源管理

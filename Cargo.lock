@@ -371,6 +371,7 @@ version = "0.47.1"
 dependencies = [
  "acadrust",
  "aho-corasick",
+ "arke-plugin-algos",
  "calamine",
  "crc32fast",
  "flate2",
@@ -418,6 +419,18 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "windows 0.62.2",
+]
+
+[[package]]
+name = "arke-plugin-algos"
+version = "0.47.1"
+dependencies = [
+ "image",
+ "log",
+ "quick-xml 0.42.0",
+ "tempfile",
+ "thiserror 2.0.21",
+ "zip",
 ]
 
 [[package]]

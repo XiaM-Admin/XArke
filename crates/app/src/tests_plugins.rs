@@ -2,11 +2,9 @@
 //! and the effect of each switch on the feature it owns.
 
 use super::*;
-use crate::compress_excel::CompressExcelDialog;
 use crate::explorer::{MenuCommand, PreviewBody};
 use crate::plugins::{self, PluginId};
 use crate::settings::{Settings, SettingsStore};
-use arke_core::image_convert::ConvertFormat;
 
 /// Selects `names`, opens their menu and returns its labels (if it opened).
 fn menu_for(
@@ -80,28 +78,15 @@ fn set_preview_pane(cx: &mut VisualTestContext, on: bool) {
 
 // ───────────────────────── Registry and settings ─────────────────────────
 
-/// The four built-in plugins are all on by default; a settings file without the new field keeps
-/// loading with them on, and a round trip keeps the disabled keys and unknown ones untouched.
+/// The two remaining built-in plugins are on by default; a settings file without the new field
+/// keeps loading with them on, and a round trip keeps legacy and unknown disabled keys untouched.
 #[test]
 fn defaults_enable_every_plugin_and_settings_round_trip() {
     let keys: Vec<&str> = plugins::PLUGINS.iter().map(|p| p.id.key()).collect();
-    assert_eq!(
-        keys,
-        [
-            "video_preview",
-            "pdf_preview",
-            "compress_excel",
-            "convert_image"
-        ]
-    );
+    assert_eq!(keys, ["video_preview", "pdf_preview"]);
     let defaults = Settings::default();
     assert!(defaults.plugins_disabled.is_empty());
-    for id in [
-        PluginId::VideoPreview,
-        PluginId::PdfPreview,
-        PluginId::CompressExcel,
-        PluginId::ConvertImage,
-    ] {
+    for id in [PluginId::VideoPreview, PluginId::PdfPreview] {
         assert!(plugins::enabled(id, &defaults), "{id:?} is on by default");
     }
 
@@ -112,28 +97,28 @@ fn defaults_enable_every_plugin_and_settings_round_trip() {
     assert!(old.plugins_disabled.is_empty());
     assert!(plugins::enabled(PluginId::VideoPreview, &old));
 
-    // Disabling keeps other plugins on; an unknown key from a newer version is kept.
+    // Disabling keeps other plugins on; retired keys (used by migration) and unknown keys are
+    // kept untouched.
     let mut settings = defaults.clone();
-    plugins::set_enabled(PluginId::ConvertImage, false, &mut settings);
+    plugins::set_enabled(PluginId::PdfPreview, false, &mut settings);
+    settings.plugins_disabled.push("compress_excel".to_owned());
     settings.plugins_disabled.push("future_plugin".to_owned());
     assert!(plugins::enabled(PluginId::VideoPreview, &settings));
-    assert!(plugins::enabled(PluginId::PdfPreview, &settings));
-    assert!(plugins::enabled(PluginId::CompressExcel, &settings));
-    assert!(!plugins::enabled(PluginId::ConvertImage, &settings));
+    assert!(!plugins::enabled(PluginId::PdfPreview, &settings));
 
     let saved = serde_json::to_vec(&settings).unwrap();
     let loaded: Settings = serde_json::from_slice(&saved).unwrap();
     assert_eq!(
         loaded.plugins_disabled,
-        ["convert_image".to_owned(), "future_plugin".to_owned()]
+        ["pdf_preview", "compress_excel", "future_plugin"]
     );
-    assert!(!plugins::enabled(PluginId::ConvertImage, &loaded));
+    assert!(!plugins::enabled(PluginId::PdfPreview, &loaded));
 
     // Turning a plugin back on removes only its own key.
     let mut toggled = loaded;
-    plugins::set_enabled(PluginId::ConvertImage, true, &mut toggled);
-    assert_eq!(toggled.plugins_disabled, ["future_plugin".to_owned()]);
-    assert!(plugins::enabled(PluginId::ConvertImage, &toggled));
+    plugins::set_enabled(PluginId::PdfPreview, true, &mut toggled);
+    assert_eq!(toggled.plugins_disabled, ["compress_excel", "future_plugin"]);
+    assert!(plugins::enabled(PluginId::PdfPreview, &toggled));
 
     // Export and import carry the switches: import keeps the disabled keys, and the local
     // session fields are the only thing taken from the current settings.
@@ -141,14 +126,14 @@ fn defaults_enable_every_plugin_and_settings_round_trip() {
     let imported = crate::settings::parse_export(&exported).unwrap();
     assert_eq!(
         imported.plugins_disabled,
-        ["convert_image".to_owned(), "future_plugin".to_owned()]
+        ["pdf_preview", "compress_excel", "future_plugin"]
     );
     let merged = defaults.imported(imported);
     assert_eq!(
         merged.plugins_disabled,
-        ["convert_image".to_owned(), "future_plugin".to_owned()]
+        ["pdf_preview", "compress_excel", "future_plugin"]
     );
-    assert!(!plugins::enabled(PluginId::ConvertImage, &merged));
+    assert!(!plugins::enabled(PluginId::PdfPreview, &merged));
 }
 
 // ───────────────────────── Settings › Plugins ─────────────────────────
@@ -178,6 +163,14 @@ fn settings_plugins_page_has_a_switch_for_each_plugin(cx: &mut TestAppContext) {
             plugin.id.key()
         );
     }
+    assert!(
+        cx.debug_bounds("plugin-compress_excel").is_none(),
+        "Compress Excel is an official plugin now, not a built-in switch"
+    );
+    assert!(
+        cx.debug_bounds("plugin-convert_image").is_none(),
+        "Convert Image is an official plugin now, not a built-in switch"
+    );
 
     // Click the video preview switch: only that plugin turns off.
     let bounds = cx.debug_bounds("plugin-video_preview").expect("drawn");
@@ -187,8 +180,6 @@ fn settings_plugins_page_has_a_switch_for_each_plugin(cx: &mut TestAppContext) {
     assert!(!plugins::enabled(PluginId::VideoPreview, &s));
     assert_eq!(s.plugins_disabled, ["video_preview".to_owned()]);
     assert!(plugins::enabled(PluginId::PdfPreview, &s));
-    assert!(plugins::enabled(PluginId::CompressExcel, &s));
-    assert!(plugins::enabled(PluginId::ConvertImage, &s));
 
     // Click again: back on, and no disabled key is left behind.
     let bounds = cx
@@ -373,166 +364,42 @@ fn other_previews_still_work_with_video_and_pdf_off(cx: &mut TestAppContext) {
     assert!(shell.pdf_renders.lock().is_empty());
 }
 
-// ───────────────────────── Compress Excel ─────────────────────────
+// ───────────────────────── Retired built-in entries ─────────────────────────
 
-fn xlsx_folder(cx: &mut TestAppContext) -> (Entity<Explorer>, &mut VisualTestContext) {
-    let fs = FakeFs::new();
-    fs.insert_dir(r"C:\books", vec![file("report.xlsx", 1000)]);
-    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\books");
-    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(800.)));
-    wait_until(cx, &view, "load", loaded(r"C:\books"));
-    (view, cx)
-}
-
-/// "Compress Excel" follows the plugin switch; the right-click menu hide switch still applies
-/// when the plugin is on.
+/// Compress Excel and Convert Image no longer have hardcoded menu entries or built-in switches:
+/// only the official cloud plugins add them now.
 #[gpui::test]
-fn compress_excel_menu_follows_the_plugin_and_the_menu_hide_switch(cx: &mut TestAppContext) {
-    let (view, cx) = xlsx_folder(cx);
-    let label = t!("menu.compress_excel").into_owned();
-    let shows = |cx: &mut VisualTestContext| {
-        let labels = menu_for(&view, cx, &["report.xlsx"]).expect("the item menu opens");
-        cx.simulate_keystrokes("escape");
-        cx.run_until_parked();
-        labels.contains(&label)
-    };
-    assert!(shows(cx), "on by default");
-
-    set_plugin(cx, PluginId::CompressExcel, false);
-    assert!(!shows(cx), "the plugin switch hides the entry");
-
-    set_plugin(cx, PluginId::CompressExcel, true);
-    cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| {
-            s.update(|st| st.menu_hidden = vec!["compress_excel".into()], cx);
-        });
-    });
-    cx.run_until_parked();
-    assert!(
-        !shows(cx),
-        "the right-click menu hide switch still hides the entry"
-    );
-
-    cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| {
-            s.update(|st| st.menu_hidden.clear(), cx);
-        });
-    });
-    cx.run_until_parked();
-    assert!(shows(cx), "shown again once the hide switch is off");
-}
-
-/// With the plugin off, the menu command does nothing even if called; a panel opened while the
-/// plugin was on submits nothing once it is off.
-#[gpui::test]
-fn compress_excel_does_not_run_when_the_plugin_is_off(cx: &mut TestAppContext) {
+fn legacy_compress_and_convert_entries_are_retired(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
-    fs.insert_dir(r"C:\books", vec![file("report.xlsx", 1000)]);
-    let (ws, cx) = setup_workspace(cx, Arc::clone(&fs), r"C:\books");
+    fs.insert_dir(r"C:\s", vec![file("report.xlsx", 1000), file("a.png", 100)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\s");
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
-    wait_until(cx, &view, "load", loaded(r"C:\books"));
-
-    // The panel opens while the plugin is on.
-    right_click(&view, cx, Some(0));
-    run_command(&view, cx, MenuCommand::CompressExcel);
-    frames(cx);
-    let dialog = ws
-        .update(cx, |ws, _| ws.compress_excel_for_test())
-        .expect("the options panel opens");
-
-    // Turning the plugin off while the panel is open: its submit runs nothing and closes.
-    set_plugin(cx, PluginId::CompressExcel, false);
-    dialog.update(cx, CompressExcelDialog::submit_for_test);
-    cx.run_until_parked();
-    assert!(
-        ws.update(cx, |ws, _| ws.compress_excel_for_test())
-            .is_none(),
-        "the panel closes with the choice"
-    );
-    assert!(
-        view.update(cx, |v, _| v.extract_jobs.is_empty()),
-        "no compression job started"
-    );
-
-    // The menu command itself does nothing while the plugin is off.
-    right_click(&view, cx, Some(0));
-    run_command(&view, cx, MenuCommand::CompressExcel);
-    frames(cx);
-    assert!(
-        ws.update(cx, |ws, _| ws.compress_excel_for_test())
-            .is_none(),
-        "no panel opens with the plugin off"
-    );
-    assert!(view.update(cx, |v, _| v.extract_jobs.is_empty()));
-}
-
-// ───────────────────────── Convert image ─────────────────────────
-
-/// "Convert format" follows the plugin switch; the right-click menu hide switch still applies
-/// when the plugin is on; the command runs nothing while the plugin is off.
-#[gpui::test]
-fn convert_image_menu_and_command_follow_the_plugin(cx: &mut TestAppContext) {
-    let fs = FakeFs::new();
-    fs.insert_dir(r"C:\pics", vec![file("a.png", 100)]);
-    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\pics");
+    wait_until(cx, &view, "load", loaded(r"C:\s"));
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(800.)));
-    wait_until(cx, &view, "load", loaded(r"C:\pics"));
 
-    let submenu_label = t!("menu.convert_image").into_owned();
-    let shows = |cx: &mut VisualTestContext| {
-        let labels = menu_for(&view, cx, &["a.png"]).expect("the item menu opens");
-        let has_entry = labels.iter().any(|l| l.starts_with(submenu_label.as_str()));
-        let has_submenu = view.update(cx, |v, _| {
-            v.context_menu
-                .as_ref()
-                .and_then(|m| m.own_submenu_for_test(&submenu_label))
-                .is_some()
-        });
-        cx.simulate_keystrokes("escape");
-        cx.run_until_parked();
-        assert_eq!(has_entry, has_submenu, "entry and submenu agree");
-        has_entry
-    };
-    assert!(shows(cx), "on by default");
-
-    set_plugin(cx, PluginId::ConvertImage, false);
-    assert!(!shows(cx), "the plugin switch hides the submenu");
-
-    // The command does nothing while the plugin is off.
-    let _ = menu_for(&view, cx, &["a.png"]);
-    run_command(&view, cx, MenuCommand::ConvertImage(ConvertFormat::Jpeg));
-    frames(cx);
-    assert!(view.update(cx, |v, _| v.extract_jobs.is_empty()));
-    assert_eq!(view.update(cx, |v, _| v.error.clone()), None);
-    assert_eq!(
-        view.update(cx, |v, _| view_names(v)),
-        ["a.png"],
-        "nothing was written"
+    let xlsx = menu_for(&view, cx, &["report.xlsx"]).expect("workbook menu opens");
+    assert!(
+        !xlsx.contains(&t!("menu.compress_excel").into_owned()),
+        "{xlsx:?}"
     );
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
 
-    set_plugin(cx, PluginId::ConvertImage, true);
-    cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| {
-            s.update(|st| st.menu_hidden = vec!["convert_image".into()], cx);
-        });
-    });
-    cx.run_until_parked();
+    let png = menu_for(&view, cx, &["a.png"]).expect("image menu opens");
+    let convert = t!("menu.convert_image").into_owned();
     assert!(
-        !shows(cx),
-        "the right-click menu hide switch still hides the entry"
+        !png
+            .iter()
+            .any(|label| label.starts_with(convert.as_str())),
+        "{png:?}"
     );
-
-    cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| {
-            s.update(|st| st.menu_hidden.clear(), cx);
-        });
-    });
+    cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    assert!(shows(cx), "shown again once the hide switch is off");
-}
 
+    open_plugins_settings(&ws, cx);
+    assert!(cx.debug_bounds("plugin-compress_excel").is_none());
+    assert!(cx.debug_bounds("plugin-convert_image").is_none());
+}
 // ───────────────────────── Cloud plugin platform ─────────────────────────
 
 /// 打开设置并切到「插件」分类。
@@ -596,6 +463,98 @@ fn settings_plugins_page_has_tabs_and_actions(cx: &mut TestAppContext) {
     cx.simulate_click(bounds.center(), gpui::Modifiers::none());
     cx.run_until_parked();
     assert!(cx.debug_bounds("plugin-video_preview").is_some());
+}
+
+#[gpui::test]
+fn plugin_migration_banner_offers_install_import_and_dismiss(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\s", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\s");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\s"));
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(800.)));
+    let tmp = tempfile::tempdir().unwrap();
+    cx.update(|_, cx| {
+        crate::plugins::PluginService::init(Some(tmp.path().to_path_buf()), cx);
+    });
+    open_plugins_settings(&ws, cx);
+
+    // plugins_disabled 为空：两项内置功能都推荐迁移，提示条与三个按钮都绘制。
+    assert!(cx.debug_bounds("plugin-migration-banner").is_some());
+    assert!(cx.debug_bounds("plugin-migration-desc-compress").is_some());
+    assert!(cx.debug_bounds("plugin-migration-desc-convert").is_some());
+    assert!(cx.debug_bounds("plugin-migration-install").is_some());
+    assert!(cx.debug_bounds("plugin-migration-import").is_some());
+
+    // 市场为空（离线）：一键安装不崩溃，改为提示可离线导入 .xarke-plugin。
+    let bounds = cx.debug_bounds("plugin-migration-install").expect("install button");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("plugin-notice").is_some());
+
+    // 不再提示：写入设置并隐藏提示条，导出/导入后仍保持已关闭。
+    let bounds = cx.debug_bounds("plugin-migration-dismiss").expect("dismiss button");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(settings(cx).plugin_migration_dismissed);
+    assert!(cx.debug_bounds("plugin-migration-banner").is_none());
+    let exported = crate::settings::export_json(&settings(cx)).unwrap();
+    assert!(
+        crate::settings::parse_export(&exported)
+            .unwrap()
+            .plugin_migration_dismissed
+    );
+}
+
+#[gpui::test]
+fn plugin_migration_banner_skips_disabled_legacy_and_hides_when_installed(
+    cx: &mut TestAppContext,
+) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\s", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\s");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\s"));
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(800.)));
+    let tmp = tempfile::tempdir().unwrap();
+    cx.update(|_, cx| {
+        crate::plugins::PluginService::init(Some(tmp.path().to_path_buf()), cx);
+    });
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| st.plugins_disabled = vec!["compress_excel".to_owned()],
+                cx,
+            );
+        });
+    });
+    open_plugins_settings(&ws, cx);
+
+    // 老用户已禁用 compress_excel：不再推荐压缩 Excel，只推荐转换图片。
+    assert!(cx.debug_bounds("plugin-migration-banner").is_some());
+    assert!(cx.debug_bounds("plugin-migration-desc-compress").is_none());
+    assert!(cx.debug_bounds("plugin-migration-desc-convert").is_some());
+
+    // 安装对应的官方 convert-image 后不再推荐，提示条整体消失。
+    let service = cx
+        .update(|_, cx| crate::plugins::PluginService::global(cx))
+        .expect("plugin service");
+    let bytes = plugin_package_bytes("official.convert-image", "1.0.0");
+    let staged = service.store().stage_package(&bytes).expect("staged");
+    service
+        .store()
+        .with_install_lock("official.convert-image", || {
+            service
+                .store()
+                .install(staged, arke_plugins::PluginSource::Local, "")
+        })
+        .expect("installed");
+    let bounds = cx
+        .debug_bounds("plugin-tab-installed")
+        .expect("installed tab");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("plugin-migration-banner").is_none());
 }
 
 #[gpui::test]

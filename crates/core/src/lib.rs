@@ -99,7 +99,7 @@ pub mod compare;
 pub mod content;
 pub mod dirsize;
 pub mod entry;
-pub mod excel_compress;
+pub use arke_plugin_algos::excel_compress;
 pub mod exif;
 pub mod failure;
 #[cfg(any(test, feature = "test-support"))]
@@ -113,7 +113,7 @@ pub mod fs;
 pub mod gzip;
 pub mod highlight;
 pub mod history;
-pub mod image_convert;
+pub use arke_plugin_algos::image_convert;
 pub mod index;
 pub mod index_query;
 pub mod index_service;

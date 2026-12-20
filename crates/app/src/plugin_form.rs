@@ -1,6 +1,7 @@
 //! 插件动作的声明式参数表单弹窗（`plugin.toml` 的 `form` 字段 schema）。
 //!
-//! 与 `compress_excel::CompressExcelDialog` 同构：`Entity` + `EventEmitter` + `Render`，
+//! 插件动作的声明式参数表单：`Entity` + `EventEmitter` + `Render`，由 `Workspace` 在设置页之外
+//! 的模态层绘制。
 //! 由 `Workspace` 持有并订阅 `Submit` / `Closed`；校验走 `arke_plugins::validate_form`，
 //! 通过后把 `(字段 ID, 字符串值)` 对交回工作区派发到后台 WASM 调用。
 

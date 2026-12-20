@@ -5,6 +5,7 @@ members = [
     "crates/app",
     "crates/indexd",
     "crates/plugins",
+    "crates/plugin-algos",
     "crates/remote",
     "tools/genfiles",
     "tools/genicon",
@@ -24,6 +25,7 @@ publish = false
 [workspace.dependencies]
 arke-core = { path = "crates/core" }
 arke-indexd = { path = "crates/indexd" }
+arke-plugin-algos = { path = "crates/plugin-algos" }
 arke-plugins = { path = "crates/plugins" }
 arke-remote = { path = "crates/remote" }
 

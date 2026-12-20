@@ -26,7 +26,6 @@ use rust_i18n::t;
 use crate::a11y::A11yExt as _;
 use crate::batch_rename;
 use crate::bench::Bench;
-use crate::compress_excel;
 use crate::explorer::{Explorer, ExplorerEvent, PaneInfo, Services, StartClock, kind_icon};
 use crate::net_dialog::{NetDialog, NetDialogEvent, NetDialogKind};
 use crate::palette::{Candidate, Command, LocationPalette, PaletteEvent, Source, Target};
@@ -486,8 +485,6 @@ pub(crate) struct Workspace {
     tab_compare_result: Option<(Entity<tabcompare::TabCompareResultDialog>, Subscription)>,
     /// The batch rename dialog: the rules and the preview over the panes.
     batch_rename: Option<BatchRenameSlot>,
-    /// The Excel compress options panel over the panes.
-    compress_excel: Option<CompressExcelSlot>,
     /// 插件动作的声明式参数表单（打开时显示为模态，绑定发起的标签页）。
     plugin_form: Option<PluginFormSlot>,
     /// The saved workspace this window was opened from or saved as last (#269).
@@ -588,19 +585,6 @@ struct NetDialogSlot {
 /// dialog refuses to close, so without it the dialog would never be dismissible.
 struct BatchRenameSlot {
     dialog: Entity<batch_rename::BatchRenameDialog>,
-    _events: Subscription,
-    _source: Subscription,
-}
-
-/// Open Excel compress panel, kept tied to the tab whose workbook it compresses: the choice is
-/// handed back to `view`, which runs the job. The tab's release takes the panel down; `view` is
-/// weak for exactly that reason (a strong handle would keep the tab's pane alive and the release
-/// observer would never fire).
-struct CompressExcelSlot {
-    dialog: Entity<compress_excel::CompressExcelDialog>,
-    view: WeakEntity<Explorer>,
-    /// The workbook the panel was opened for.
-    path: PathBuf,
     _events: Subscription,
     _source: Subscription,
 }
@@ -848,17 +832,6 @@ impl Workspace {
     #[cfg(test)]
     pub(crate) fn batch_rename_for_test(&self) -> Option<Entity<batch_rename::BatchRenameDialog>> {
         self.batch_rename.as_ref().map(|slot| slot.dialog.clone())
-    }
-
-    #[cfg(test)]
-    #[allow(
-        dead_code,
-        reason = "the Excel compress window tests reach the panel through it"
-    )]
-    pub(crate) fn compress_excel_for_test(
-        &self,
-    ) -> Option<Entity<compress_excel::CompressExcelDialog>> {
-        self.compress_excel.as_ref().map(|slot| slot.dialog.clone())
     }
 
     fn on_net_dialog(
@@ -1170,7 +1143,6 @@ impl Workspace {
             tab_compare_picker: None,
             tab_compare_result: None,
             batch_rename: None,
-            compress_excel: None,
             plugin_form: None,
             saved_shown: None,
             _saved_workspaces: saved_workspaces,
@@ -1888,9 +1860,6 @@ impl Workspace {
             ExplorerEvent::LeaveComputerSearch { scope, text } => {
                 self.leave_computer_search(*scope, text.clone(), window, cx);
             }
-            ExplorerEvent::CompressExcel { path } => {
-                self.open_compress_excel(source, path.clone(), window, cx);
-            }
             ExplorerEvent::PluginAction {
                 plugin_id,
                 action_id,
@@ -1985,52 +1954,6 @@ impl Workspace {
         });
         self.batch_rename = Some(BatchRenameSlot {
             dialog,
-            _events: sub,
-            _source: release,
-        });
-        cx.notify();
-    }
-
-    /// Opens the Excel compress options panel over this window for the workbook the explorer sent.
-    /// One panel at a time; it hands its choice back to that pane and closes at once (nothing is
-    /// awaited).
-    fn open_compress_excel(
-        &mut self,
-        source: &Entity<Explorer>,
-        path: PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.compress_excel.is_some() {
-            return;
-        }
-        let name = path.file_name().map_or_else(
-            || path.display().to_string(),
-            |n| n.to_string_lossy().into_owned(),
-        );
-        let dialog = cx.new(|cx| compress_excel::CompressExcelDialog::new(name, window, cx));
-        let release = cx.observe_release(source, |this, _, cx| {
-            // The tab went away with the panel up: the choice has nowhere to go.
-            this.compress_excel = None;
-            cx.notify();
-        });
-        let sub = cx.subscribe_in(&dialog, window, move |this, _, event, window, cx| {
-            let Some(slot) = this.compress_excel.take() else {
-                return;
-            };
-            if let compress_excel::CompressExcelEvent::Submit(choice) = event {
-                // The tab went away meanwhile: nothing is left to compress for.
-                let _ = slot.view.update(cx, |explorer, cx| {
-                    explorer.start_compress_excel(slot.path.clone(), choice.clone(), cx);
-                });
-            }
-            this.focus_active(window, cx);
-            cx.notify();
-        });
-        self.compress_excel = Some(CompressExcelSlot {
-            dialog,
-            view: source.downgrade(),
-            path,
             _events: sub,
             _source: release,
         });
@@ -4061,11 +3984,6 @@ impl Render for Workspace {
             )
             .children(
                 self.batch_rename.as_ref().map(|slot| slot.dialog.clone()),
-            )
-            .children(
-                self.compress_excel
-                    .as_ref()
-                    .map(|slot| slot.dialog.clone()),
             )
             .children(self.plugin_form.as_ref().map(|slot| slot.dialog.clone()))
             .children(self.palette.as_ref().map(|(palette, _)| {

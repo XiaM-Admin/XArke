@@ -427,27 +427,6 @@ pub(crate) enum AppEvent {
         name: String,
         dest: PathBuf,
     },
-    /// An in-place workbook compression ended (`compress_excel`): the file was replaced where it
-    /// was, or kept as it was.
-    CompressExcelDone {
-        job: u64,
-        result: Result<
-            arke_core::excel_compress::ExcelCompressSummary,
-            arke_core::excel_compress::ExcelCompressError,
-        >,
-        name: String,
-    },
-    /// Images converted to another format (`image_convert`): the files made, or why none were.
-    ConvertImagesDone {
-        job: u64,
-        result: Result<
-            arke_core::image_convert::ConvertSummary,
-            arke_core::image_convert::ConvertError,
-        >,
-        name: String,
-        /// Sources already in the target format, skipped before the job.
-        skipped: u64,
-    },
     ExtractDone {
         job: u64,
         result: Result<arke_core::archive::ExtractSummary, arke_core::archive::ArchiveError>,
@@ -666,11 +645,6 @@ pub(crate) enum ExplorerEvent {
     LeaveComputerSearch {
         scope: scope::Scope,
         text: String,
-    },
-    /// "Compress Excel" on one workbook: the workspace opens the options panel over this pane,
-    /// then this pane compresses `path` in place.
-    CompressExcel {
-        path: PathBuf,
     },
     /// A plugin action picked from the context menu: the workspace asks for its form (when it
     /// declares one), runs it in the background and refreshes `files`' folder afterwards.
@@ -2710,17 +2684,6 @@ impl Explorer {
                 dest,
             } => {
                 self.handle_merge_done(job, result, name, dest, cx);
-            }
-            AppEvent::CompressExcelDone { job, result, name } => {
-                self.handle_compress_excel_done(job, result, name, cx);
-            }
-            AppEvent::ConvertImagesDone {
-                job,
-                result,
-                name,
-                skipped,
-            } => {
-                self.handle_convert_done(job, result, name, skipped, cx);
             }
             AppEvent::ExtractDone {
                 job,

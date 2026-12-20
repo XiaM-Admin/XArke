@@ -1,0 +1,31 @@
+[package]
+name = "arke-plugin-algos"
+description = "Platform-independent workbook compression and image conversion algorithms shared by Arke and its WASM plugins"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = [
+    "png",
+    "jpeg",
+    "gif",
+    "bmp",
+    "webp",
+    "tiff",
+    "ico",
+] }
+log = "0.4"
+quick-xml = "0.42"
+thiserror = "2"
+# Only deflate and stored parts are read or written; the C-backed codecs are left out so the
+# crate also compiles to wasm32-wasip2 for the official guest plugins.
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

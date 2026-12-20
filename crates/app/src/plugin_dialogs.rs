@@ -96,6 +96,7 @@ impl Workspace {
                 Ok(installed) => {
                     log::info!("updated plugin {} to {}", installed.id, installed.version);
                     self.set_plugin_notice(None, cx);
+                    self.install_next_migration(window, cx);
                 }
                 Err(err) => {
                     log::warn!("updating a plugin: {err}");
@@ -226,6 +227,7 @@ impl Workspace {
         let Some(service) = PluginService::global(cx) else {
             return;
         };
+        let mut installed_ok = false;
         match service.finish_install(prepared) {
             Ok(installed) => {
                 log::info!(
@@ -236,6 +238,7 @@ impl Workspace {
                 page.plugin_dialog = None;
                 let focus = page.focus.clone();
                 window.focus(&focus, cx);
+                installed_ok = true;
             }
             Err(err) => {
                 ask.error =
@@ -243,6 +246,9 @@ impl Workspace {
             }
         }
         cx.notify();
+        if installed_ok {
+            self.install_next_migration(window, cx);
+        }
     }
 
     /// 打开卸载确认。

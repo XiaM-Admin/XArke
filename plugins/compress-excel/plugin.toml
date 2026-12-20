@@ -1,0 +1,68 @@
+[plugin]
+id = "official.compress-excel"
+name = "Compress Excel"
+version = "1.0.0"
+description = "Shrink .xlsx workbooks in place: trim spare rows, drop unreferenced parts and recompress embedded pictures, keeping a .bak backup"
+author = "Arke"
+api_version = "1"
+
+[permissions]
+fs_read_selected = true
+fs_write_selected = true
+notify = true
+high_memory = true
+
+[contributions.actions.compress]
+label = "Compress Excel"
+description = "Make the selected .xlsx workbook smaller in place"
+extensions = ["xlsx"]
+target = "files"
+min_selection = 1
+max_selection = 1
+
+[[contributions.actions.compress.form]]
+id = "tier"
+label = "Compression level"
+kind = "radio"
+required = true
+default = "balanced"
+description = "Light is lossless; Balanced trims trailing rows and recompresses pictures; Extreme trims every empty row and column."
+[[contributions.actions.compress.form.options]]
+value = "light"
+label = "Light (lossless)"
+[[contributions.actions.compress.form.options]]
+value = "balanced"
+label = "Balanced"
+[[contributions.actions.compress.form.options]]
+value = "extreme"
+label = "Extreme"
+
+[[contributions.actions.compress.form]]
+id = "quality"
+label = "JPEG quality"
+kind = "range"
+required = true
+default = "85"
+min = 10
+max = 100
+step = 1
+description = "Quality used when re-encoding embedded pictures as JPEG (10-100)."
+
+[[contributions.actions.compress.form]]
+id = "png_to_jpeg"
+label = "Convert opaque PNG pictures to JPEG"
+kind = "checkbox"
+default = "false"
+description = "JPEG is much smaller than PNG for photos."
+
+[[contributions.actions.compress.form]]
+id = "keep_hidden"
+label = "Keep hidden worksheets"
+kind = "checkbox"
+default = "true"
+
+[[contributions.actions.compress.form]]
+id = "keep_backup"
+label = "Keep the original as a .bak backup"
+kind = "checkbox"
+default = "true"

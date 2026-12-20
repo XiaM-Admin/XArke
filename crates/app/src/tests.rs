@@ -40,12 +40,8 @@ mod click_parity;
 mod column_view;
 #[path = "tests_compress.rs"]
 mod compress;
-#[path = "tests_compress_excel.rs"]
-mod compress_excel;
 #[path = "tests_computer_search_tab.rs"]
 mod computer_search;
-#[path = "tests_convert_image.rs"]
-mod convert_image;
 #[path = "tests_dividers.rs"]
 mod dividers;
 #[path = "tests_drag_threshold.rs"]
@@ -159,6 +155,8 @@ mod tests_home_favorites;
 mod tests_home_keys;
 #[path = "tests_onboarding.rs"]
 mod tests_onboarding;
+#[path = "tests_official_plugins.rs"]
+mod tests_official_plugins;
 #[path = "tests_plugins.rs"]
 mod tests_plugins;
 #[path = "tests_quick_access.rs"]

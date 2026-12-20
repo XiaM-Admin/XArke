@@ -43,9 +43,16 @@ pub(super) fn section(
     let market = service.as_ref().map_or_else(Vec::new, PluginService::market);
     let query = page.plugin_search.read(cx).text().trim().to_lowercase();
     let mut out = vec![group(None, vec![toolbar(s, page, window, cx)])];
+    let installed_ids: Vec<&str> = installed.iter().map(|p| p.id.as_str()).collect();
+    let missing = migration_recommendations(s, &installed_ids);
+    if !missing.is_empty() {
+        out.push(group(None, vec![migration_banner(&missing, cx)]));
+    }
     if let Some(notice) = page.plugin_notice.clone() {
         out.push(
             div()
+                .id("plugin-notice")
+                .debug_selector(|| "plugin-notice".to_owned())
                 .px(theme::s_4())
                 .pt(theme::s_4())
                 .text_size(theme::fs_12())
@@ -174,6 +181,113 @@ fn toolbar(
             t!("plugins.manage_sources").into_owned().into(),
             cx.listener(|this, _: &ClickEvent, window, cx| this.open_plugin_sources(window, cx)),
         ))
+        .into_any_element()
+}
+
+/// 老用户迁移提示覆盖的两项内置功能：旧开关 key 与对应官方云端插件 ID。
+const MIGRATION_TARGETS: [(&str, &str); 2] = [
+    ("compress_excel", "official.compress-excel"),
+    ("convert_image", "official.convert-image"),
+];
+
+/// 需要推荐安装的官方插件 ID：提示条未关闭、旧内置开关未禁用且对应官方插件尚未安装。
+pub(super) fn migration_recommendations(
+    settings: &Settings,
+    installed_ids: &[&str],
+) -> Vec<&'static str> {
+    if settings.plugin_migration_dismissed {
+        return Vec::new();
+    }
+    MIGRATION_TARGETS
+        .iter()
+        .filter(|(legacy, official)| {
+            let legacy_on = !settings
+                .plugins_disabled
+                .iter()
+                .any(|key| key.as_str() == *legacy);
+            legacy_on && !installed_ids.contains(official)
+        })
+        .map(|(_, official)| *official)
+        .collect()
+}
+
+/// 设置 › 插件顶部的非侵入式迁移提示条：一键安装、离线导入入口与不再提示。
+fn migration_banner(missing: &[&'static str], cx: &mut Context<Workspace>) -> AnyElement {
+    let mut descriptions = div().flex().flex_col().gap(theme::s_2());
+    for id in missing {
+        let (selector, text) = match *id {
+            "official.compress-excel" => (
+                "plugin-migration-desc-compress",
+                t!("plugins.migration_compress").into_owned(),
+            ),
+            _ => (
+                "plugin-migration-desc-convert",
+                t!("plugins.migration_convert").into_owned(),
+            ),
+        };
+        descriptions = descriptions.child(
+            div()
+                .id(selector)
+                .debug_selector(move || selector.to_owned())
+                .text_size(theme::fs_12())
+                .text_color(theme::text_subtle())
+                .child(text),
+        );
+    }
+    div()
+        .id("plugin-migration-banner")
+        .debug_selector(|| "plugin-migration-banner".to_owned())
+        .mx(theme::s_16())
+        .my(theme::s_8())
+        .p(theme::s_12())
+        .rounded(theme::r_8())
+        .border_1()
+        .border_color(theme::line())
+        .bg(theme::wash())
+        .flex()
+        .flex_col()
+        .gap(theme::s_8())
+        .child(
+            div()
+                .text_size(theme::fs_12())
+                .font_weight(theme::FW_STRONG)
+                .text_color(theme::text())
+                .child(t!("plugins.migration_title").into_owned()),
+        )
+        .child(descriptions)
+        .child(
+            div()
+                .text_size(theme::fs_11())
+                .text_color(theme::text_subtle())
+                .child(t!("plugins.migration_offline").into_owned()),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(theme::s_8())
+                .child(row_button(
+                    SharedString::from("plugin-migration-install"),
+                    t!("plugins.migration_install").into_owned().into(),
+                    cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.start_migration_install(window, cx);
+                    }),
+                ))
+                .child(row_button(
+                    SharedString::from("plugin-migration-import"),
+                    t!("plugins.migration_import").into_owned().into(),
+                    cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.browse(Browse::PluginPackage, window, cx);
+                    }),
+                ))
+                .child(row_button(
+                    SharedString::from("plugin-migration-dismiss"),
+                    t!("plugins.migration_dismiss").into_owned().into(),
+                    cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.dismiss_plugin_migration(cx);
+                    }),
+                )),
+        )
         .into_any_element()
 }
 
@@ -520,6 +634,92 @@ impl Workspace {
         })
         .detach();
     }
+
+    /// 迁移提示条「一键安装」：把尚未安装的官方插件按市场条目排入队列，逐个下载并走既有确认流程。
+    fn start_migration_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(service) = PluginService::global(cx) else {
+            self.set_plugin_notice(Some(t!("plugins.service_unavailable").to_string()), cx);
+            return;
+        };
+        let settings = crate::settings::SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .clone();
+        let installed = service.installed();
+        let installed_ids: Vec<&str> = installed.iter().map(|p| p.id.as_str()).collect();
+        let missing = migration_recommendations(&settings, &installed_ids);
+        let market = service.market();
+        let queue: Vec<(MarketEntry, RegistryVersion)> = missing
+            .iter()
+            .filter_map(|id| {
+                let entry = market.iter().find(|e| e.plugin.id == *id)?;
+                let version = entry.plugin.recommend(HOST_API)?.clone();
+                Some((entry.clone(), version))
+            })
+            .collect();
+        if queue.is_empty() {
+            self.set_plugin_notice(Some(t!("plugins.migration_offline").into_owned()), cx);
+            return;
+        }
+        if let Some(page) = self.settings_panel.as_mut() {
+            page.plugin_migration_queue = queue;
+        }
+        self.set_plugin_notice(None, cx);
+        self.install_next_migration(window, cx);
+    }
+
+    /// 安装迁移队列中的下一个官方插件；队列为空时什么都不做。
+    pub(super) fn install_next_migration(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let next = self.settings_panel.as_mut().and_then(|page| {
+            if page.plugin_migration_queue.is_empty() {
+                None
+            } else {
+                Some(page.plugin_migration_queue.remove(0))
+            }
+        });
+        let Some((entry, version)) = next else {
+            return;
+        };
+        let Some(service) = PluginService::global(cx) else {
+            self.set_plugin_notice(Some(t!("plugins.service_unavailable").to_string()), cx);
+            return;
+        };
+        let id = entry.plugin.id.clone();
+        let first = !service.installed().iter().any(|p| p.id == id);
+        let worker = service;
+        let source = entry.source;
+        let download_id = id;
+        cx.spawn_in(window, async move |this, cx| {
+            let prepared = cx
+                .background_spawn(async move {
+                    worker.prepare_install_blocking(&download_id, &version, &source)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| match prepared {
+                Ok(prepared) => this.handle_prepared_install(prepared, first, window, cx),
+                Err(err) => {
+                    log::warn!("migration plugin install failed: {err}");
+                    if let Some(page) = this.settings_panel.as_mut() {
+                        page.plugin_migration_queue.clear();
+                    }
+                    this.set_plugin_notice(
+                        Some(t!("plugins.migration_offline").into_owned()),
+                        cx,
+                    );
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// 迁移提示条「不再提示」：持久化设置并隐藏提示条。
+    fn dismiss_plugin_migration(&mut self, cx: &mut Context<Self>) {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.plugin_migration_dismissed = true, cx);
+        });
+        self.set_plugin_notice(None, cx);
+        cx.notify();
+    }
 }
 
 /// 搜索过滤：名称 / ID / 简介任一包含查询（空查询保留全部）。
@@ -633,4 +833,46 @@ fn row_button(
         .child(label)
         .on_click(on_click)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 迁移推荐：默认推荐两项；已关闭的旧开关与已安装的官方插件不再推荐；提示条关闭后全部为空。
+    #[test]
+    fn migration_recommendations_respect_dismissal_switches_and_installed() {
+        let defaults = Settings::default();
+        assert_eq!(
+            migration_recommendations(&defaults, &[]),
+            vec!["official.compress-excel", "official.convert-image"]
+        );
+
+        let mut disabled = defaults.clone();
+        disabled.plugins_disabled = vec!["compress_excel".to_owned(), "future_plugin".to_owned()];
+        assert_eq!(
+            migration_recommendations(&disabled, &[]),
+            vec!["official.convert-image"]
+        );
+
+        assert_eq!(
+            migration_recommendations(&defaults, &["official.compress-excel"]),
+            vec!["official.convert-image"]
+        );
+        assert_eq!(
+            migration_recommendations(&defaults, &["official.convert-image"]),
+            vec!["official.compress-excel"]
+        );
+        assert!(
+            migration_recommendations(
+                &defaults,
+                &["official.compress-excel", "official.convert-image"]
+            )
+            .is_empty()
+        );
+
+        let mut dismissed = defaults;
+        dismissed.plugin_migration_dismissed = true;
+        assert!(migration_recommendations(&dismissed, &[]).is_empty());
+    }
 }

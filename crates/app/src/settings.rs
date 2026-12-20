@@ -1002,6 +1002,8 @@ pub(crate) struct Settings {
     pub(crate) plugin_sources: Vec<PluginSourceConfig>,
     /// 插件开发者模式：允许挂载本地开发目录并热重载（见 `plugins::PluginService`）。
     pub(crate) plugin_dev_mode: bool,
+    /// 设置 › 插件顶部的老用户迁移提示条已关闭（不再推荐安装官方云端插件）。
+    pub(crate) plugin_migration_dismissed: bool,
     /// Arke context menu entries in the order dragged to in Settings › Context menu (keys from
     /// `menu_order::DEFAULT`), empty for the built-in order. Unknown keys are ignored and missing
     /// entries keep their built-in place, so files from other versions still load (#263).
@@ -1186,6 +1188,7 @@ impl Default for Settings {
             plugins_disabled: Vec::new(),
             plugin_sources: Vec::new(),
             plugin_dev_mode: false,
+            plugin_migration_dismissed: false,
             menu_order: Vec::new(),
             menu_pinned: Vec::new(),
             menu_pin_owners: std::collections::BTreeMap::new(),
@@ -2237,6 +2240,42 @@ mod tests {
         assert_eq!(loaded.plugin_sources.len(), 1);
         assert!(loaded.plugin_sources[0].enabled, "缺省 enabled 应为 true");
         assert!(loaded.other.contains_key("future_key"));
+    }
+
+    /// 老用户迁移提示条开关：默认显示，旧文件缺字段时按默认显示，双路径往返与未知 key 保留。
+    #[test]
+    fn plugin_migration_dismissed_round_trip_and_unknown_keys_preserved() {
+        assert!(!Settings::default().plugin_migration_dismissed);
+        let old = parse_settings(b"{}", Path::new("settings.json")).unwrap();
+        assert!(!old.plugin_migration_dismissed);
+
+        let dismissed = Settings {
+            plugin_migration_dismissed: true,
+            ..Settings::default()
+        };
+        let exported = export_json(&dismissed).unwrap();
+        let imported = parse_export(&exported).unwrap();
+        assert!(imported.plugin_migration_dismissed);
+
+        // 未知 key 经 settings.json 与导出/导入两条路径都不丢，也不会被当成提示条开关。
+        let raw = br#"{"plugin_migration_dismissed":true,"future_key":{"nested":[1,2]}}"#;
+        let loaded = parse_settings(raw, Path::new("settings.json")).unwrap();
+        assert!(loaded.plugin_migration_dismissed);
+        let future = serde_json::json!({"nested":[1,2]});
+        assert_eq!(loaded.other.get("future_key"), Some(&future));
+
+        let exported = export_json(&loaded).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&exported).unwrap();
+        assert_eq!(value.get("future_key"), Some(&future));
+        let reimported = parse_export(&exported).unwrap();
+        assert!(reimported.plugin_migration_dismissed);
+        assert_eq!(reimported.other.get("future_key"), Some(&future));
+
+        // 提示条字段不会漏进 other。
+        let clean: serde_json::Value = serde_json::from_slice(&export_json(&dismissed).unwrap()).unwrap();
+        assert!(clean.get("plugin_migration_dismissed").is_some());
+        let reparsed = parse_export(&export_json(&dismissed).unwrap()).unwrap();
+        assert!(!reparsed.other.contains_key("plugin_migration_dismissed"));
     }
 
     /// Off unless the user picks something: a double click on empty space does nothing by default.
