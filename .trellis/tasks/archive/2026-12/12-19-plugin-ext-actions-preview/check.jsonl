@@ -1,0 +1,3 @@
+{"file": ".trellis/spec/arke-app/backend/modal-dialogs.md", "reason": "Verify modal focus/keyboard/escape contract"}
+{"file": ".trellis/spec/arke-app/backend/file-ops-results.md", "reason": "Verify atomic file write safety and cancellation"}
+{"file": ".trellis/spec/arke-app/backend/error-handling.md", "reason": "Verify preview timeout/trap fallback behavior"}

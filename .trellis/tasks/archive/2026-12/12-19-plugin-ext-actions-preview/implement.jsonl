@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/arke-app/backend/plugins.md", "reason": "Plugin feature gates and menu/preview contracts"}
+{"file": ".trellis/spec/arke-app/backend/modal-dialogs.md", "reason": "Declarative parameter dialog modal contract"}
+{"file": ".trellis/spec/arke-app/backend/file-ops-results.md", "reason": "OpCenter progress, cancellation, and file operation results"}
+{"file": ".trellis/spec/arke-app/backend/quick-look-text.md", "reason": "Quick Look and preview pane async pipeline conventions"}
+{"file": ".trellis/spec/arke-app/backend/image-clipboard.md", "reason": "Clipboard integration guidelines"}
