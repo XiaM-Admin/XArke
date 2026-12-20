@@ -688,9 +688,9 @@ fn extract_archive(bytes: &[u8], dir: &Path) -> PluginResult<Manifest> {
             let text = std::str::from_utf8(&out)
                 .map_err(|e| PluginError::Manifest(format!("{MANIFEST_FILE} 非 UTF-8：{e}")))?;
             manifest = Some(Manifest::from_toml_str(text)?);
-        } else {
-            std::fs::write(&target, &out)?;
         }
+        // 清单也要随包落盘：已安装目录里的 `plugin.toml` 供运行时加载与来源匹配读取。
+        std::fs::write(&target, &out)?;
     }
     let manifest = manifest
         .ok_or_else(|| PluginError::Integrity(format!("插件包缺少 {MANIFEST_FILE}")))?;
@@ -806,9 +806,17 @@ storage = true
             .installed("com.arke.sample")?
             .ok_or("missing")?;
         assert_eq!(installed.version, "1.0.0");
+        assert_eq!(installed.name, "Sample");
         assert!(installed.enabled);
         assert_eq!(installed.source, PluginSource::Official);
         assert!(installed.granted.contains(&"storage".to_owned()));
+        // 已安装版本目录里必须有 plugin.toml（运行时加载与动作/预览匹配都读它）。
+        let version_dir = store.root().join("installed").join("com.arke.sample").join("1.0.0");
+        assert!(version_dir.join(MANIFEST_FILE).is_file());
+        assert_eq!(
+            read_manifest(&version_dir.join(MANIFEST_FILE)).map(|m| m.plugin.name),
+            Some("Sample".to_owned())
+        );
 
         store.uninstall("com.arke.sample", false)?;
         assert!(store.installed("com.arke.sample")?.is_none());
