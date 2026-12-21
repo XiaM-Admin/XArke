@@ -1706,6 +1706,252 @@ fn a_paused_video_keeps_the_controls_when_idle(cx: &mut TestAppContext) {
     assert!(controls_bounds(cx).is_some(), "paused: they stay");
 }
 
+fn cursor_visible(cx: &mut VisualTestContext) -> bool {
+    cx.update(|_, cx| cx.is_cursor_visible())
+}
+
+/// A playing video whose pointer rests on the picture hides the pointer with the controls; a
+/// move brings both back at once.
+#[gpui::test]
+fn the_cursor_hides_while_the_pointer_rests_on_the_picture(cx: &mut TestAppContext) {
+    let (_view, cx, _shell) = controls_shown(cx);
+    pointer_onto_card(cx);
+    assert!(
+        cursor_visible(cx),
+        "moving over the picture shows the pointer"
+    );
+    cx.executor().advance_clock(Duration::from_millis(2_000));
+    cx.run_until_parked();
+    assert!(
+        cursor_visible(cx),
+        "nothing hides before the idle countdown runs out"
+    );
+    after_idle(cx);
+    assert!(
+        !cursor_visible(cx),
+        "idle on a playing picture hides the pointer"
+    );
+    let stage = cx.debug_bounds("ql-stage").expect("the stage");
+    let mid = point(
+        stage.origin.x + stage.size.width / 2. + px(2.),
+        stage.origin.y + stage.size.height / 2.,
+    );
+    cx.simulate_mouse_move(mid, None, Modifiers::none());
+    cx.run_until_parked();
+    assert!(cursor_visible(cx), "a move brings the pointer back at once");
+    assert!(controls_bounds(cx).is_some(), "and the controls with it");
+    after_idle(cx);
+    assert!(
+        !cursor_visible(cx),
+        "another still window hides the pointer again"
+    );
+}
+
+/// Paused or ended, resting on the picture leaves the pointer alone.
+#[gpui::test]
+fn a_paused_video_does_not_hide_the_cursor_when_idle(cx: &mut TestAppContext) {
+    let (view, cx, shell) = controls_shown(cx);
+    shell.send_video(VideoEvent::State {
+        playing: false,
+        ended: false,
+        position_ms: 10_000,
+    });
+    wait_until(cx, &view, "paused", |v| {
+        video_state(v) == Some(VideoUiState::Paused)
+    });
+    pointer_onto_card(cx);
+    after_idle(cx);
+    assert!(
+        cursor_visible(cx),
+        "a paused video must not hide the pointer"
+    );
+}
+
+/// When playback pauses on its own, a pointer hidden by the video comes back.
+#[gpui::test]
+fn pausing_the_video_shows_a_hidden_cursor(cx: &mut TestAppContext) {
+    let (view, cx, shell) = controls_shown(cx);
+    pointer_onto_card(cx);
+    after_idle(cx);
+    assert!(!cursor_visible(cx), "hidden while playing");
+    shell.send_video(VideoEvent::State {
+        playing: false,
+        ended: false,
+        position_ms: 10_000,
+    });
+    wait_until(cx, &view, "paused", |v| {
+        video_state(v) == Some(VideoUiState::Paused)
+    });
+    cx.run_until_parked();
+    assert!(cursor_visible(cx), "pausing shows the pointer again");
+}
+
+/// The bar is for operating the video: the pointer on it stays visible through both timers.
+#[gpui::test]
+fn the_bar_keeps_the_cursor_visible(cx: &mut TestAppContext) {
+    let (_view, cx, _shell) = controls_shown(cx);
+    pointer_onto_card(cx);
+    let bar = cx
+        .debug_bounds("ql-video-controls")
+        .expect("the controls are drawn");
+    let on = point(
+        bar.origin.x + bar.size.width / 2.,
+        bar.origin.y + bar.size.height / 2.,
+    );
+    cx.simulate_mouse_move(on, None, Modifiers::none());
+    cx.run_until_parked();
+    cx.executor().advance_clock(
+        Duration::from_millis(2500)
+            + Duration::from_millis(1500)
+            + crate::motion::FAST
+            + Duration::from_millis(100),
+    );
+    cx.run_until_parked();
+    assert!(
+        controls_bounds(cx).is_some(),
+        "the pointer is on the bar: the controls stay"
+    );
+    assert!(
+        cursor_visible(cx),
+        "and the pointer stays visible with them"
+    );
+}
+
+/// Leaving the video into the list, or closing Quick Look without moving the mouse, shows a
+/// hidden pointer again and leaves no timer to hide it later.
+#[gpui::test]
+fn leaving_the_video_or_closing_quick_look_shows_the_cursor(cx: &mut TestAppContext) {
+    let (view, cx, _shell) = controls_shown(cx);
+    pointer_onto_card(cx);
+    after_idle(cx);
+    assert!(!cursor_visible(cx), "hidden while resting on the picture");
+    pointer_off_card(cx);
+    assert!(
+        cursor_visible(cx),
+        "leaving the video area shows the pointer"
+    );
+
+    pointer_onto_card(cx);
+    after_idle(cx);
+    assert!(!cursor_visible(cx), "hidden again on the picture");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(
+        !view.read_with(cx, |v, _| v.quick_look),
+        "Esc closed Quick Look"
+    );
+    assert!(
+        cursor_visible(cx),
+        "closing Quick Look shows the pointer again"
+    );
+    after_idle(cx);
+    after_linger(cx);
+    assert!(
+        cursor_visible(cx),
+        "no leftover countdown hides it over the list"
+    );
+}
+
+/// A portrait card's strip never fades, but a playing video there still hides the pointer when it
+/// rests on the picture; the strip itself keeps the pointer visible.
+#[gpui::test]
+fn a_portrait_video_hides_the_cursor_on_the_picture_only(cx: &mut TestAppContext) {
+    let (view, cx, shell) = playing("tall.mp4", cx);
+    shell.send_video(VideoEvent::Ready(portrait_meta(90_000)));
+    shell.send_video(VideoEvent::State {
+        playing: true,
+        ended: false,
+        position_ms: 1_000,
+    });
+    wait_until(cx, &view, "playing a portrait video", |v| {
+        video_state(v) == Some(VideoUiState::Playing)
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let picture = cx
+        .debug_bounds("ql-video-picture")
+        .expect("the picture's box");
+    cx.simulate_mouse_move(picture.center(), None, Modifiers::none());
+    cx.run_until_parked();
+    after_idle(cx);
+    assert!(
+        cx.debug_bounds("ql-video-bar").is_some(),
+        "the strip stays drawn"
+    );
+    assert!(
+        !cursor_visible(cx),
+        "resting on the playing portrait picture hides the pointer"
+    );
+    let picture = cx
+        .debug_bounds("ql-video-picture")
+        .expect("the picture's box");
+    cx.simulate_mouse_move(
+        point(picture.center().x + px(2.), picture.center().y),
+        None,
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+    assert!(cursor_visible(cx), "a move brings the pointer back");
+    let bar = cx.debug_bounds("ql-video-bar").expect("the bar's strip");
+    cx.simulate_mouse_move(bar.center(), None, Modifiers::none());
+    cx.run_until_parked();
+    cx.executor().advance_clock(
+        Duration::from_millis(2500)
+            + Duration::from_millis(1500)
+            + crate::motion::FAST
+            + Duration::from_millis(100),
+    );
+    cx.run_until_parked();
+    assert!(cursor_visible(cx), "the pointer on the strip stays visible");
+}
+
+/// Leaving theater mode shows a pointer the video hid, without waiting for a mouse move.
+#[gpui::test]
+fn leaving_theater_shows_a_hidden_cursor(cx: &mut TestAppContext) {
+    let (view, cx, _shell) = controls_shown(cx);
+    pointer_onto_card(cx);
+    after_idle(cx);
+    assert!(!cursor_visible(cx), "hidden on the plain picture");
+    cx.simulate_keystrokes("t");
+    assert_eq!(look_mode(&view, cx), LookMode::Theater);
+    assert!(
+        cursor_visible(cx),
+        "switching modes shows the pointer again"
+    );
+    settle_video_resize(cx, &view);
+    let stage = cx.debug_bounds("ql-stage").expect("the theater stage");
+    let mid = point(
+        stage.origin.x + stage.size.width / 2. + px(2.),
+        stage.origin.y + stage.size.height / 2.,
+    );
+    cx.simulate_mouse_move(mid, None, Modifiers::none());
+    cx.run_until_parked();
+    after_idle(cx);
+    assert!(!cursor_visible(cx), "hidden again on the theater picture");
+    cx.simulate_keystrokes("escape");
+    assert_eq!(look_mode(&view, cx), LookMode::Normal);
+    assert!(
+        cursor_visible(cx),
+        "leaving theater shows the pointer again"
+    );
+}
+
+/// A non-video preview keeps the pointer: only a playing video hides it on idle.
+#[gpui::test]
+fn a_text_preview_never_hides_the_cursor(cx: &mut TestAppContext) {
+    let (view, cx, _shell) = folder(vec![file("notes.txt", 16)], cx);
+    cx.simulate_keystrokes("down space");
+    wait_until(cx, &view, "the text preview", previewed);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    pointer_onto_card(cx);
+    after_idle(cx);
+    assert!(
+        cursor_visible(cx),
+        "resting on a text preview leaves the pointer alone"
+    );
+}
+
 /// A pause keeps the controls: whoever paused likely wants them.
 #[gpui::test]
 fn paused_video_keeps_its_controls(cx: &mut TestAppContext) {

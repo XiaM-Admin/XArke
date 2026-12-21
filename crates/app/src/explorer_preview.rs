@@ -55,10 +55,10 @@ use std::rc::Rc;
 
 use arke_core::exif::PhotoInfo;
 use gpui::{
-    AnyElement, Bounds, ClickEvent, Context, DispatchPhase, Entity, Focusable, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point, RenderImage,
-    ScrollDelta, ScrollEvent, SharedString, Window, WindowControlArea, anchored, canvas, deferred,
-    div, img, point, prelude::*, px, relative,
+    AnyElement, Bounds, ClickEvent, Context, DispatchPhase, Entity, Focusable, HoverListenerMode,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point,
+    RenderImage, ScrollDelta, ScrollEvent, SharedString, Window, WindowControlArea, anchored,
+    canvas, deferred, div, img, point, prelude::*, px, relative,
 };
 use rust_i18n::t;
 
@@ -789,8 +789,12 @@ pub(crate) struct ControlsState {
     pub(crate) shown: Shown,
     /// The pointer is over the card.
     hovered: bool,
+    /// The pointer is over the video stage's picture (not the header, footer or bar).
+    stage_hovered: bool,
     /// The pointer is over the floating bar (or the volume panel it holds).
     bar_hovered: bool,
+    /// The video hid the mouse pointer after the pointer rested on the picture.
+    cursor_hidden: bool,
     /// The countdown to hiding; replaced by every leave, key and slider release.
     hide_task: Option<gpui::Task<()>>,
     /// The fade out itself.
@@ -2344,6 +2348,11 @@ impl Explorer {
         if self.preview.as_ref().map(|p| &p.path) != preview.as_ref().map(|p| &p.path) {
             self.preview_scroll.set_offset(point(px(0.), px(0.)));
             self.look_scroll.set_offset(point(px(0.), px(0.)));
+            // The video controls belong to the item that just went.
+            self.video_controls.hovered = false;
+            self.video_controls.bar_hovered = false;
+            self.video_controls.stage_hovered = false;
+            self.release_video_cursor(cx);
             // The text state belonged to the document that just went.
             self.look_text_edit = false;
             self.look_text_sel = None;
@@ -2818,6 +2827,9 @@ impl Explorer {
     fn stop_video_session(&mut self, cx: &mut Context<Self>) {
         // No re-open may outlive the session it was waiting for.
         self.video_resize_task = None;
+        // A hidden pointer belongs to the playing video, never to the window it leaves.
+        self.video_controls.hide_task = None;
+        self.release_video_cursor(cx);
         self.remember_video_stop(cx);
         // A drag can end without its release when Quick Look closes; the next video starts clean.
         self.video_seek_drag.set(false);
@@ -3019,10 +3031,12 @@ impl Explorer {
         let scrubbing = self.video_seek_drag.get();
         match event {
             VideoEvent::Ready(meta) => {
+                let mut started = false;
                 if let Some(view) = self.video_view(&path) {
                     view.meta = Some(meta);
                     if view.state == VideoUiState::Starting {
                         view.state = VideoUiState::Playing;
+                        started = true;
                     }
                 }
                 // The player was opened still; start where this one stopped last time, if that's
@@ -3100,12 +3114,16 @@ impl Explorer {
                         player.control(VideoCommand::SelectSubtitle(None));
                     }
                 }
+                if started && self.video_controls.stage_hovered {
+                    self.restart_idle_countdown(cx);
+                }
             }
             VideoEvent::State {
                 playing,
                 ended,
                 position_ms,
             } => {
+                let was_playing = self.current_video_state() == Some(VideoUiState::Playing);
                 let holding = self
                     .video_seek_ask
                     .get()
@@ -3157,6 +3175,13 @@ impl Explorer {
                     }
                 } else if advance {
                     self.advance_to_next_video(cx);
+                }
+                if self.current_video_state() == Some(VideoUiState::Playing) {
+                    if !was_playing && self.video_controls.stage_hovered {
+                        self.restart_idle_countdown(cx);
+                    }
+                } else {
+                    self.release_video_cursor(cx);
                 }
             }
             VideoEvent::Frame { image, position_ms } => {
@@ -3755,6 +3780,7 @@ impl Explorer {
     fn volume_icon_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
         self.video_controls.volume.icon_hovered = hovered;
         if hovered {
+            self.release_video_cursor(cx);
             self.video_controls.volume.close_task = None;
             self.video_controls.volume.fade_task = None;
             if self.video_controls.volume.closing {
@@ -3786,6 +3812,7 @@ impl Explorer {
     fn volume_panel_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
         self.video_controls.volume.panel_hovered = hovered;
         if hovered {
+            self.release_video_cursor(cx);
             self.video_controls.volume.close_task = None;
             if self.video_controls.volume.closing {
                 self.video_controls.volume.closing = false;
@@ -4612,6 +4639,10 @@ impl Explorer {
     /// preview pane shows it. A mode it was in ends here too; a fullscreen window is left after
     /// the fade, where a render has the window ([`Self::before_render`]).
     fn after_quick_look(&mut self, cx: &mut Context<Self>) {
+        self.video_controls.hovered = false;
+        self.video_controls.bar_hovered = false;
+        self.video_controls.stage_hovered = false;
+        self.release_video_cursor(cx);
         if self.look_mode.immersive() {
             let was_fullscreen = matches!(self.look_mode, LookMode::Fullscreen { .. });
             self.look_mode = LookMode::Normal;
@@ -4748,6 +4779,7 @@ impl Explorer {
         if unwound {
             self.screen = (window.viewport_size(), window.scale_factor());
             self.refresh_video_frame_size(cx);
+            self.release_video_cursor(cx);
         }
         unwound
     }
@@ -8578,6 +8610,12 @@ impl Explorer {
             .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| {
                 this.video_pointer_moved(cx);
             }))
+            // The visible picture, for the idle cursor fade: unlike the card's hover it keeps
+            // following the physical pointer when keyboard input suppresses hover styles.
+            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                this.video_stage_hovered(*hovered, cx);
+            }))
             // The wheel over the picture is the volume, not the list's: the veil keeps the list
             // from scrolling anyway, and this is where a player's hand expects it.
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
@@ -9166,7 +9204,52 @@ impl Explorer {
             self.show_controls_now(cx);
             self.restart_idle_countdown(cx);
         } else {
+            self.release_video_cursor(cx);
             self.start_hide_countdown(cx);
+        }
+    }
+
+    /// The pointer came onto or left the video picture (the stage, bar included). Leaving it puts
+    /// a hidden pointer back; in a portrait card's strip it also starts the idle countdown, since
+    /// the bar itself never fades there.
+    fn video_stage_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        self.video_controls.stage_hovered = hovered;
+        if hovered {
+            if self.video_controls_strip()
+                && self.current_video_state() == Some(VideoUiState::Playing)
+                && !self.video_controls.bar_hovered
+            {
+                self.restart_idle_countdown(cx);
+            }
+        } else {
+            self.release_video_cursor(cx);
+        }
+    }
+
+    /// Hides the pointer once the idle countdown runs out while the video plays and the pointer
+    /// rests on the picture; anything that asks for the controls calls [`Self::release_video_cursor`].
+    fn hide_video_cursor_if_idle(&mut self, cx: &mut Context<Self>) {
+        let playing = self.current_video_state() == Some(VideoUiState::Playing);
+        let has_player = self
+            .video_session
+            .as_ref()
+            .is_some_and(|session| session.player.is_some());
+        if self.quick_look
+            && playing
+            && has_player
+            && self.video_controls.stage_hovered
+            && !self.video_controls.bar_hovered
+            && !self.controls_are_busy()
+        {
+            self.video_controls.cursor_hidden = true;
+            cx.hide_cursor_until_mouse_moves();
+        }
+    }
+
+    /// Shows the pointer again if the video hid it.
+    fn release_video_cursor(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.video_controls.cursor_hidden) {
+            cx.show_cursor();
         }
     }
 
@@ -9178,7 +9261,7 @@ impl Explorer {
             self.preview.as_ref().map(|p| &p.body),
             Some(PreviewBody::Video(view)) if view.state != VideoUiState::Unsupported
         );
-        if self.video_controls_strip() || !playable {
+        if !playable {
             return;
         }
         self.show_controls_now(cx);
@@ -9243,9 +9326,12 @@ impl Explorer {
     /// movement replaces this timer, so a still pointer lets them fade even while hovered.
     fn restart_idle_countdown(&mut self, cx: &mut Context<Self>) {
         self.video_controls.hide_task = None;
+        if self.video_controls.bar_hovered || self.controls_are_busy() {
+            return;
+        }
         if self.video_controls_strip()
-            || self.video_controls.bar_hovered
-            || self.controls_are_busy()
+            && !(self.video_controls.stage_hovered
+                && self.current_video_state() == Some(VideoUiState::Playing))
         {
             return;
         }
@@ -9256,14 +9342,16 @@ impl Explorer {
     }
 
     /// The countdown ran out and nothing keeps the controls: they fade, or go at once when motion
-    /// is off.
+    /// is off. A playing video whose pointer rests on the picture hides the pointer as well.
     fn begin_hiding_controls(&mut self, cx: &mut Context<Self>) {
-        if self.video_controls_strip()
-            || self.video_controls.bar_hovered
-            || self.controls_are_busy()
-        {
+        if self.video_controls.bar_hovered || self.controls_are_busy() {
             return;
         }
+        if self.video_controls_strip() {
+            self.hide_video_cursor_if_idle(cx);
+            return;
+        }
+        self.hide_video_cursor_if_idle(cx);
         // The bar (and the volume panel over it) is about to go: nothing may wait on it.
         self.video_controls.volume = VolumePanel::default();
         if !crate::motion::enabled() {
@@ -9286,6 +9374,7 @@ impl Explorer {
 
     /// The controls come back and stay: the countdown and the fade are called off.
     fn show_controls_now(&mut self, cx: &mut Context<Self>) {
+        self.release_video_cursor(cx);
         self.video_controls.hide_task = None;
         self.video_controls.fade_task = None;
         if self.video_controls.shown != Shown::Visible {

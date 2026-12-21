@@ -974,6 +974,9 @@ pub struct App {
     pub(crate) window_update_stack: Vec<WindowId>,
     pub(crate) mode: GpuiMode,
     pub(crate) cursor_hide_mode: CursorHideMode,
+    /// Something in the current action explicitly showed the cursor; don't hide it again when
+    /// the action finishes.
+    pub(crate) cursor_shown_since_action: Cell<bool>,
     pub(crate) reduce_motion: bool,
     /// Origin of the shared clock that phase-locks synced repeating animations.
     pub(crate) synced_animation_epoch: Instant,
@@ -1086,6 +1089,7 @@ impl App {
                 quit_mode: QuitMode::default(),
                 quitting: false,
                 cursor_hide_mode: CursorHideMode::default(),
+                cursor_shown_since_action: Cell::new(false),
                 reduce_motion: false,
                 synced_animation_epoch,
                 power_mode,
@@ -1398,6 +1402,18 @@ impl App {
     /// See [`App::set_cursor_hide_mode`].
     pub fn is_cursor_visible(&self) -> bool {
         self.platform.is_cursor_visible()
+    }
+
+    /// Hides the mouse cursor until the user moves the mouse.
+    pub fn hide_cursor_until_mouse_moves(&self) {
+        self.cursor_shown_since_action.set(false);
+        self.platform.hide_cursor_until_mouse_moves();
+    }
+
+    /// Shows the mouse cursor again if it was hidden.
+    pub fn show_cursor(&self) {
+        self.cursor_shown_since_action.set(true);
+        self.platform.show_cursor();
     }
 
     /// Returns whether non-essential animations (e.g. loading spinners) should
