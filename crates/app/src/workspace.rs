@@ -3089,6 +3089,11 @@ impl Workspace {
             .iter()
             .map(|p| p.view.read(cx).current_path().map(Path::to_path_buf))
             .collect();
+        let looks: Vec<bool> = tab
+            .panes
+            .iter()
+            .map(|p| p.view.read(cx).quick_look)
+            .collect();
         let last = tab.panes.len() - 1;
         for (i, pane) in tab.panes.iter().enumerate() {
             let info = PaneInfo {
@@ -3110,6 +3115,7 @@ impl Workspace {
                 reserve,
                 trailing: shared.is_some() && i == last,
                 preview_host: shared.filter(|_| i == tab.active_pane),
+                peer_quick_look: split && looks[1 - i.min(1)],
             };
             pane.view.update(cx, |e, cx| e.set_pane_info(info, cx));
         }

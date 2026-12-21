@@ -1,7 +1,7 @@
 //! GPUI tests for Quick Look's wheel and zoom.
 
 use super::*;
-use crate::explorer::PreviewBody;
+use crate::explorer::{IconSize, PreviewBody, ViewMode};
 use gpui::{Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent, point, px};
 
 fn previewed(v: &Explorer) -> bool {
@@ -70,6 +70,66 @@ fn ctrl() -> Modifiers {
         control: true,
         ..Modifiers::default()
     }
+}
+
+/// Renders a few frames so layout info and pane boxes settle.
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..4 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+}
+
+/// A pane's layout and icon size.
+fn layout(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> (ViewMode, IconSize) {
+    view.update(cx, |v, _| (v.view_mode, v.icon_size))
+}
+
+/// A point inside both drawn boxes.
+fn overlap_center(a: gpui::Bounds<Pixels>, b: gpui::Bounds<Pixels>) -> gpui::Point<Pixels> {
+    let left = a.left().max(b.left());
+    let right = a.right().min(b.right());
+    let top = a.top().max(b.top());
+    let bottom = a.bottom().min(b.bottom());
+    assert!(
+        left < right && top < bottom,
+        "boxes don't overlap: {a:?} / {b:?}"
+    );
+    point((left + right) / 2., (top + bottom) / 2.)
+}
+
+/// A split tab: the left side shows `left_path` with icons, the right side (active) shows
+/// `right_path` as a list with its first item selected.
+fn split_tab<'a>(
+    cx: &'a mut TestAppContext,
+    fs: Arc<FakeFs>,
+    left_path: &str,
+    right_path: &str,
+) -> (
+    Entity<Workspace>,
+    Entity<Explorer>,
+    Entity<Explorer>,
+    &'a mut VisualTestContext,
+) {
+    let (ws, cx) = setup_workspace(cx, fs, left_path);
+    let left = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &left, "left load", loaded(left_path));
+    cx.simulate_resize(gpui::size(px(1700.), px(900.)));
+    settle(cx);
+    left.update(cx, |_, cx| cx.emit(ExplorerEvent::ToggleSplit));
+    cx.run_until_parked();
+    let right = ws.update(cx, |ws, _| ws.pane_views()[1].clone());
+    wait_until(cx, &right, "right pane's first folder", |v| {
+        v.model.as_ref().is_some_and(|m| m.complete)
+    });
+    right.update(cx, |e, cx| {
+        e.navigate(PathBuf::from(right_path), NavKind::New, cx);
+    });
+    wait_until(cx, &right, "right load", loaded(right_path));
+    left.update(cx, |v, cx| v.pick_icon_size(IconSize::LARGE, cx));
+    right.update(cx, |v, cx| v.select_index(0, cx));
+    settle(cx);
+    (ws, left, right, cx)
 }
 
 /// The wheel over a text file scrolls it, and only it: the list behind stays put.
@@ -250,6 +310,114 @@ fn ctrl_wheel_zooms_pdf_around_the_pointer(cx: &mut TestAppContext) {
         (after.x - before.x).abs() < 0.01 && (after.y - before.y).abs() < 0.01,
         "the page point under the pointer must stay: before {before:?}, after {after:?}"
     );
+}
+
+/// Split view: Ctrl+wheel over either side while Quick Look shows a PDF zooms the PDF and leaves
+/// both lists' layouts and icon sizes alone; closing Quick Look gives Ctrl+wheel back to the list
+/// under the pointer.
+#[gpui::test]
+fn split_ctrl_wheel_zooms_pdf_quick_look_without_zooming_lists(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\left",
+        vec![file("a.txt", 10), file("b.txt", 10), file("c.txt", 10)],
+    );
+    fs.insert_dir(r"C:\right", vec![file("a.pdf", 100)]);
+    let (_ws, left, right, cx) = split_tab(cx, fs, r"C:\left", r"C:\right");
+    cx.simulate_keystrokes("space");
+    wait_until(cx, &right, "pdf previewed", |v| pdf_page(v) == Some(0));
+    settle(cx);
+    assert!(right.update(cx, |v, _| v.quick_look));
+    assert!(!left.update(cx, |v, _| v.quick_look));
+    let left_before = layout(&left, cx);
+    let right_before = layout(&right, cx);
+    assert_eq!(left_before.0, ViewMode::Icons, "the left side shows icons");
+    assert_eq!(
+        right_before.0,
+        ViewMode::Details,
+        "the right side shows a list"
+    );
+
+    let stage = cx.debug_bounds("ql-stage").expect("Quick Look drawn");
+    let left_list = left.update(cx, |v, _| v.list_bounds_for_test());
+    wheel_at(cx, overlap_center(stage, left_list), 3., ctrl());
+    let left_zoom = right.update(cx, |v, _| v.doc_zoom());
+    assert!(
+        left_zoom > 1.,
+        "Ctrl+wheel over the other side zooms the PDF: {left_zoom}"
+    );
+    assert_eq!(layout(&left, cx), left_before, "the left layout stays");
+    assert_eq!(layout(&right, cx), right_before, "the right layout stays");
+
+    let stage = cx.debug_bounds("ql-stage").expect("Quick Look drawn");
+    let right_list = right.update(cx, |v, _| v.list_bounds_for_test());
+    wheel_at(cx, overlap_center(stage, right_list), 3., ctrl());
+    let right_zoom = right.update(cx, |v, _| v.doc_zoom());
+    assert!(
+        right_zoom > left_zoom,
+        "Ctrl+wheel over its own side zooms the PDF further: {left_zoom} -> {right_zoom}"
+    );
+    assert_eq!(layout(&left, cx), left_before, "the left layout stays");
+    assert_eq!(layout(&right, cx), right_before, "the right layout stays");
+
+    cx.simulate_keystrokes("escape");
+    assert!(!right.update(cx, |v, _| v.quick_look));
+    settle(cx);
+    let list = left.update(cx, |v, _| v.list_bounds_for_test());
+    wheel_at(cx, list.center(), 1., ctrl());
+    assert_ne!(
+        layout(&left, cx),
+        left_before,
+        "after closing, Ctrl+wheel zooms the list under the pointer again"
+    );
+    assert_eq!(layout(&right, cx), right_before, "the other list stays");
+}
+
+/// Split view: Ctrl+wheel over either side while Quick Look shows a picture zooms the picture and
+/// leaves both lists' layouts and icon sizes alone.
+#[gpui::test]
+fn split_ctrl_wheel_zooms_image_quick_look_without_zooming_lists(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\left",
+        vec![file("a.txt", 10), file("b.txt", 10), file("c.txt", 10)],
+    );
+    fs.insert_dir(r"C:\right", vec![file("sky.png", 100)]);
+    fs.set_content(Path::new(r"C:\right\sky.png"), png_bytes(2400, 1600));
+    let (_ws, left, right, cx) = split_tab(cx, fs, r"C:\left", r"C:\right");
+    cx.simulate_keystrokes("space");
+    wait_until(cx, &right, "picture previewed", |v| {
+        matches!(
+            v.preview.as_ref().map(|p| &p.body),
+            Some(PreviewBody::Image { .. })
+        )
+    });
+    settle(cx);
+    let left_before = layout(&left, cx);
+    let right_before = layout(&right, cx);
+    let (on, fit_scale, _, _) = right.update(cx, |v, _| v.image_zoom_for_test());
+    assert!(!on, "fit to the stage");
+
+    let stage = cx.debug_bounds("ql-stage").expect("Quick Look drawn");
+    let left_list = left.update(cx, |v, _| v.list_bounds_for_test());
+    wheel_at(cx, overlap_center(stage, left_list), 3., ctrl());
+    let (on, left_scale, _, _) = right.update(cx, |v, _| v.image_zoom_for_test());
+    assert!(on, "Ctrl+wheel over the other side zooms the picture");
+    assert!(left_scale > fit_scale, "scale {fit_scale} -> {left_scale}");
+    assert_eq!(layout(&left, cx), left_before, "the left layout stays");
+    assert_eq!(layout(&right, cx), right_before, "the right layout stays");
+
+    let stage = cx.debug_bounds("ql-stage").expect("Quick Look drawn");
+    let right_list = right.update(cx, |v, _| v.list_bounds_for_test());
+    wheel_at(cx, overlap_center(stage, right_list), 3., ctrl());
+    let (on, right_scale, _, _) = right.update(cx, |v, _| v.image_zoom_for_test());
+    assert!(on);
+    assert!(
+        right_scale > left_scale,
+        "Ctrl+wheel over its own side zooms the picture further: {left_scale} -> {right_scale}"
+    );
+    assert_eq!(layout(&left, cx), left_before, "the left layout stays");
+    assert_eq!(layout(&right, cx), right_before, "the right layout stays");
 }
 
 /// A folder at `C:\pics` with one picture larger than Quick Look's stage at actual size (2400 ×
