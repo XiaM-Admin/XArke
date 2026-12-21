@@ -2101,6 +2101,63 @@ fn dragging_the_seek_bar_seeks_the_picture(cx: &mut TestAppContext) {
     assert!(view.update(cx, |v, _| v.video_seek_sample.get()).is_none());
 }
 
+/// A drag that outruns the seek bar: held outside the bar and the bar it sits in, the progress
+/// still follows the pointer's x (clamped at either end), and a release out there ends the drag
+/// where it was let go.
+#[gpui::test]
+fn dragging_the_seek_bar_follows_outside_it_and_releases_there(cx: &mut TestAppContext) {
+    let (view, cx, shell) = controls_shown(cx);
+    pointer_onto_card(cx);
+    let seek = cx.debug_bounds("ql-video-seek").expect("the seek bar");
+    let stage = cx.debug_bounds("ql-stage").expect("the stage");
+    let mid = point(
+        seek.origin.x + seek.size.width / 2.,
+        seek.origin.y + seek.size.height / 2.,
+    );
+    // Over the picture, well above the floating bar: outside the seek bar and its bar.
+    let away_y = stage.origin.y + stage.size.height / 4.;
+    let left_out = point(seek.origin.x - px(80.), away_y);
+    let right_out = point(seek.origin.x + seek.size.width + px(80.), away_y);
+
+    cx.simulate_mouse_down(mid, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(view.update(cx, |v, _| v.video_seek_drag.get()));
+
+    // Held past the left end, the time goes to the start and the drag goes on.
+    cx.simulate_mouse_move(left_out, Some(MouseButton::Left), Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(view.update(cx, |v, _| video_position(v)), Some(0));
+    assert!(
+        view.update(cx, |v, _| v.video_seek_drag.get()),
+        "held outside the bar: the drag is still on"
+    );
+
+    // Past the right end: the end of the video.
+    cx.simulate_mouse_move(right_out, Some(MouseButton::Left), Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(view.update(cx, |v, _| video_position(v)), Some(90_000));
+    assert!(view.update(cx, |v, _| v.video_seek_drag.get()));
+    assert!(
+        controls_bounds(cx).is_some(),
+        "the controls stay while the drag is away from the bar"
+    );
+
+    // Let go outside: the drag ends and lands on the spot under the pointer.
+    shell.clear_video_commands();
+    cx.simulate_mouse_up(right_out, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        !view.update(cx, |v, _| v.video_seek_drag.get()),
+        "released outside the bar: the drag is over"
+    );
+    assert_eq!(view.update(cx, |v, _| video_position(v)), Some(90_000));
+    assert_eq!(
+        shell.video_commands_after_start(),
+        [VideoCommand::Seek(90_000)],
+        "the release lands where the pointer was outside the bar"
+    );
+}
+
 /// A key brings the controls back and restarts the linger.
 #[gpui::test]
 fn a_key_brings_the_controls_back(cx: &mut TestAppContext) {

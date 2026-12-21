@@ -93,24 +93,30 @@ pub(crate) fn slider_with_release(
                 slide(at(e.position.x), window, cx);
                 window.refresh();
             });
-            let (d, slide) = (Rc::clone(&dragging), on_slide);
+            // Moves and the release are heard on the window in the capture phase, wherever the
+            // pointer goes and before another element can stop them: a drag that leaves the
+            // slider (or the bar it sits in) keeps following the pointer until the button is up.
+            // The rest of the event still bubbles, so hover and the controls' timers stay true.
+            let (d, slide, release) = (Rc::clone(&dragging), on_slide, Rc::clone(&on_release));
             window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-                if phase != DispatchPhase::Bubble || !d.get() {
+                if phase != DispatchPhase::Capture || !d.get() {
                     return;
                 }
                 if e.pressed_button == Some(MouseButton::Left) {
-                    cx.stop_propagation();
                     slide(at(e.position.x), window, cx);
-                } else {
-                    d.set(false);
+                } else if d.replace(false) {
+                    // Let go where no release reached the window: end the drag and settle.
+                    release(window, cx);
                 }
                 window.refresh();
             });
             let (d, release) = (dragging, on_release);
-            window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
-                if phase == DispatchPhase::Bubble && d.replace(false) {
+            window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture
+                    && e.button == MouseButton::Left
+                    && d.replace(false)
+                {
                     release(window, cx);
-                    cx.stop_propagation();
                     window.refresh();
                 }
             });
@@ -191,24 +197,27 @@ pub(crate) fn volume_slider(
                 slide(at(e.position.y), window, cx);
                 window.refresh();
             });
-            let (d, slide) = (Rc::clone(&dragging), on_slide);
+            // As on the horizontal slider: the window hears the moves and the release in the
+            // capture phase, wherever the pointer leaves the volume panel.
+            let (d, slide, release) = (Rc::clone(&dragging), on_slide, Rc::clone(&on_release));
             window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-                if phase != DispatchPhase::Bubble || !d.get() {
+                if phase != DispatchPhase::Capture || !d.get() {
                     return;
                 }
                 if e.pressed_button == Some(MouseButton::Left) {
-                    cx.stop_propagation();
                     slide(at(e.position.y), window, cx);
-                } else {
-                    d.set(false);
+                } else if d.replace(false) {
+                    release(window, cx);
                 }
                 window.refresh();
             });
             let (d, release) = (dragging, on_release);
-            window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
-                if phase == DispatchPhase::Bubble && d.replace(false) {
+            window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture
+                    && e.button == MouseButton::Left
+                    && d.replace(false)
+                {
                     release(window, cx);
-                    cx.stop_propagation();
                     window.refresh();
                 }
             });
