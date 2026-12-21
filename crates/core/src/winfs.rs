@@ -31,7 +31,7 @@ use std::time::{Duration, SystemTime};
 use parking_lot::Mutex;
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_NO_MORE_FILES, ERROR_NOTIFY_ENUM_DIR, ERROR_OPERATION_ABORTED, GetLastError,
-    HANDLE, INVALID_HANDLE_VALUE, NO_ERROR,
+    HANDLE, INVALID_HANDLE_VALUE, NO_ERROR, NTSTATUS, STATUS_NO_MORE_FILES, STATUS_SUCCESS,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_ACTION_REMOVED, FILE_ACTION_RENAMED_OLD_NAME, FILE_ATTRIBUTE_DIRECTORY,
@@ -843,11 +843,371 @@ impl Drop for Find {
 /// Longest `dir\*` pattern (in UTF-16 units) passed to `FindFirstFileExW` as is; longer ones
 /// need the `\\?\` form, which std builds (see [`read_dir`]).
 const FIND_PATTERN_MAX: usize = 247;
+/// SMB2/3 协商 MaxTransactSize 常见为 1 MiB 以上；1 MiB 单次往返可拉取数千个目录项。
+const BULK_DIR_BUF_LARGE: usize = 1024 * 1024;
+/// 老旧 SMB1/部分 NAS 拒绝 1 MiB 缓冲时自动降级到 64 KiB。
+const BULK_DIR_BUF_FALLBACK: usize = 64 * 1024;
+/// `FILE_INFORMATION_CLASS::FileFullDirectoryInformation` (MS-FSCC 2.4.14)，含属性/时间/大小/ReparseTag，不含 8.3 短名。
+const FILE_FULL_DIRECTORY_INFORMATION: u32 = 2;
+/// `STATUS_NO_SUCH_FILE`：空目录或驱动器根目录首查无匹配项。
+const STATUS_NO_SUCH_FILE: u32 = 0xC000_000F;
+/// `STATUS_INVALID_PARAMETER`、`STATUS_BUFFER_TOO_SMALL`、`STATUS_NOT_SUPPORTED`、`STATUS_INVALID_INFO_CLASS`。
+const NT_RETRY_SMALL_BUF: [u32; 4] = [0xC000_000D, 0xC000_0023, 0xC000_00BB, 0xC000_0003];
 
-/// Lists `dir` with `FindFirstFileExW` asking for large fetches, the same entries as
-/// `std::fs::read_dir` (which asks for small ones). On a network share each fetch is a round
-/// trip to the server, so a folder of a few hundred files comes back in one instead of a dozen.
-/// `None` for paths too long for a plain pattern: std lists those.
+#[repr(C)]
+struct IoStatusBlock {
+    status: NTSTATUS,
+    information: usize,
+}
+
+type NtQueryDirectoryFileFn = unsafe extern "system" fn(
+    HANDLE,
+    HANDLE,
+    *const core::ffi::c_void,
+    *const core::ffi::c_void,
+    *mut IoStatusBlock,
+    *mut core::ffi::c_void,
+    u32,
+    u32,
+    u8,
+    *const core::ffi::c_void,
+    u8,
+) -> NTSTATUS;
+
+type RtlNtStatusToDosErrorFn = unsafe extern "system" fn(NTSTATUS) -> u32;
+
+fn nt_query_directory_file() -> Option<NtQueryDirectoryFileFn> {
+    static API: OnceLock<Option<NtQueryDirectoryFileFn>> = OnceLock::new();
+    *API.get_or_init(|| {
+        // SAFETY: ntdll.dll 在所有 Windows 进程中常驻。
+        let module = unsafe { GetModuleHandleW(w!("ntdll.dll")) }.ok()?;
+        // SAFETY: 符号名为 NUL 结尾静态字符串。
+        let proc =
+            unsafe { GetProcAddress(module, PCSTR(c"NtQueryDirectoryFile".as_ptr().cast())) }?;
+        // SAFETY: 函数签名与 WDK NtQueryDirectoryFile 定义一致。
+        Some(unsafe {
+            std::mem::transmute::<unsafe extern "system" fn() -> isize, NtQueryDirectoryFileFn>(
+                proc,
+            )
+        })
+    })
+}
+
+fn ntstatus_to_io_error(status: NTSTATUS) -> io::Error {
+    static API: OnceLock<Option<RtlNtStatusToDosErrorFn>> = OnceLock::new();
+    let convert = *API.get_or_init(|| {
+        // SAFETY: ntdll.dll 在所有 Windows 进程中常驻。
+        let module = unsafe { GetModuleHandleW(w!("ntdll.dll")) }.ok()?;
+        // SAFETY: 符号名为 NUL 结尾静态字符串。
+        let proc =
+            unsafe { GetProcAddress(module, PCSTR(c"RtlNtStatusToDosError".as_ptr().cast())) }?;
+        // SAFETY: 函数签名与 WDK RtlNtStatusToDosError 定义一致。
+        Some(unsafe {
+            std::mem::transmute::<unsafe extern "system" fn() -> isize, RtlNtStatusToDosErrorFn>(
+                proc,
+            )
+        })
+    });
+    let code = convert.map_or(status.0, |f| {
+        // SAFETY: 纯状态码查表转换。
+        unsafe { f(status) }.cast_signed()
+    });
+    io::Error::from_raw_os_error(code)
+}
+
+/// 记住不支持 1 MiB 批量拉取的卷，后续直接按 64 KiB 发起，省去一次无效往返。
+fn small_bulk_volumes() -> &'static Mutex<std::collections::HashSet<String>> {
+    static VOLUMES: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    VOLUMES.get_or_init(Default::default)
+}
+
+/// 构造支持长路径（> 240 UTF-16 单元自动补 `\\?\` 或 `\\?\UNC\`）的 NUL 结尾路径。
+fn wide_dir_path(path: &Path) -> Vec<u16> {
+    let raw: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let is_verbatim = raw.len() >= 4
+        && raw[0] == u16::from(b'\\')
+        && raw[1] == u16::from(b'\\')
+        && (raw[2] == u16::from(b'?') || raw[2] == u16::from(b'.'))
+        && raw[3] == u16::from(b'\\');
+    if raw.len() <= 240 || is_verbatim {
+        let mut out = raw;
+        out.push(0);
+        return out;
+    }
+    let mut out = Vec::with_capacity(raw.len() + 9);
+    if raw.len() >= 2 && raw[0] == u16::from(b'\\') && raw[1] == u16::from(b'\\') {
+        // \\server\share\... -> \\?\UNC\server\share\...
+        for b in br"\\?\UNC\" {
+            out.push(u16::from(*b));
+        }
+        out.extend_from_slice(&raw[2..]);
+    } else if raw.len() >= 3
+        && u8::try_from(raw[0]).is_ok_and(|b| b.is_ascii_alphabetic())
+        && raw[1] == u16::from(b':')
+        && (raw[2] == u16::from(b'\\') || raw[2] == u16::from(b'/'))
+    {
+        for b in br"\\?\" {
+            out.push(u16::from(*b));
+        }
+        for &ch in &raw {
+            out.push(if ch == u16::from(b'/') {
+                u16::from(b'\\')
+            } else {
+                ch
+            });
+        }
+    } else {
+        out.extend_from_slice(&raw);
+    }
+    out.push(0);
+    out
+}
+
+/// `FILE_FULL_DIR_INFORMATION` 固定字段偏移（MS-FSCC 2.4.14）。
+mod full_dir_info {
+    pub(super) const NEXT_ENTRY_OFFSET: usize = 0;
+    pub(super) const CREATION_TIME: usize = 8;
+    pub(super) const LAST_WRITE_TIME: usize = 24;
+    pub(super) const END_OF_FILE: usize = 40;
+    pub(super) const FILE_ATTRIBUTES: usize = 56;
+    pub(super) const FILE_NAME_LENGTH: usize = 60;
+    pub(super) const EA_SIZE_OR_REPARSE_TAG: usize = 64;
+    pub(super) const FILE_NAME: usize = 68;
+}
+
+/// 基于 `NtQueryDirectoryFile` 的大块目录迭代器（单次 1 MiB 缓冲，自动降级 64 KiB）。
+struct BulkDirEntries {
+    api: NtQueryDirectoryFileFn,
+    dir: Option<Handle>,
+    /// 8 字节对齐的内核输出缓冲。
+    buf: Vec<u64>,
+    filled: usize,
+    cursor: usize,
+    chunk_bytes: usize,
+}
+
+// SAFETY: Handle 独占且仅在迭代器所属线程中顺序访问。
+unsafe impl Send for BulkDirEntries {}
+
+impl BulkDirEntries {
+    /// 打开目录并立即执行第一次批量拉取：若目标不是目录或协议不支持，返回 `None` 交由 FindFirst 回退。
+    fn open(path: &Path, volume: &str) -> Option<io::Result<Self>> {
+        let api = nt_query_directory_file()?;
+        let name = wide_dir_path(path);
+        // SAFETY: name 为 NUL 结尾 UTF-16，同步句柄确保 NtQueryDirectoryFile 返回即写完缓冲。
+        let dir = match unsafe {
+            CreateFileW(
+                PCWSTR(name.as_ptr()),
+                FILE_LIST_DIRECTORY.0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                None,
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS,
+                None,
+            )
+        } {
+            Ok(h) => Handle(h),
+            Err(err) => {
+                let code = win32_code(&err);
+                return match find_failure(code) {
+                    FindFailure::Error => Some(Err(err.into())),
+                    // CreateFileW 对不存在的目录返回 ERROR_FILE_NOT_FOUND(2)，直接报 NotFound，避免二次网络往返。
+                    FindFailure::Empty => Some(Err(err.into())),
+                    FindFailure::Unsupported | FindFailure::Other => None,
+                };
+            }
+        };
+
+        let mut chunk_bytes = if small_bulk_volumes().lock().contains(volume) {
+            BULK_DIR_BUF_FALLBACK
+        } else {
+            BULK_DIR_BUF_LARGE
+        };
+        let mut buf = vec![0u64; chunk_bytes / 8];
+        loop {
+            let mut iosb = IoStatusBlock {
+                status: STATUS_SUCCESS,
+                information: 0,
+            };
+            // SAFETY: buf 至少有 chunk_bytes 字节且按 8 字节对齐，同步句柄调用返回前内核完成写入。
+            let status = unsafe {
+                api(
+                    dir.0,
+                    HANDLE(std::ptr::null_mut()),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    &raw mut iosb,
+                    buf.as_mut_ptr().cast(),
+                    chunk_bytes as u32,
+                    FILE_FULL_DIRECTORY_INFORMATION,
+                    0,
+                    std::ptr::null(),
+                    1,
+                )
+            };
+            let code = status.0.cast_unsigned();
+            if chunk_bytes > BULK_DIR_BUF_FALLBACK && NT_RETRY_SMALL_BUF.contains(&code) {
+                log::info!(
+                    "{volume} rejected {chunk_bytes}-byte directory fetch (0x{code:08x}), using 64 KiB"
+                );
+                small_bulk_volumes().lock().insert(volume.to_owned());
+                chunk_bytes = BULK_DIR_BUF_FALLBACK;
+                buf.truncate(chunk_bytes / 8);
+                continue;
+            }
+            if status == STATUS_NO_MORE_FILES || code == STATUS_NO_SUCH_FILE {
+                return Some(Ok(Self {
+                    api,
+                    dir: None,
+                    buf: Vec::new(),
+                    filled: 0,
+                    cursor: 0,
+                    chunk_bytes,
+                }));
+            }
+            if status.0 < 0 {
+                // 目标为普通文件（STATUS_NOT_A_DIRECTORY / STATUS_INVALID_PARAMETER）或特殊文件系统不支持时，交回 FindFirst 处理。
+                if code == 0xC000_0103 || NT_RETRY_SMALL_BUF.contains(&code) {
+                    return None;
+                }
+                return Some(Err(ntstatus_to_io_error(status)));
+            }
+            return Some(Ok(Self {
+                api,
+                dir: Some(dir),
+                buf,
+                filled: iosb.information.min(chunk_bytes),
+                cursor: 0,
+                chunk_bytes,
+            }));
+        }
+    }
+
+    fn refill(&mut self) -> io::Result<bool> {
+        let Some(dir) = self.dir.as_ref() else {
+            return Ok(false);
+        };
+        let mut iosb = IoStatusBlock {
+            status: STATUS_SUCCESS,
+            information: 0,
+        };
+        // SAFETY: buf 长度 >= chunk_bytes 且 8 字节对齐，同步句柄调用返回即完成写入。
+        let status = unsafe {
+            (self.api)(
+                dir.0,
+                HANDLE(std::ptr::null_mut()),
+                std::ptr::null(),
+                std::ptr::null(),
+                &raw mut iosb,
+                self.buf.as_mut_ptr().cast(),
+                self.chunk_bytes as u32,
+                FILE_FULL_DIRECTORY_INFORMATION,
+                0,
+                std::ptr::null(),
+                0,
+            )
+        };
+        if status == STATUS_NO_MORE_FILES {
+            self.dir = None;
+            return Ok(false);
+        }
+        if status.0 < 0 {
+            self.dir = None;
+            return Err(ntstatus_to_io_error(status));
+        }
+        if iosb.information == 0 {
+            self.dir = None;
+            return Ok(false);
+        }
+        self.filled = iosb.information.min(self.buf.len() * 8);
+        self.cursor = 0;
+        Ok(true)
+    }
+}
+
+impl Iterator for BulkDirEntries {
+    type Item = io::Result<Entry>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if self.cursor >= self.filled {
+                match self.refill() {
+                    Ok(true) => {}
+                    Ok(false) => return None,
+                    Err(err) => return Some(Err(err)),
+                }
+            }
+            // SAFETY: buf 已初始化，切片范围限制在 filled 以内。
+            let raw: &[u8] = unsafe {
+                std::slice::from_raw_parts(self.buf.as_ptr().cast::<u8>(), self.filled)
+            };
+            let at = self.cursor;
+            let Some(next_off) = u32_at(raw, at + full_dir_info::NEXT_ENTRY_OFFSET) else {
+                self.cursor = self.filled;
+                continue;
+            };
+            let Some(name_bytes) = u32_at(raw, at + full_dir_info::FILE_NAME_LENGTH) else {
+                self.cursor = self.filled;
+                continue;
+            };
+            let name_start = at + full_dir_info::FILE_NAME;
+            let Some(name_end) = name_start.checked_add(name_bytes as usize) else {
+                self.cursor = self.filled;
+                continue;
+            };
+            let Some(name_slice) = raw.get(name_start..name_end) else {
+                self.cursor = self.filled;
+                continue;
+            };
+
+            self.cursor = if next_off == 0 {
+                self.filled
+            } else {
+                at.saturating_add(next_off as usize)
+            };
+
+            // 直接比较 UTF-16 字节序列跳过 "." 和 ".."，避免无意义堆分配。
+            if name_slice == [b'.', 0] || name_slice == [b'.', 0, b'.', 0] {
+                continue;
+            }
+
+            let Some(attributes) = u32_at(raw, at + full_dir_info::FILE_ATTRIBUTES) else {
+                continue;
+            };
+            let Some(reparse_tag) = u32_at(raw, at + full_dir_info::EA_SIZE_OR_REPARSE_TAG) else {
+                continue;
+            };
+            let is_dir = attributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0;
+            let kind = if attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
+                && reparse_tag & NAME_SURROGATE != 0
+            {
+                EntryKind::Link { is_dir }
+            } else if is_dir {
+                EntryKind::Dir
+            } else {
+                EntryKind::File
+            };
+            let size = if kind == EntryKind::File {
+                u64_at(raw, at + full_dir_info::END_OF_FILE).unwrap_or(0)
+            } else {
+                0
+            };
+            let created = u64_at(raw, at + full_dir_info::CREATION_TIME)
+                .and_then(crate::time::system_time_from_filetime);
+            let modified = u64_at(raw, at + full_dir_info::LAST_WRITE_TIME)
+                .and_then(crate::time::system_time_from_filetime);
+            let name = OsString::from_wide(&utf16(name_slice));
+            return Some(Ok(
+                Entry::new(name.to_string_lossy(), kind, size, modified, attributes)
+                    .with_created(created),
+            ));
+        }
+    }
+}
+
+/// Lists `dir` using `NtQueryDirectoryFile` with 1 MiB bulk buffers (auto-fallback to 64 KiB
+/// and then `FindFirstFileExW` with `FIND_FIRST_EX_LARGE_FETCH`). On SMB2/3 shares this cuts
+/// thousands of directory entries down to 1-2 round trips and keeps long paths on the fast path.
 pub(crate) fn read_dir(dir: &Path) -> Option<io::Result<crate::fs::DirIter>> {
     // std refuses a path with a NUL in it; passed on, Windows would read it only up to the NUL.
     if dir.as_os_str().encode_wide().any(|c| c == 0) {
@@ -856,12 +1216,15 @@ pub(crate) fn read_dir(dir: &Path) -> Option<io::Result<crate::fs::DirIter>> {
             "path contains a NUL character",
         )));
     }
-    let pattern = wide(&dir.join("*"));
-    if pattern.len() > FIND_PATTERN_MAX + 1 {
-        return None;
-    }
     let volume = volume_of(dir);
     if no_large_fetch().lock().contains(&volume) {
+        return None;
+    }
+    if let Some(bulk) = BulkDirEntries::open(dir, &volume) {
+        return Some(bulk.map(|iter| Box::new(iter) as crate::fs::DirIter));
+    }
+    let pattern = wide(&dir.join("*"));
+    if pattern.len() > FIND_PATTERN_MAX + 1 {
         return None;
     }
     let mut data = WIN32_FIND_DATAW::default();

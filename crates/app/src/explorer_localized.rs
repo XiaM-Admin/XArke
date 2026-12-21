@@ -36,7 +36,8 @@ impl Explorer {
             self.localized.names.clear();
         }
         self.localized.at = Some(at.clone());
-        if arke_core::remote::is_remote(&at.0) {
+        // 网络共享/映射盘不扫描子文件夹 desktop.ini，避免数千个带 ReadOnly/System 属性的目录触发串行 SMB RTT 风暴。
+        if arke_core::remote::is_remote(&at.0) || arke_core::fs::is_network_path(&at.0) {
             self.localized.names.clear();
             return;
         }

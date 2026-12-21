@@ -227,6 +227,8 @@ const OUTCOME_FAILED: u8 = 2;
 
 /// Streaming snapshot interval: slow (network) directories send what they have so far this often.
 pub const SNAPSHOT_INTERVAL: Duration = Duration::from_millis(200);
+/// 流式部分快照的退避上限，避免数秒慢枚举期间反复全量克隆与排序。
+const SNAPSHOT_MAX_INTERVAL: Duration = Duration::from_millis(2_000);
 /// Debounce for coalescing watch events.
 const WATCH_DEBOUNCE: Duration = Duration::from_millis(120);
 /// Maximum delay while events keep arriving.
@@ -634,9 +636,9 @@ impl Job {
         // A server's share list can't be watched (F5 relists it).
         opts.watch &= !shares;
 
-        // Start watching during the listing so changes made meanwhile aren't missed
-        // (the UI queues them until the full snapshot arrives).
-        if opts.watch {
+        // 本地盘在枚举期间即启动监听，避免漏掉枚举过程中的变更；
+        // 网络盘延迟到枚举结束后再启动，避免 ReadDirectoryChangesExW 与目录枚举争抢 SMB 连接配额。
+        if opts.watch && !network {
             let job = self.clone();
             let dir = path.clone();
             let _ = std::thread::Builder::new()
@@ -652,6 +654,7 @@ impl Job {
         let mut keyed = 0usize;
         let mut hidden_count = 0usize;
         let mut last_snapshot = start;
+        let mut snapshot_interval = SNAPSHOT_INTERVAL;
         for (i, item) in iter.enumerate() {
             if i % 512 == 0 && self.is_stopped() {
                 return;
@@ -672,16 +675,25 @@ impl Job {
 
             // Cached contents already shown: skip partial snapshots (the list would shrink and grow
             // again) and wait for the full listing.
-            if !showed_cache && last_snapshot.elapsed() >= SNAPSHOT_INTERVAL {
-                last_snapshot = Instant::now();
+            if !showed_cache && last_snapshot.elapsed() >= snapshot_interval {
+                let snap_start = Instant::now();
                 crate::collate::prepare(&entries[keyed..]);
                 keyed = entries.len();
                 self.send_partial(&path, &entries, opts, hidden_count, start, requested_at);
-                snapshots += last_snapshot.elapsed();
+                snapshots += snap_start.elapsed();
+                last_snapshot = Instant::now();
+                snapshot_interval = (snapshot_interval * 2).min(SNAPSHOT_MAX_INTERVAL);
             }
         }
         if self.is_stopped() {
             return;
+        }
+        if opts.watch && network {
+            let job = self.clone();
+            let dir = path.clone();
+            let _ = std::thread::Builder::new()
+                .name(format!("watch-{generation}"))
+                .spawn(move || job.watch_dir(&dir, opts.show_hidden));
         }
         let enumerate = start.elapsed();
         let sort_start = Instant::now();
