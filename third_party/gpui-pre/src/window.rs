@@ -6743,11 +6743,13 @@ impl Window {
         action: &dyn Action,
         cx: &mut App,
     ) {
+        cx.cursor_shown_since_action.set(false);
         self.dispatch_action_on_node_inner(node_id, action, cx);
 
         if !cx.propagate_event
             && cx.cursor_hide_mode == CursorHideMode::OnTypingAndAction
             && self.last_input_was_keyboard()
+            && !cx.cursor_shown_since_action.get()
         {
             cx.platform.hide_cursor_until_mouse_moves();
         }

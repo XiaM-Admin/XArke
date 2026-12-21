@@ -579,6 +579,9 @@ pub trait Platform: 'static {
     /// this application's windows.
     fn hide_cursor_until_mouse_moves(&self);
 
+    /// Shows the mouse cursor again if it was hidden.
+    fn show_cursor(&self) {}
+
     /// Returns whether the mouse cursor is currently visible.
     fn is_cursor_visible(&self) -> bool;
 

@@ -322,6 +322,11 @@ impl TestWindow {
     }
 
     pub fn simulate_input(&mut self, event: PlatformInput) -> bool {
+        if matches!(event, PlatformInput::MouseMove(_))
+            && let Some(platform) = self.0.lock().platform.upgrade()
+        {
+            platform.restore_cursor_after_hide();
+        }
         let mut lock = self.0.lock();
         let Some(mut callback) = lock.input_callback.take() else {
             return false;

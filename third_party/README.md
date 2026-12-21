@@ -185,6 +185,10 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   Gothic in an order per UI language), which covered no other language. Font names are still read in the user's locale, and no font cache depends on the layout
   locale. The user locale is kept without the buffer's trailing NULs, so it compares equal to the
   same name passed in. Worth offering upstream with the gpui-pre half.
+- `src/platform.rs` `Platform::show_cursor`: restores the cursor hidden by
+  `hide_cursor_until_mouse_moves` without waiting for a mouse move, by setting the shared
+  `cursor_visible` flag back and calling `SetCursor` with the hovered window's current cursor. Used
+  by Arke's video preview cursor hiding (see gpui-pre below).
 
 ## gpui-pre 0.3.11
 
@@ -227,9 +231,20 @@ Zed's GPUI (Apache-2.0), unchanged except for:
   line wrappers' char width caches are emptied (the pool's entries stay, since handles out of it
   put their cache back under the same key). Arke calls it with `win::text_locale` when the UI
   language is applied (`crates/app/src/main.rs` `apply_language`).
+- `src/platform.rs` `Platform::show_cursor` (default no-op), `src/app.rs`
+  `App::hide_cursor_until_mouse_moves` and `App::show_cursor`: public entry points for Arke's video
+  preview to hide the pointer while a playing video sits idle under it and to restore it when the
+  video ends, pauses or leaves. `App::show_cursor` sets `cursor_shown_since_action`, and
+  `src/window.rs` `Window::dispatch_action_on_node` skips its usual hide-at-end for that action, so
+  a keyboard action that leaves the video (Esc closing Quick Look, leaving theater) does not re-hide
+  the pointer it just restored.
 
 The test platform, which only builds with the `test-support` feature:
 
+- `src/platform/test/platform.rs` `TestPlatform::cursor_visible`, `hide_cursor_until_mouse_moves`,
+  `show_cursor` and `is_cursor_visible`: the cursor visibility is a settable flag instead of a
+  no-op/true stub, and `src/platform/test/window.rs` `TestWindow::simulate_input` restores it on a
+  simulated mouse move, mirroring the Windows platform.
 - `src/platform/test/window.rs`: `TestWindow` keeps the accessibility callbacks `a11y_init` is
   given (upstream it ignores them, so a test window never builds an accessibility tree), and adds
   `simulate_a11y_activation`, `simulate_a11y_deactivation` and `simulate_a11y_action`.
