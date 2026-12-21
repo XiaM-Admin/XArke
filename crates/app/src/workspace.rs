@@ -4314,20 +4314,28 @@ impl Workspace {
         Self::horizontal_tabs(cx).then(|| self.render_tab_strip(window, cx).into_any_element())
     }
 
-    fn render_tab_strip(&self, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_tab_strip(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs: Vec<AnyElement> = (0..self.tabs.len())
             .map(|ix| {
                 // Pinned tabs are narrow and don't shrink, like a browser's.
                 let pinned = self.tabs[ix].pinned;
+                let (width, min_w) = if pinned {
+                    let width = crate::theme::scaled_px(132.);
+                    (width, width)
+                } else {
+                    // Tabs on top follow their titles: short titles take only their content width,
+                    // long titles grow to TAB_MAX_W and then truncate, and many tabs shrink down to
+                    // a readable floor (TAB_MIN_W, or their own content width if shorter) before
+                    // the strip scrolls (#533).
+                    tabstrip::fitted_tab_widths(
+                        &self.tab_titles(ix, cx),
+                        self.tabs[ix].is_split(),
+                        window,
+                    )
+                };
                 div()
-                    .when(pinned, |d| d.w(crate::theme::scaled_px(132.)).flex_none())
-                    // Down to a width that keeps the titles apart (#533); past that the strip
-                    // scrolls.
-                    .when(!pinned, |d| {
-                        d.w(crate::theme::scaled_px(200.))
-                            .min_w(crate::theme::scaled_px(tabstrip::TAB_MIN_W))
-                            .flex_shrink(1.)
-                    })
+                    .when(pinned, |d| d.w(width).flex_none())
+                    .when(!pinned, |d| d.w(width).min_w(min_w).flex_shrink(1.))
                     .child(self.render_tab(ix, cx))
                     .into_any_element()
             })
@@ -4386,6 +4394,7 @@ impl Workspace {
             .child(
                 div()
                     .id("strip-new-tab")
+                    .debug_selector(|| "strip-new-tab".to_owned())
                     .a11y_button(t!("sidebar.new_tab"))
                     .aria_keyshortcuts("Ctrl+T")
                     .size(theme::h_ctl())
