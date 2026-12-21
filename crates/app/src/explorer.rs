@@ -696,6 +696,9 @@ pub(crate) struct PaneInfo {
     pub(crate) trailing: bool,
     /// Split tab: this is the active side and the tab's shared preview shows its item.
     pub(crate) preview_host: Option<SharedPreview>,
+    /// Split tab: the other pane has Quick Look open. Its card is a deferred layer over the
+    /// whole window, so Ctrl+wheel here belongs to Quick Look's zoom, not to this list.
+    pub(crate) peer_quick_look: bool,
     /// Dual pane: synchronized browsing is on for this tab.
     pub(crate) synced: bool,
     /// Dual pane: the folders are being compared.
@@ -715,6 +718,7 @@ impl Default for PaneInfo {
             reserve: px(0.),
             trailing: false,
             preview_host: None,
+            peer_quick_look: false,
             synced: false,
             comparing: false,
             pair_toggles: false,
