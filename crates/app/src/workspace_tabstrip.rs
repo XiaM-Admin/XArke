@@ -1,15 +1,17 @@
-//! Tabs on top when they don't all fit (#533, #541): how narrow a tab gets before the strip
-//! scrolls, the close button that only takes room from the title where it shows, and the scroll
-//! buttons at the ends of the strip that show there are more tabs and step to them.
+//! Tabs on top when they don't all fit (#533, #541): tabs on top size to their titles up to a cap,
+//! shrink to a readable floor before the strip scrolls, and keep the close button's room reserved
+//! so showing it never changes a tab's width. The scroll buttons at the ends of the strip show
+//! there are more tabs and step to them.
 //!
-//! Everything here reads what the strip's scroll handle already holds from the last layout (its
-//! bounds, offset, largest offset and the tabs' places): nothing is measured on its own.
+//! Widths for the tabs come from shaping their titles once per frame; which way the strip scrolls
+//! is read from what its scroll handle already holds from the last layout (its bounds, offset,
+//! largest offset and the tabs' places).
 
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Pixels, Point, ScrollHandle, Window, canvas, div, point,
-    prelude::*, px, svg,
+    AnyElement, App, ClickEvent, Context, Pixels, Point, ScrollHandle, SharedString, Window,
+    canvas, div, point, prelude::*, px, svg,
 };
 use rust_i18n::t;
 
@@ -18,19 +20,77 @@ use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::theme;
 
-/// The narrowest an unpinned tab on top gets (logical pixels at 100%) before the strip scrolls
-/// instead. It leaves 122 px of title on an inactive tab and 98 px on the active or hovered one
-/// (its close button takes the rest): about 7 and 6 CJK characters at the 14 px UI size, about 16
-/// and 12 Latin ones, so tabs on similar folders still read apart.
+/// The narrowest a long unpinned tab on top shrinks to (logical pixels at 100%) before the strip
+/// scrolls instead. It leaves 98 px of title on every tab (the close button's room is always set
+/// aside): about 6 CJK characters at the 14 px UI size, about 12 Latin ones, so tabs on similar
+/// folders still read apart. Short titles keep their narrower content width instead.
 pub(super) const TAB_MIN_W: f32 = 160.;
+
+/// The widest an unpinned tab on top grows to (logical pixels at 100%): longer titles are cut with
+/// an ellipsis (the full path stays on hover).
+pub(super) const TAB_MAX_W: f32 = 260.;
 
 /// What rounding may leave of an offset at either end.
 const EDGE: Pixels = px(0.5);
 
-/// The room the close button takes at the end of a tab when it shows: the button and the gap
-/// before it.
+/// The room the close button takes at the end of a top tab: the button and the gap before it. It
+/// is kept free whether the button shows or not, so showing it never changes the tab's width.
 pub(super) fn close_room() -> Pixels {
     theme::s_20() + theme::s_4()
+}
+
+/// The width `text` takes in the top tab strip's font, shaped the way the layout shapes it.
+fn title_width(window: &Window, text: &str) -> Pixels {
+    let run = gpui::TextRun {
+        len: text.len(),
+        font: theme::ui_font_at(gpui::FontWeight::NORMAL),
+        color: gpui::Hsla::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(
+            SharedString::from(text.to_owned()),
+            theme::fs_14(),
+            &[run],
+            None,
+        )
+        .width
+}
+
+/// The room an unpinned top tab takes besides its title(s): its paddings, icon(s), gaps and the
+/// close button's reserved place.
+fn tab_chrome(split: bool) -> Pixels {
+    let edge = theme::s_6() + close_room();
+    if split {
+        // Both halves have their own horizontal padding and icon gap, side by side.
+        let half = theme::s_6() * 2. + theme::icon() + theme::s_6();
+        theme::s_4() + half * 2. + theme::s_4() + edge
+    } else {
+        theme::s_8() + theme::icon() + theme::s_8() + edge
+    }
+}
+
+/// The width an unpinned top tab asks for (`width`) and the narrowest it shrinks to when many tabs
+/// share the strip (`min_w`): short titles stay at their own content width, while longer ones can
+/// give way down to [`TAB_MIN_W`]; past that the strip scrolls.
+pub(super) fn fitted_tab_widths(
+    titles: &[SharedString],
+    split: bool,
+    window: &Window,
+) -> (Pixels, Pixels) {
+    let titles_w = titles
+        .iter()
+        .fold(px(0.), |sum, title| sum + title_width(window, title))
+        .ceil();
+    let natural = tab_chrome(split) + titles_w;
+    let max = theme::scaled_px(TAB_MAX_W);
+    let min = theme::scaled_px(TAB_MIN_W);
+    let width = natural.min(max);
+    let min_w = natural.min(min).min(width);
+    (width, min_w)
 }
 
 /// Whether the tabs overflow the strip and which ways it can scroll, as last laid out.
@@ -182,8 +242,8 @@ impl Workspace {
     /// Draws the strip once more when this frame's layout changed what it was drawn from: the
     /// tabs started or stopped overflowing, reached an end (the active tab was scrolled into
     /// view), or another tab is under the pointer. `drawn` is what this frame's buttons were
-    /// drawn from. It settles at once: neither depends on what it changes (a hovered tab's title
-    /// gives way inside the tab, which keeps its width).
+    /// drawn from. It settles at once: neither depends on what it changes (a hovered tab only
+    /// shows its close button; the tab keeps its width and the title keeps its room).
     pub(super) fn strip_watch(&self, drawn: StripEdges) -> AnyElement {
         let scroll = self.sidebar_ui.strip_scroll.clone();
         let hovered = Rc::clone(&self.sidebar_ui.strip_hovered);

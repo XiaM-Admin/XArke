@@ -1,6 +1,6 @@
-//! Tabs on top when there are many (#533, #541): titles stay readable, the strip scrolls with
-//! buttons at its ends, and an inactive tab's hidden close button takes no room from its title
-//! (`workspace_tabstrip.rs`).
+//! Tabs on top (#533, #541): tabs size to their titles between a readable floor and a cap, the
+//! strip scrolls when they no longer fit, and the close button's room is always reserved so it
+//! never shifts a tab (`workspace_tabstrip.rs`).
 
 use std::sync::Arc;
 
@@ -76,6 +76,46 @@ fn strip_with_tabs(
     (ws, cx)
 }
 
+/// Tabs on top for folders with titles `names` in a window `width` wide; the first tab is active.
+fn strip_with_named_tabs<'a>(
+    cx: &'a mut TestAppContext,
+    names: &[&str],
+    width: f32,
+) -> (Entity<Workspace>, &'a mut VisualTestContext) {
+    let fs = FakeFs::new();
+    let paths: Vec<String> = names
+        .iter()
+        .enumerate()
+        .map(|(ix, name)| format!(r"C:\n{ix}\{name}"))
+        .collect();
+    for path in &paths {
+        fs.insert_many(path, 1);
+    }
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::new(FakeShell::default()), &paths[0]);
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "load", loaded(&paths[0]));
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| st.tab_layout = crate::settings::TabLayout::Horizontal,
+                cx,
+            );
+        });
+    });
+    for path in paths.iter().skip(1) {
+        ws.update_in(cx, |ws, window, cx| {
+            let at = ws.tab_views().count();
+            ws.open_tab(PathBuf::from(path), at, true, window, cx);
+        });
+        let view = ws.update(cx, |ws, _| ws.active_view().clone());
+        wait_until(cx, &view, "load", loaded(path));
+    }
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+    cx.simulate_resize(size(px(width), px(700.)));
+    settle(cx);
+    (ws, cx)
+}
+
 /// How wide `text` is in the UI font at the tabs' size.
 fn text_width(cx: &mut VisualTestContext, text: &str) -> Pixels {
     cx.update(|window, _| {
@@ -116,8 +156,8 @@ fn press(cx: &mut VisualTestContext, at: Point<Pixels>) {
 }
 
 /// #533: twelve tabs in a 1200 px window used to shrink to "Qu…". They now stop at the minimum
-/// width and the strip scrolls, so each title keeps a dozen characters on an inactive tab and
-/// most of that with the close button showing.
+/// width and the strip scrolls, so every title keeps ten characters (the close button's room is
+/// reserved on all of them).
 #[gpui::test]
 fn many_tabs_keep_readable_titles(cx: &mut TestAppContext) {
     let (ws, cx) = strip_with_tabs(cx, 12, 12, 1200.);
@@ -125,8 +165,7 @@ fn many_tabs_keep_readable_titles(cx: &mut TestAppContext) {
         ws.update(cx, |ws, _| ws.strip_max_offset_for_test()) > px(0.),
         "twelve tabs overflow the strip"
     );
-    let inactive_room = title_start(cx, 12);
-    let active_room = title_start(cx, 10);
+    let room = title_start(cx, 10);
     for ix in 0..12 {
         let tab = bounds(cx, tab_part("tab", ix));
         assert!(
@@ -134,7 +173,6 @@ fn many_tabs_keep_readable_titles(cx: &mut TestAppContext) {
             "tab {ix} stops at the minimum width: {tab:?}"
         );
         let title = bounds(cx, tab_part("tab-title", ix)).size.width;
-        let room = if ix == 0 { active_room } else { inactive_room };
         assert!(
             title >= room,
             "tab {ix}'s title has {title:?}, wanted at least {room:?}"
@@ -142,42 +180,151 @@ fn many_tabs_keep_readable_titles(cx: &mut TestAppContext) {
     }
 }
 
-/// An inactive tab's close button is hidden and leaves the title its room; it takes it only
-/// while the pointer rests on the tab (#533).
+/// The close button's room is always kept free on a top tab: whether the button shows (the active
+/// tab or the one under the pointer) or not, the tab and its title keep the same width, so
+/// hovering never jumps the tab strip.
 #[gpui::test]
-fn an_inactive_tab_keeps_the_close_buttons_room(cx: &mut TestAppContext) {
+fn the_close_button_never_changes_a_tab_width(cx: &mut TestAppContext) {
     let (_ws, cx) = strip_with_tabs(cx, 3, 3, 1200.);
-    let active = bounds(cx, "tab-title-0").size.width;
-    let inactive = bounds(cx, "tab-title-1").size.width;
-    let tab_active = bounds(cx, "tab-0").size.width;
-    let tab_inactive = bounds(cx, "tab-1").size.width;
+    let tab_active = bounds(cx, "tab-0");
+    let tab_inactive = bounds(cx, "tab-1");
     assert!(
-        (tab_active - tab_inactive).abs() < px(0.5),
+        (tab_active.size.width - tab_inactive.size.width).abs() < px(0.5),
         "the tabs are as wide: {tab_active:?} and {tab_inactive:?}"
     );
+    let active = bounds(cx, "tab-title-0").size.width;
+    let inactive = bounds(cx, "tab-title-1").size.width;
     assert!(
-        inactive >= active + theme::s_20(),
-        "the inactive title ({inactive:?}) has the close button's room the active one ({active:?}) gives up"
+        (active - inactive).abs() < px(0.5),
+        "the active title ({active:?}) and the inactive one ({inactive:?}) have the same room"
     );
 
-    // The pointer on the inactive tab: its close button shows and the title gives way.
-    let tab = bounds(cx, "tab-1");
+    // The pointer on the inactive tab: its close button shows and nothing shifts.
+    let tab = tab_inactive;
     let at = Point::new(tab.left() + px(20.), tab.center().y);
     cx.simulate_mouse_move(at, None, Modifiers::none());
     settle(cx);
-    let hovered = bounds(cx, "tab-title-1").size.width;
+    let hovered_tab = bounds(cx, "tab-1");
+    let hovered_title = bounds(cx, "tab-title-1");
     assert!(
-        (hovered - active).abs() < px(0.5),
-        "under the pointer the title is as wide as the active one's: {hovered:?}, {active:?}"
+        (hovered_tab.size.width - tab_inactive.size.width).abs() < px(0.5),
+        "the hovered tab keeps its width: {hovered_tab:?}, {tab_inactive:?}"
+    );
+    assert!(
+        (hovered_title.size.width - inactive).abs() < px(0.5),
+        "the hovered title keeps its room: {hovered_title:?}, {inactive:?}"
     );
 
     // And back once the pointer leaves the strip.
     cx.simulate_mouse_move(Point::new(px(600.), px(500.)), None, Modifiers::none());
     settle(cx);
+    let left_tab = bounds(cx, "tab-1");
     let left = bounds(cx, "tab-title-1").size.width;
     assert!(
-        (left - inactive).abs() < px(0.5),
-        "the room comes back: {left:?}, {inactive:?}"
+        (left_tab.size.width - tab_inactive.size.width).abs() < px(0.5)
+            && (left - inactive).abs() < px(0.5),
+        "nothing moved when the pointer left: {left_tab:?}, {left:?}"
+    );
+}
+
+/// Top tabs follow their titles: a short title takes only its icon, title and padding, a longer
+/// one grows up to the cap, and a title past the cap is truncated (its full path stays on hover).
+#[gpui::test]
+fn top_tabs_size_to_their_titles_up_to_a_cap(cx: &mut TestAppContext) {
+    const LONG: &str =
+        "A Very Long Folder Name That Goes On And On Well Past The Maximum Tab Width Cap";
+    let (ws, cx) = strip_with_named_tabs(
+        cx,
+        &["Local", "tasks", "Quarterly Reports 2026", LONG],
+        1400.,
+    );
+    let short = bounds(cx, "tab-0").size.width;
+    let another_short = bounds(cx, "tab-1").size.width;
+    let medium = bounds(cx, "tab-2").size.width;
+    let long = bounds(cx, "tab-3").size.width;
+
+    assert!(
+        short < theme::scaled_px(200.) - px(40.),
+        "a short title no longer fills the old fixed 200 px tab: {short:?}"
+    );
+    let needed = theme::s_8()
+        + theme::icon()
+        + theme::s_8()
+        + text_width(cx, "Local").ceil()
+        + theme::s_6()
+        + (theme::s_20() + theme::s_4());
+    assert!(
+        (short - needed).abs() < px(1.),
+        "the short tab is only its icon, title, padding and reserved close room: {short:?}, wanted {needed:?}"
+    );
+    assert!(
+        (short - another_short).abs() < px(12.),
+        "short titles of similar length make similar tabs: {short:?} and {another_short:?}"
+    );
+    assert!(
+        medium > short + px(40.),
+        "a longer title makes a wider tab: {medium:?} against {short:?}"
+    );
+    assert!(
+        long > medium,
+        "the longest title is wider still, up to the cap: {long:?} against {medium:?}"
+    );
+    assert!(
+        (long - theme::scaled_px(260.)).abs() < px(0.5),
+        "a long title stops at the cap: {long:?}"
+    );
+    let long_title = bounds(cx, "tab-title-3").size.width;
+    assert!(
+        long_title < text_width(cx, LONG) - px(40.),
+        "past the cap the title is truncated: {long_title:?} of {:?}",
+        text_width(cx, LONG)
+    );
+
+    // The full path is still available on hover.
+    let tip = ws.update(cx, |ws, cx| ws.tab_tip(3, cx));
+    assert!(
+        tip.as_deref().is_some_and(|tip| tip.ends_with(LONG)),
+        "the long tab keeps its full path as its tip: {tip:?}"
+    );
+    let tab = bounds(cx, "tab-3");
+    cx.simulate_mouse_move(tab.center(), None, Modifiers::none());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(800));
+    settle(cx);
+    assert!(
+        cx.debug_bounds("tooltip-card").is_some(),
+        "hovering a truncated top tab shows its full path"
+    );
+}
+
+/// Many long tabs still shrink to the readable minimum and then scroll sideways, while the new tab
+/// button stays in the strip.
+#[gpui::test]
+fn many_dynamic_tabs_shrink_and_scroll(cx: &mut TestAppContext) {
+    const LONG: &str =
+        "A Very Long Folder Name That Goes On And On Well Past The Maximum Tab Width Cap";
+    let names = vec![LONG; 10];
+    let (ws, cx) = strip_with_named_tabs(cx, &names, 700.);
+    assert!(
+        ws.update(cx, |ws, _| ws.strip_max_offset_for_test()) > px(0.),
+        "ten long tabs overflow the strip and scroll"
+    );
+    for ix in 0..10 {
+        let width = bounds(cx, tab_part("tab", ix)).size.width;
+        assert!(
+            width >= theme::scaled_px(160.) - px(0.5),
+            "tab {ix} stops shrinking at the readable minimum: {width:?}"
+        );
+        assert!(
+            width < theme::scaled_px(260.) - px(1.),
+            "tab {ix} shrank below the capped width: {width:?}"
+        );
+    }
+    let strip = bounds(cx, "tab-strip");
+    let new_tab = bounds(cx, "strip-new-tab");
+    assert!(
+        new_tab.right() <= strip.right() + px(0.5),
+        "the new tab button stays inside the strip: {new_tab:?} in {strip:?}"
     );
 }
 

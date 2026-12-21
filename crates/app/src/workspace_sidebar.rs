@@ -4699,6 +4699,19 @@ impl Workspace {
         })
     }
 
+    /// Titles a tab shows: one per pane, a page's name for Home, Settings and the like, or the
+    /// folder's name.
+    pub(super) fn tab_titles(&self, ix: usize, cx: &App) -> Vec<SharedString> {
+        self.tabs[ix]
+            .panes
+            .iter()
+            .map(|p| {
+                self.page_title(p.view.entity_id())
+                    .map_or_else(|| p.view.read(cx).tab_title(), |(title, _)| title.into())
+            })
+            .collect()
+    }
+
     /// One tab. `horizontal` uses the top tab strip style (wider, joined to the paper at the bottom).
     #[allow(
         clippy::too_many_lines,
@@ -4709,20 +4722,12 @@ impl Workspace {
         let active = ix == self.active;
         let split = tab.is_split();
         let group = SharedString::from(format!("tab-{ix}"));
-        // Tabs showing Home, Settings or the Recycle Bin use that page's name.
-        let titles: Vec<SharedString> = tab
-            .panes
-            .iter()
-            .map(|p| {
-                self.page_title(p.view.entity_id())
-                    .map_or_else(|| p.view.read(cx).tab_title(), |(title, _)| title.into())
-            })
-            .collect();
+        let titles = self.tab_titles(ix, cx);
         let close_button = Self::tab_close_button(ix, cx);
         let horizontal = Self::horizontal_tabs(cx);
-        // Tabs on top: the close button sits over the end of the tab and takes its room from the
-        // title only where it shows (the active tab, the one under the pointer), so the other
-        // titles keep it (#533). The title doesn't move, its end is cut sooner.
+        // Tabs on top: the close button sits over the end of the tab; its room is always kept
+        // free whether it shows or not, so showing it on the active or hovered tab never changes
+        // the tab's width or shifts the title (#533).
         let floating_close = horizontal && !tab.pinned;
         let close_shown = floating_close && self.strip_close_shown(ix);
         // Sidebar tabs follow the density like the other sidebar rows (#438); the top strip's
@@ -4750,7 +4755,7 @@ impl Workspace {
             .items_center()
             .gap(theme::s_4())
             .pl(if split { theme::s_4() } else { theme::s_8() })
-            .pr(if close_shown {
+            .pr(if floating_close {
                 theme::s_6() + super::tabstrip::close_room()
             } else {
                 theme::s_6()
@@ -4819,13 +4824,11 @@ impl Workspace {
         let row = row
             .a11y(gpui::Role::Tab, drag_title.clone())
             .aria_selected(active)
-            // The sidebar's tab titles are only the folder's name: the full path is on hover.
-            .when_some(
-                (!horizontal)
-                    .then(|| self.tab_tip(ix, cx))
-                    .flatten(),
-                |d, tip| d.aria_description(tip.clone()).tooltip(tooltip_text(tip)),
-            );
+            // A tab's title is only the folder's name (or the page's): the full path is on hover,
+            // which also keeps a truncated title readable.
+            .when_some(self.tab_tip(ix, cx), |d, tip| {
+                d.aria_description(tip.clone()).tooltip(tooltip_text(tip))
+            });
         let row = row.on_drag(
             DraggedTab {
                 ix,
