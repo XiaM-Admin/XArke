@@ -20,7 +20,7 @@ use std::sync::{Arc, OnceLock};
 use crate::entry::Entry;
 
 /// Below this many entries keys are made on the calling thread.
-const PARALLEL_FROM: usize = 4096;
+const PARALLEL_FROM: usize = 512;
 
 /// Whether names are ordered by Windows' sort keys; checked once.
 pub fn available() -> bool {
@@ -73,7 +73,7 @@ pub fn prepare(entries: &[Entry]) {
 
 #[cfg(windows)]
 mod imp {
-    use windows::Win32::Foundation::LPARAM;
+    use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, GetLastError, LPARAM};
     use windows::Win32::Globalization::{
         LCMAP_SORTKEY, LCMapStringEx, NORM_IGNORECASE, SORT_DIGITSASNUMBERS,
     };
@@ -81,6 +81,10 @@ mod imp {
 
     /// What File Explorer's `StrCmpLogicalW` does: case ignored, digits as numbers.
     const FLAGS: u32 = LCMAP_SORTKEY | NORM_IGNORECASE.0 | SORT_DIGITSASNUMBERS.0;
+    /// 常规文件名 UTF-16 栈缓冲上限，避免每次生成排序键都堆分配。
+    const STACK_NAME_UNITS: usize = 256;
+    /// 排序键栈缓冲（按 u16 切片长度 512 传入即 512 字节容量，覆盖绝大多数文件名）。
+    const STACK_KEY_UNITS: usize = 512;
 
     pub(super) fn key(name: &str) -> Option<std::sync::Arc<[u8]>> {
         key_in(PCWSTR::null(), name)
@@ -94,24 +98,66 @@ mod imp {
     }
 
     fn key_in(locale: PCWSTR, name: &str) -> Option<std::sync::Arc<[u8]>> {
-        let wide: Vec<u16> = name.encode_utf16().collect();
-        if wide.is_empty() {
+        if name.is_empty() {
             return Some(std::sync::Arc::from(&[][..]));
         }
-        // With LCMAP_SORTKEY the destination is bytes and its size is counted in bytes. A null
-        // locale name is the user's locale (LOCALE_NAME_USER_DEFAULT).
-        // SAFETY: size query only; no buffer.
-        let need = unsafe { LCMapStringEx(locale, FLAGS, &wide, None, None, None, LPARAM(0)) };
-        let need = usize::try_from(need).ok().filter(|&n| n > 0)?;
-        // The wrapper passes the slice's length as the size, which the call reads as bytes: `need`
-        // units are twice the room it is told about.
-        let mut buf = vec![0u16; need];
-        // SAFETY: the call writes at most `need` bytes into `buf`, which holds twice that.
+        // 短文件名在栈上编码 UTF-16，超长时才退回 Vec。
+        let mut wide_stack = [0u16; STACK_NAME_UNITS];
+        let mut wide_len = 0usize;
+        let mut wide_heap = Vec::new();
+        for unit in name.encode_utf16() {
+            if wide_heap.is_empty() && wide_len < wide_stack.len() {
+                wide_stack[wide_len] = unit;
+                wide_len += 1;
+            } else {
+                if wide_heap.is_empty() {
+                    wide_heap.reserve(STACK_NAME_UNITS * 2);
+                    wide_heap.extend_from_slice(&wide_stack[..wide_len]);
+                }
+                wide_heap.push(unit);
+            }
+        }
+        let wide: &[u16] = if wide_heap.is_empty() {
+            &wide_stack[..wide_len]
+        } else {
+            &wide_heap
+        };
+
+        // 优先用栈缓冲一次调用 LCMapStringEx 完成转换，省去长度探测调用与堆分配。
+        let mut out_stack = [0u16; STACK_KEY_UNITS];
+        // SAFETY: LCMAP_SORTKEY 以字节计数写入，out_stack.len() 字节远小于其 2*len 实际字节空间。
         let got = unsafe {
             LCMapStringEx(
                 locale,
                 FLAGS,
-                &wide,
+                wide,
+                Some(&mut out_stack[..]),
+                None,
+                None,
+                LPARAM(0),
+            )
+        };
+        if let Some(got) = usize::try_from(got).ok().filter(|&n| n > 0) {
+            // SAFETY: LCMapStringEx 在 out_stack 起始处写入了 got 字节。
+            let bytes = unsafe { std::slice::from_raw_parts(out_stack.as_ptr().cast::<u8>(), got) };
+            return Some(std::sync::Arc::from(bytes));
+        }
+        // SAFETY: 读取紧邻 LCMapStringEx 的线程错误码。
+        if unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER {
+            return None;
+        }
+
+        // 超长排序键回退到两段式（先探测长度，再精确分配）。
+        // SAFETY: 仅查询所需字节数，无输出缓冲。
+        let need = unsafe { LCMapStringEx(locale, FLAGS, wide, None, None, None, LPARAM(0)) };
+        let need = usize::try_from(need).ok().filter(|&n| n > 0)?;
+        let mut buf = vec![0u16; need];
+        // SAFETY: 最多写入 need 字节，buf 实际空间为 2 * need 字节。
+        let got = unsafe {
+            LCMapStringEx(
+                locale,
+                FLAGS,
+                wide,
                 Some(&mut buf[..]),
                 None,
                 None,
@@ -119,7 +165,7 @@ mod imp {
             )
         };
         let got = usize::try_from(got).ok().filter(|&n| n > 0)?;
-        // SAFETY: the call wrote `got` bytes at the start of `buf`.
+        // SAFETY: LCMapStringEx 在 buf 起始处写入了 got 字节。
         let bytes = unsafe { std::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), got) };
         Some(std::sync::Arc::from(bytes))
     }
